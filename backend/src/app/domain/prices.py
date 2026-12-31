@@ -22,7 +22,7 @@ merges into one by inverting the shorter:
 1. on a day with both, it keeps the inverted list's price, and this the direct one;
 2. a written price of the inverted list comes back inverted twice, 75.99999999999999999999999998 for 76; here 76;
 3. a 0 in the inverted list is lost, so the price before it holds, also one of its own day; here the written 0 does,
-   and that day has no inverse.
+   and that day has no inverse (the owner, 2026-12-31: "A", use the 0 as written).
 """
 
 from __future__ import annotations

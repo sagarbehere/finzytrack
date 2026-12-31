@@ -128,7 +128,9 @@ class QueryLimits:
       value and column name), counted as each row arrives. The row that passes the cap is dropped, so the rows
       kept stay under it and Python holds at most `max_result_bytes` plus one row (both under `max_result_bytes`);
     - the query's text: `max_sql_bytes` (UTF-8), which also bounds the column names SQLite makes from it.
-    A query therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice `max_result_bytes` in Python.
+    A query that asks for no price therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice
+    `max_result_bytes` in Python. **None of these bounds the prices `price_asof` reads**, held in Python beside them:
+    only how many the generation has does (`QueryRunner`, with what was measured).
     """
 
     timeout_s: float = 30.0  # v0.3's limit, now enforced inside SQLite
@@ -408,8 +410,11 @@ class QueryRunner:
     `price_asof` (`app.mirror.prices`) is there when the runner is given `today`, the caller's civil day (INV-07). Its
     index is made at the first call of it, once for the runner's life (one request, or one run's process), within that
     statement's time. It is held in Python beside SQLite's heap, one number for each pair and day, so what bounds it is
-    how many prices the generation has: measured (Linux x86-64), 100,000 take 19 MB and 0.3 s, 1,000,000 take 168 MB
-    and 3 s; a call about 2 microseconds.
+    how many prices the generation has: measured (Linux x86-64), 100,000 take 19 MB and 0.3 s, 1,000,000 of 200
+    commodities 168 MB and 3 s; a call about 2 microseconds. The worst shape, 1,000,000 prices each of a pair of its
+    own, took 869 MB in a run's process, and 519 MB more in the sidecar for `query.sql`. **Stated limit**: the
+    statement's clock is looked at while the prices are read, not while the index is then put in order, 2.2 s past the
+    time at that worst shape. A run's process is ended all the same; for `query.sql` it goes with BL-1151.
     """
 
     __slots__ = ("_index", "_limits", "_monotonic", "_never_silent", "_today", "path")

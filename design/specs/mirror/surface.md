@@ -433,7 +433,7 @@ Each v0.2.2 table name is a view with exactly its v0.2.2 columns, in v0.2.2 orde
 
 ## SQL helpers (ADR-0016)
 
-- **`price_asof(base, quote, date)`** → REAL (decided; ADR-0016, ADR-0025, ADR-0077, CAP-DASH-SQL-HELPERS, L3-12): What one `base` was worth in `quote` on `date`: the last price on or before the day and never one dated after today, or the inverse of a newer one written the other way; 1 for a currency in itself; NULL when no price says it, and when `base` or `quote` is NULL. No chain through a third currency. `date` is a text YYYY-MM-DD; anything else, NULL too, is an error of the statement. A REAL holds about 15 digits.
+- **`price_asof(base, quote, date)`** → REAL (decided; ADR-0016, ADR-0025, ADR-0077, CAP-DASH-SQL-HELPERS, L3-12): What one `base` was worth in `quote` on `date`: the last price on or before the day and never one dated after today, or the inverse of a newer one written the other way; 1 for a currency in itself; NULL when no price says it, and when `base` or `quote` is NULL. No chain through a third currency. `date` is a text YYYY-MM-DD; anything else, NULL too, is an error of the statement. A REAL holds about 15 digits: for a money figure use the `ledger` step, since text made from a REAL (`printf`, `CAST`) can be a cent off. A price or an inverse beyond a REAL's range is infinity (`query.sql` writes null, a dashboard refuses it as `SHAPE`); one too small for it is 0.
 - **`dsum(x)`** → REAL (draft; ADR-0016, CAP-DASH-SQL-HELPERS, BL-2509): An aggregate: the exact sum of decimal texts. Not built yet (B-dashboards-core B.15 BC7): a check knows it, a run says it has no such function.
 
 ## Dropped (v0.3.0 only)

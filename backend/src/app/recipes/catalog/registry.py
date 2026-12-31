@@ -210,10 +210,12 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "pivot",
             "Rows turned into a table of rows by columns.",
-            "Makes a pivot frame: one row per `rowField`, one column per `columnField`, cells from `valueField`, "
-            "with row, column and grand totals.",
+            "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
+            "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
+            "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
+            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise.",
             "pivot",
-            example={"args": {"rowField": "account", "columnField": "month", "valueField": "amount"}},
+            example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),
         _fn(
             "joinBudgetActual",
@@ -255,23 +257,26 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "appendTotal",
             "Rows with a total row.",
-            "Adds a total row (`isTotal`) summing `field` over all the rows, or one per value of `groupField` "
-            "(such as the currency, so amounts in different currencies are never added); `count` keeps the first rows.",
-            "rows",
-            example={"args": {"field": "amount", "groupField": "currency"}},
+            "Adds a total row (`isTotal`) of `field` over all the rows for each currency, and for each value of "
+            "`groupField` when given, with `label` in the column `labelField`; `count` then keeps the first rows, the "
+            "totals still of all. Balances of different days are never added.",
+            "rows: the input's columns, isTotal",
+            example={"args": {"field": "amount", "labelField": "account"}},
         ),
         _fn(
             "groupBy",
             "Totals per group.",
-            "One row per distinct `key` (a column or a list of them), each column of `sum` totalled exactly.",
-            "rows",
+            "One row per distinct `key` (a column or a list of them) and currency, each column of `sum` totalled "
+            "exactly. The other columns are left out. Balances of different days are never added.",
+            "rows: the keys, the sums' currency and day columns, the sums",
             example={"args": {"key": ["currency"], "sum": ["amount"]}},
         ),
         _fn(
             "runningSum",
             "Running totals.",
-            "Adds a running total of each column of `fields`, in the order of `orderBy`.",
-            "rows",
+            "Adds a running total of each column of `fields` for each currency, in the order of `orderBy`, as "
+            "`cumulative<Field>`. Balances of different days are never added.",
+            "rows: the input's columns, cumulative<Field> for each field",
             example={"args": {"fields": ["amount"], "orderBy": "date"}},
         ),
         _fn(
@@ -394,7 +399,8 @@ def _step_kinds() -> tuple[Entry, ...]:
             "One SQL query over the ledger's views.",
             'One SELECT or WITH; parameters as ":name". `columns` may type its columns: "money:<currency column>" and'
             ' "units:<commodity column>" (decimal text, never a REAL), number, percent, text, date, bool (1 or 0),'
-            " account.",
+            ' account. An amount of a currency is always "money:<currency column>": a "number" has no currency, so a'
+            " function that sums it gives one sum, added over all rows, whatever currencies they are in.",
         ),
         Entry("bql", "One BQL query.", 'SELECT, BALANCES, JOURNAL or PRINT; parameters as ":name".'),
         Entry(

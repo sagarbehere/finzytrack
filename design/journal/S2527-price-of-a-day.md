@@ -62,3 +62,33 @@
 - Contracts: none changed. Dependencies: none.
 - Stated limits: no cap on the number of prices; a REAL's 15 digits; a misspelt code reads as "no price"; `query.sql` keeps the index in the sidecar until BL-1151; `dsum` passes a check and has no function in a run until BC7 (as before).
 - For the landing: BL-0651 (its BC11 half; M1 has the rest), L3-12 (staleness is M1's), CAP-DASH-SQL-HELPERS (still `planned` here; `dsum` is BC7's), the roadmap row.
+
+## Verifier
+- Round 1, head 73ac210f: the verifier PASS WITH FINDINGS (0 High, 1 Medium), the finance red team PASS WITH FINDINGS (0 High). No wrong price in about 340,000 answers. The findings below are as the orchestrator gave them; a row of the red team with no number of its own is named by its subject.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | The architecture test missed ordinary second lookups: renamed imports, `price_index` called elsewhere, the table after a comma, in quotes or with its schema, a reader that orders or filters. It now holds who may import what and the reader's one statement word for word, each miss planted: `test_one_price_lookup.py`. |
+| F2 | (not given) | d | The worst memory was not stated, and `QueryLimits` said the sum was whole. 1,000,000 distinct pairs, 869 MB and 519 MB, are in both docstrings and B.5. |
+| F3 | (not given) | e | In the sidecar the index is put in order without a look at the clock (2.2 s past the time). A stated limit, with BL-1151: the shape is unrealistic. |
+| F4 | Low | a | A price beyond a REAL's range is infinity, one too small is 0. A stated limit in `surface.toml` and B.5. |
+| F5 | (not given) | d | CAP-DASH-SQL-HELPERS was still `planned`: `partial` now, with its ADRs and tests. B.5 says that `check_only` finds a bad date, and `validate` does not. |
+| Red team F2 | (not given) | d | Text made from a REAL can be a cent off: `surface.toml` sends money figures to the `ledger` step. |
+| Red team: a written 0 | (not given) | b | The third difference from Beancount went to the owner, who kept it (below). |
+| Red team: a rate of 0, bonus units, a price's date | (not given) | e | Rows BL-2538, BL-2539 and BL-2540. |
+
+## Decisions, fix round 1
+- **A price written as 0 between two currencies is used as written** (owner, 2026-12-31: "A"). The question: "When two currencies are priced in both directions and the newer price is written as 0, should Finzytrack use that 0?" A, recommended: use the 0 as written; it fits "newer wins" and never depends on unrelated lines. Not chosen, B: skip a 0 between two currencies and use the older price. So the third difference is declared: ADR-0025 (a dated line added), I-investments B.2a, B-dashboards-part2 "The exchange-rate fetch", the glossary, `vectors.md`. `B-dashboards-part2.md`'s record of S1034's amendment keeps its text of that day.
+- **A visible warning wherever a currency's rate is 0** follows from it: BC12b's, on its row in B-core's slice plan and as BL-2538.
+- **Tests and documents only**: with its docstrings taken away, every product file of the slice is the same program as at 73ac210f (compared as syntax trees), so no fresh review round is owed.
+- **The architecture test is default-deny on imports** (agent): BC12b, BC13 and M1 each add themselves to `IMPORTS` when they need the index. A chooser under another name over rows it was given is still not seen; the docstring says so, and a test pins it.
+- **The capability row is `partial` in this round** (agent), not at the landing: that is what is true. BL-0651 and L3-12 stay `in-progress`.
+
+## Hand-off, fix round 1
+- Merged: fba8d0b3 (S2526, S2528, S2529), its two conflicts (the roadmap's lane row, two neighbouring generators in `check_generated.py`) by hand; generated files by their generators.
+- F1's must-not-pass: 34 planted second lookups in four modules each, 16 planted choices of the reader, relative imports, an index made by the runner; the list of importers may grant nothing nobody uses.
+- Mutants: none, no product line changed.
+- New regexes: over our own source only.
+
+## Retro
+- Build and fix times not measured, 1 verifier round, findings 0H/1M and the rest as in the table. Cheaper gate: write an architecture test's misses first, as code a colleague would write, not as the pattern one has in mind. Process checks: check_staged 0 catch / 1 false positive, privacy_scan 0 catch / 1 false positive, test_push_gate 1 catch / 0 false positive, check_invariants 1 catch / 0 false positive

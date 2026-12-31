@@ -24,8 +24,8 @@ from app.recipes.core.shipped import Pack
 from app.recipes.usecases.check import Checked, check_theme
 from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import (
-    DAMAGED,
     FINE,
+    HIDDEN,
     Facts,
     Folder,
     FolderEntry,
@@ -156,7 +156,7 @@ def _pristine(pack: Pack, fid: str, facts: Facts) -> bool:
 def _judge(pack: Pack, fid: str, errors: Mapping[str, int], facts: Facts) -> int:
     """A pristine theme is served as the shipped one, whatever today's checker says of its text."""
     fine = errors[facts.name] == 0 or (pack.shipped("theme", fid) is not None and _pristine(pack, fid, facts))
-    return FINE if fine else DAMAGED
+    return FINE if fine else HIDDEN  # a theme with a mistake draws nothing
 
 
 def _workspace(pack: Pack, fid: str, facts: Facts, checked: Checked) -> ThemeEntry:

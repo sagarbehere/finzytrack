@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 61, planned 240; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 17, cut 32, deferred 26, partial 62, planned 235; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -189,7 +189,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
 | CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | partial | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |
-| CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | planned | L-B | yes | none |
+| CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | partial | L-B | yes | none |
 | CAP-DASH-PARTIAL-RUN | Run a single widget or a partial recipe and get column metadata, for live preview | new | partial | L-B | yes | none |
 
 ## Shipped (seed) dashboards
@@ -226,10 +226,10 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-TX-LIMIT | `limit`: first N rows | change | planned | L-B | yes | none |
 | CAP-TX-PLUCK | `pluck`: an array of one field | change | planned | L-B | yes | none |
 | CAP-TX-WHERE | `where`: rows matching a predicate | change | planned | L-B | yes | none |
-| CAP-TX-PIVOT | `pivot`: rows → pivot data (rows × columns) | change | planned | L-B | yes | none |
-| CAP-TX-APPENDTOTAL | `appendTotal`: rows (optionally top N) plus a grand-total row over the full input | change | planned | L-B | yes | none |
-| CAP-TX-GROUPBY | `groupBy`: one row per key with exact sums | change | planned | L-B | yes | none |
-| CAP-TX-RUNNINGSUM | `runningSum`: cumulative columns | change | planned | L-B | yes | none |
+| CAP-TX-PIVOT | `pivot`: rows → pivot data (rows × columns) | change | built | L-B | yes | none |
+| CAP-TX-APPENDTOTAL | `appendTotal`: rows (optionally top N) plus a grand-total row over the full input | change | built | L-B | yes | none |
+| CAP-TX-GROUPBY | `groupBy`: one row per key with exact sums | change | built | L-B | yes | none |
+| CAP-TX-RUNNINGSUM | `runningSum`: cumulative columns | change | built | L-B | yes | none |
 | CAP-TX-JOINBUDGETACTUAL | `joinBudgetActual`: budget vs actual variance rows (remainder mode adds Unbudgeted and Total) | change | planned | L-B | yes | none |
 | CAP-TX-JOINBYPERIOD | `joinByPeriod`: budget and actual per period with calendar bounds | change | planned | L-B | yes | none |
 | CAP-TX-JOINBUDGETACTUALBYPERIOD | `joinBudgetActualByPeriod`: one row per budgeted (account, currency, period) with remaining and %… | change | planned | L-B | yes | none |
