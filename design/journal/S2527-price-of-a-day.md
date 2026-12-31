@@ -69,13 +69,13 @@
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | F1 | Medium | c | The architecture test missed ordinary second lookups: renamed imports, `price_index` called elsewhere, the table after a comma, in quotes or with its schema, a reader that orders or filters. It now holds who may import what and the reader's one statement word for word, each miss planted: `test_one_price_lookup.py`. |
-| F2 | (not given) | d | The worst memory was not stated, and `QueryLimits` said the sum was whole. 1,000,000 distinct pairs, 869 MB and 519 MB, are in both docstrings and B.5. |
-| F3 | (not given) | e | In the sidecar the index is put in order without a look at the clock (2.2 s past the time). A stated limit, with BL-1151: the shape is unrealistic. |
+| F2 | Low | d | The worst memory was not stated, and `QueryLimits` said the sum was whole. 1,000,000 distinct pairs, 869 MB and 519 MB, are in both docstrings and B.5. |
+| F3 | Low | e | In the sidecar the index is put in order without a look at the clock (2.2 s past the time). A stated limit, with BL-1151: the shape is unrealistic. |
 | F4 | Low | a | A price beyond a REAL's range is infinity, one too small is 0. A stated limit in `surface.toml` and B.5. |
-| F5 | (not given) | d | CAP-DASH-SQL-HELPERS was still `planned`: `partial` now, with its ADRs and tests. B.5 says that `check_only` finds a bad date, and `validate` does not. |
-| Red team F2 | (not given) | d | Text made from a REAL can be a cent off: `surface.toml` sends money figures to the `ledger` step. |
-| Red team: a written 0 | (not given) | b | The third difference from Beancount went to the owner, who kept it (below). |
-| Red team: a rate of 0, bonus units, a price's date | (not given) | e | Rows BL-2538, BL-2539 and BL-2540. |
+| F5 | Low | d | CAP-DASH-SQL-HELPERS was still `planned`: `partial` now, with its ADRs and tests. B.5 says that `check_only` finds a bad date, and `validate` does not. |
+| Red team F2 | Low | d | Text made from a REAL can be a cent off: `surface.toml` sends money figures to the `ledger` step. |
+| Red team: a written 0 | Low | b | The third difference from Beancount went to the owner, who kept it (below). |
+| Red team: a rate of 0, bonus units, a price's date | Low | e | Rows BL-2538, BL-2539 and BL-2540. |
 
 ## Decisions, fix round 1
 - **A price written as 0 between two currencies is used as written** (owner, 2026-12-31: "A"). The question: "When two currencies are priced in both directions and the newer price is written as 0, should Finzytrack use that 0?" A, recommended: use the 0 as written; it fits "newer wins" and never depends on unrelated lines. Not chosen, B: skip a 0 between two currencies and use the older price. So the third difference is declared: ADR-0025 (a dated line added), I-investments B.2a, B-dashboards-part2 "The exchange-rate fetch", the glossary, `vectors.md`. `B-dashboards-part2.md`'s record of S1034's amendment keeps its text of that day.
@@ -91,4 +91,4 @@
 - New regexes: over our own source only.
 
 ## Retro
-- Build and fix times not measured, 1 verifier round, findings 0H/1M and the rest as in the table. Cheaper gate: write an architecture test's misses first, as code a colleague would write, not as the pattern one has in mind. Process checks: check_staged 0 catch / 1 false positive, privacy_scan 0 catch / 1 false positive, test_push_gate 1 catch / 0 false positive, check_invariants 1 catch / 0 false positive
+- Build 100 min, fix 40 min, 1 verifier round, 1 red team, findings 0H/1M/7L (each found by both counted once). Cheaper gate: write an architecture test's misses first, as code a colleague would write, not as the pattern one has in mind. Process checks: check_staged 0 catch / 1 false positive, privacy_scan 0 catch / 1 false positive, test_push_gate 1 catch / 0 false positive, check_invariants 1 catch / 0 false positive
