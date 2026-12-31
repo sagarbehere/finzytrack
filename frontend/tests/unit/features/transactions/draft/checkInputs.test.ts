@@ -11,6 +11,7 @@ import {
   type HandAction,
 } from '../../../../../src/features/transactions/draft/draft'
 import { checkInputs } from '../../../../../src/features/transactions/draft/encode'
+import { viewOf } from '../../../../../src/features/transactions/draft/view'
 import { block } from './blocks'
 
 function made(draft: Draft, id: string, blocks: ReturnType<typeof block>[], action: HandAction): Draft {
@@ -40,22 +41,26 @@ describe('checkInputs: the row as the user sees it, then the new step', () => {
     let draft = made(EMPTY_DRAFT, 's1.0', [a, b], { kind: 'set', field: 'narration', value: 'x' })
     draft = made(draft, 's2.0', [b], { kind: 'delete' })
     draft = made(draft, 's3.0', [a], { kind: 'tags', add: ['trip'] })
-    const steps = checkInputs(draft, a, ['s1.0', 's3.0'], [{ label: 'Amount', action: PRICE }])
+    const steps = checkInputs(draft, a, viewOf(a, draft), [{ label: 'Amount', action: PRICE }])
     expect(steps?.map((s) => s.action.kind)).toEqual(['set', 'tags', 'posting'])
     for (const s of steps ?? [])
       expect(s.scope).toEqual({ kind: 'targets', targets: [{ id: 't1', content_hash: 'h1', key_digest: 'd1' }] })
     expect(steps?.at(-1)?.action).toEqual(PRICE)
   })
-  it('must not pass: a step the view did not apply on the row is sent', () => {
+  it('must not pass: a step the view refused on the row is sent (fix round 1, V2: the view lists it in steps too)', () => {
     const a = block(1)
     let draft = made(EMPTY_DRAFT, 's1.0', [a], { kind: 'posting_remove', source_index: 7 })
     draft = made(draft, 's2.0', [a], { kind: 'set', field: 'payee', value: null })
-    const steps = checkInputs(draft, a, ['s2.0'], [{ label: 'Amount', action: PRICE }])
+    const view = viewOf(a, draft)
+    expect(view.problems.map((p) => p.stepId)).toEqual(['s1.0'])
+    const steps = checkInputs(draft, a, view, [{ label: 'Amount', action: PRICE }])
     expect(steps?.map((s) => s.action.kind)).toEqual(['set', 'posting'])
   })
   it('a row no file holds: nothing to send', () => {
     expect(
-      checkInputs(EMPTY_DRAFT, block(1, { key_digest: null }), [], [{ label: 'Amount', action: PRICE }]),
+      checkInputs(EMPTY_DRAFT, block(1, { key_digest: null }), { steps: [], problems: [] }, [
+        { label: 'Amount', action: PRICE },
+      ]),
     ).toBeNull()
   })
 })

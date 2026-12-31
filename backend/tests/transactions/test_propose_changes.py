@@ -30,7 +30,7 @@ from app.domain.errors import DomainError, Issue
 from app.platform.callers import Caller
 from app.platform.clock import FrozenClock
 from app.platform.engine import PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
-from app.platform.errors import ErrorCode, JobCancelledDetails, TargetsDetails, error
+from app.platform.errors import ContractStepDetails, ErrorCode, JobCancelledDetails, TargetsDetails, error
 from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.platform.sessions import SessionStore
 from app.transactions.drafts import FAMILY, FOLDER
@@ -858,6 +858,11 @@ def test_an_undeclared_account_and_an_identity_key_are_refusals_with_the_registr
     assert answer["refused"]["message"] == "Your ledger does not have this account. Nothing was changed."
     rig.previews.checked = error(ErrorCode.IDENTITY_KEY)
     assert rig.ok(CHECK, {"steps": [step(PRICE)]})["refused"]["code"] == "IDENTITY_KEY"
+    # fix round 1, V3: the engine's text that is not the change asked for refuses the steps' content too
+    rig.previews.checked = error(ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE, ContractStepDetails(step="diff"))
+    refused = rig.ok(CHECK, {"steps": [step(PRICE)]})["refused"]
+    assert refused["code"] == "WRITE_REFUSED_UNINTENDED_CHANGE"
+    assert refused["message"].startswith("Finzytrack did not save this change")
 
 
 @pytest.mark.op("transactions.check_steps")

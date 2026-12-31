@@ -70,7 +70,7 @@ import { useNextUnbalanced } from './useNextUnbalanced'
 import { blockId, selectionLine, sortWords } from './view'
 import AddLineDialog from './AddLineDialog.vue'
 import { fieldsOf } from './rows'
-import { usePageDraft } from './usePageDraft'
+import { usePageDraft, type PageTable } from './usePageDraft'
 import SaveBar from '../../components/app/SaveBar.vue'
 import { changeRoute } from '../../components/app/change/changeLink'
 import { ProposalReview } from '../changes'
@@ -133,16 +133,7 @@ const CLEAR = { text: keysText(KEYS.table.clear, port.apple), aria: ariaKeys(KEY
 
 // --- Keys and focus --------------------------------------------------------------------------------------------------
 const bar = useTemplateRef<{ focusText(): void }>('bar')
-const table = useTemplateRef<{
-  activeCell(): HTMLElement | null
-  activeLine(): number | null
-  activeId(): string | null
-  activateBlock(id: string): Promise<boolean>
-  selectAll(): void
-  clearSelection(): void
-  copy(): Promise<void>
-  keepLoaded(loaded: readonly string[]): void
-}>('table')
+const table = useTemplateRef<PageTable>('table')
 // A new generation of every held page (the ledger changed, the pages were read again; a mixed moment between is
 // null and skipped): selected transactions no longer among them are let go (V1). A new filter's read clears the
 // selection by its read key already.

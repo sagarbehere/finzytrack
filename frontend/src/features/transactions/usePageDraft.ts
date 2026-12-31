@@ -44,6 +44,19 @@ const CHECK = '/api/w/{ws}/ops/transactions.check_steps' as const
 interface TableFocus {
   activeId(): string | null
   activeLine(): number | null
+  /** Whether a cell's editor is open (S1074 fix round 1). */
+  editing(): boolean
+}
+
+/** The page's table as the page reads it (`DataTable`'s exposed handle; moved here by S1074 fix round 1, the page's
+ * script at its cap). */
+export interface PageTable extends TableFocus {
+  activeCell(): HTMLElement | null
+  activateBlock(id: string): Promise<boolean>
+  selectAll(): void
+  clearSelection(): void
+  copy(): Promise<void>
+  keepLoaded(loaded: readonly string[]): void
 }
 
 export function usePageDraft(
@@ -75,6 +88,7 @@ export function usePageDraft(
     undoLast: () => {
       undoLast()
     },
+    settleEdit: () => settleEdit(),
   })
   const draft = computed(() => draftSave.state.value.draft)
 
@@ -148,7 +162,34 @@ export function usePageDraft(
    * or null to keep. The window's own refusals of the act (a row being saved, a plugin's line) are said when the edit
    * is kept, so they are not asked; an answer that is not a refusal (the row changed elsewhere, the engine busy, no
    * answer) keeps the edit, and the save checks it again. */
+  /** The posting editor's check in flight, settled once the editor took its answer (kept the step, or stayed open). */
+  let pendingKeep: Promise<void> | null = null
   async function checkPosting(row: TxnRow, line: number, change: PostingChange): Promise<string | null> {
+    const asked = askCheck(row, line, change)
+    // the editor takes the answer in the promise's next turn (keeping the step, or staying open with the words): the
+    // pending keep settles one task later, so a save waiting on it sees the step made or the editor still open
+    const settled = asked.then(
+      () =>
+        new Promise<void>((done) => {
+          setTimeout(done, 0)
+        }),
+    )
+    pendingKeep = settled
+    void settled.then(() => {
+      if (pendingKeep === settled) pendingKeep = null
+    })
+    return asked
+  }
+  /** R2-T8 (S1074 fix round 1, RT1-1): a save or a review waits for the posting editor's check in flight; it goes on
+   * only when the editor then closed (its edit kept as a step, or cancelled), never past an editor the server's
+   * refusal keeps open. With no check in flight it goes on at once (the other editors keep at once, on the press). */
+  async function settleEdit(): Promise<boolean> {
+    const pending = pendingKeep
+    if (pending === null) return true
+    await pending
+    return page.table()?.editing() !== true
+  }
+  async function askCheck(row: TxnRow, line: number, change: PostingChange): Promise<string | null> {
     const entry = entryOf(row)
     if (entry === undefined) return null
     const acts = actsOfEdit(row, entry.lines, {
@@ -159,7 +200,7 @@ export function usePageDraft(
       posting: change,
     })
     if (!acts.ok) return null
-    const steps = checkInputs(draft.value, row.item, row.view.steps, acts.acts)
+    const steps = checkInputs(draft.value, row.item, row.view, acts.acts)
     if (steps === null) return null
     try {
       return (await api.post(CHECK, { path: { ws } }, { steps })).data.refused?.message ?? null

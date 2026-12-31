@@ -172,6 +172,8 @@ defineExpose({
   activeLine: (): number | null => (cursor.activeId.value === null ? null : cursor.lineIn(cursor.activeId.value)),
   /** S1067: the active block's id, or null. */
   activeId: (): string | null => cursor.activeId.value,
+  /** S1074 fix round 1 (RT1-1): whether a cell's editor is open (its edit not kept or cancelled yet). */
+  editing: (): boolean => cursor.editing.value !== null,
 })
 </script>
 

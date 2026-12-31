@@ -88,6 +88,10 @@ function sidecar(server: ListServer) {
     hidden: new Set<string>(),
     generation: 1,
     calls: [] as { op: string; body: Record<string, unknown> }[],
+    /** S1074: the server's answer to the posting editor's check (null: no refusal), held until `answerCheck()`. */
+    checkRefusal: null as string | null,
+    holdCheck: false,
+    answerCheck: null as (() => void) | null,
   }
   const meta = () => ({
     request_id: 'invented',
@@ -184,6 +188,14 @@ function sidecar(server: ListServer) {
           d.proposed = null
           d.revision += 1
           return ok({ last_save: 'not_saved', revision: d.revision })
+        }
+        case 'transactions.check_steps': {
+          if (s.holdCheck)
+            await new Promise<void>((resolve) => {
+              s.answerCheck = resolve
+            })
+          const why = s.checkRefusal
+          return ok({ refused: why === null ? null : { code: 'VALIDATION_FAILED', message: why } })
         }
         case 'transactions.drafts.discard':
           s.draft = null
@@ -574,5 +586,136 @@ describe('[CAP-TXN-SAVE] BL-1165: the page’s save', () => {
     await new Promise((r) => setTimeout(r, 5200))
     await settle()
     expect(text(w)).toMatch(/Last save: 2 transactions at \d\d:\d\d/)
+  })
+})
+
+describe("[CAP-TXN-SAVE] [INV-22] S1074 fix round 1 (RT1-1, V1): a save waits for the posting editor's check (R2-T8)", () => {
+  /** Opens the posting editor on transaction `n`'s first line and types `units` into Units. */
+  async function postingEdit(n: number, units: string): Promise<void> {
+    const amount = rowOf(n)?.querySelector<HTMLElement>(`tr:first-of-type > td[aria-colindex="${String(amountCol())}"]`)
+    amount?.click()
+    await settle()
+    key(document.activeElement, { key: 'Enter' })
+    await settle()
+    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    if (box === null)
+      throw new Error(
+        `no posting editor: col ${String(amountCol())} active ${String(document.activeElement?.getAttribute('aria-colindex'))} toasts ${said().join('|')} dialog ${String(dialog()?.textContent)}`,
+      )
+    box.value = units
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  const amountCol = () =>
+    Number(
+      [...document.querySelectorAll('th[scope="col"]')]
+        .find((h) => h.textContent.trim().startsWith('Amount'))
+        ?.getAttribute('aria-colindex'),
+    )
+  const dialog = () => document.querySelector('[role="dialog"]')
+  const saveButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim().startsWith('Save')) ??
+    null
+  /** A press on the bar's Save: the pointer goes down outside the editor (which keeps), then the click. */
+  async function pressSave(): Promise<void> {
+    const b = saveButton()
+    b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    b?.click()
+    await settle()
+  }
+  const ops = (side: ReturnType<typeof sidecar>['s']) =>
+    side.calls.map((c) => c.op).filter((o) => o !== 'transactions.of_targets')
+  const postingStaged = (side: ReturnType<typeof sidecar>['s']) =>
+    stages(side).some((c) =>
+      ((c.body['append'] ?? []) as { action: { kind: string } }[]).some((a) => a.action.kind === 'posting'),
+    )
+
+  for (const sameRow of [false, true])
+    it(`must not pass: Save pressed while the check runs proposes without the edit (${sameRow ? 'the same row' : 'another row'})`, async () => {
+      const { side } = await page()
+      await typeInto(3, 'Riverside Deli')
+      key(editor(), { key: 'Enter' })
+      await settle()
+      side.holdCheck = true
+      await postingEdit(sameRow ? 3 : 5, '-7')
+      await pressSave()
+      expect(side.calls.some((c) => c.op === 'transactions.check_steps')).toBe(true)
+      // the save waits for the check: nothing proposed yet
+      expect(ops(side)).not.toContain('transactions.propose_changes')
+      side.answerCheck?.()
+      await until(() => ops(side).includes('transactions.propose_changes'))
+      // the edit was staged as a step before the propose, and nothing was lost to "This row is being saved."
+      const order = ops(side)
+      const staged = order.lastIndexOf('transactions.drafts.stage')
+      expect(postingStaged(side)).toBe(true)
+      expect(staged).toBeLessThan(order.indexOf('transactions.propose_changes'))
+      expect(said()).not.toContain('This row is being saved.')
+      expect(dialog()).toBeNull()
+    })
+
+  it("must not pass: a refused check lets the save go on; the editor stays open with the server's words", async () => {
+    const { side } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    side.holdCheck = true
+    side.checkRefusal = 'Units cannot be zero under a total.'
+    await postingEdit(5, '0')
+    await pressSave()
+    side.answerCheck?.()
+    await settle()
+    await settle()
+    expect(ops(side)).not.toContain('transactions.propose_changes')
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent.trim()).toBe('Units cannot be zero under a total.')
+    expect(postingStaged(side)).toBe(false)
+  })
+
+  it('Review… pressed while the check runs waits for it too', async () => {
+    const { side } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    side.holdCheck = true
+    await postingEdit(5, '-7')
+    const review = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent.trim().startsWith('Review'),
+    )
+    review?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    review?.click()
+    await settle()
+    expect(ops(side)).not.toContain('transactions.propose_changes')
+    side.answerCheck?.()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    expect(postingStaged(side)).toBe(true)
+  })
+
+  it('⌘S in the posting editor keeps its edit (asked of the server first), then saves (RT1-4)', async () => {
+    const { side } = await page()
+    await postingEdit(5, '-7')
+    key(document.querySelector('[role="dialog"] input'), { key: 's', metaKey: true })
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    const order = ops(side)
+    expect(order.indexOf('transactions.check_steps')).toBeLessThan(order.indexOf('transactions.drafts.stage'))
+    expect(order.indexOf('transactions.drafts.stage')).toBeLessThan(order.indexOf('transactions.propose_changes'))
+    expect(postingStaged(side)).toBe(true)
+  })
+
+  it('Esc while the check runs, then Save: the cancelled edit is not kept, the save goes on without it', async () => {
+    const { side } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    side.holdCheck = true
+    await postingEdit(5, '-7')
+    const box = document.querySelector('[role="dialog"] input')
+    key(box, { key: 'Enter' })
+    await settle()
+    key(box, { key: 'Escape' })
+    await settle()
+    expect(dialog()).toBeNull()
+    await pressSave()
+    side.answerCheck?.()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    expect(postingStaged(side)).toBe(false)
   })
 })

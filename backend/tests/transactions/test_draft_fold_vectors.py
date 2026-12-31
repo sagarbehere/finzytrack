@@ -105,6 +105,33 @@ def test_the_vectors_hold_every_row_shape_and_both_undos(cases: list[dict[str, A
                 kept_after_delete += 1  # Keep after Delete: the row is back (a deleted row sends only its delete)
     assert moved_after_removal >= 10
     assert kept_after_delete >= 10
+    # a cost step that gives no number (and one with no label) on a written cost of its form: `merged_cost` keeps the
+    # lot's numbers (and label) (fix round 1, RT1-3), in cases whose result is an effect
+    no_number = no_label = 0
+    for c in cases:
+        if "effects" not in c["result"]:
+            continue
+        written = {
+            (r["id"], p["source_index"]): p["cost_written"]
+            for r in c["rows"]
+            for p in r["postings"]
+            if p["source_index"] is not None and p["cost_written"]
+        }
+        for a in c["acts"]:
+            action = a.get("step", {}).get("action", {})
+            cost = action.get("set", {}).get("cost") if action.get("kind") == "posting" else None
+            if cost is None:
+                continue
+            for t in a["step"]["scope"]["targets"]:
+                base = written.get((t["id"], action["source_index"]))
+                if base is None or base["form"] != cost["form"]:
+                    continue
+                if "per" not in cost and "total" not in cost and (base["per"] or base["total"]):
+                    no_number += 1
+                if "label" not in cost and base["label"] is not None:
+                    no_label += 1
+    assert no_number >= 10
+    assert no_label >= 5
 
 
 def test_a_refused_cases_step_is_the_first_the_fold_refuses(cases: list[dict[str, Any]]) -> None:

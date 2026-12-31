@@ -147,6 +147,9 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
+    /** S1074 fix round 1 (RT1-1; R2-T8): the open cell's edit settled before a save or a review: true when the save
+     * may go on (the edit kept as a step, or none open), false when the editor stays open (the server refused it). */
+    readonly settleEdit?: () => Promise<boolean>
   },
 ): DraftSave {
   const api = useApi()
@@ -355,7 +358,19 @@ export function useDraftSave(
     }
   })
 
+  /** Runs `then` once the open cell's edit is settled (R2-T8: kept first, never saved without; S1074 fix round 1). */
+  function afterEdit(then: () => void): void {
+    const settle = page.settleEdit
+    if (settle === undefined) then()
+    else
+      void settle().then((go) => {
+        if (go) then()
+      })
+  }
   function save(): void {
+    afterEdit(saveNow)
+  }
+  function saveNow(): void {
     const why = saveDisabled.value
     const st = kept.state.value
     if (why !== null) showToast({ tone: 'info', title: why })
@@ -389,7 +404,9 @@ export function useDraftSave(
     save,
     remap: (oldId) => remapKey(lastPlan ?? {}, oldId),
     review: () => {
-      if (reviewDisabled.value === null) flow.review()
+      afterEdit(() => {
+        if (reviewDisabled.value === null) flow.review()
+      })
     },
     discard,
     undoStep: (id) => {

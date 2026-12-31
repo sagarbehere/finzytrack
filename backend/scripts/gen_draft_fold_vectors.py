@@ -211,6 +211,16 @@ def _compound(rows: list[TransactionRow]) -> int | None:
     return None
 
 
+def _costed(rows: list[TransactionRow]) -> tuple[int, str] | None:
+    """A place the first named row writes a cost at, with the cost's form (where a cost step that gives no number,
+    or no label, keeps the lot's: `merged_cost`)."""
+    for p in rows[0].postings:
+        w = p.written
+        if w is not None and w.cost is not None and w.cost_parts is not None:
+            return w.source_index, w.cost
+    return None
+
+
 def _index(rng: random.Random, places: int) -> int:
     """A place the rows write a posting at, now and then one they do not (NO_PLACE)."""
     return rng.randint(0, places - 1) if places > 0 and rng.random() < 0.93 else places + rng.randint(0, 1)
@@ -232,7 +242,7 @@ def _action(rng: random.Random, rows: list[TransactionRow]) -> dict[str, Any]:
             "delete",
             "keep",
         ),
-        weights=(10, 5, 5, 4, 22, 6, 7, 7, 6, 5, 4),
+        weights=(10, 5, 5, 4, 22, 6, 7, 7, 6, 7, 4),
     )[0]
     match kind:
         case "set":
@@ -242,7 +252,7 @@ def _action(rng: random.Random, rows: list[TransactionRow]) -> dict[str, Any]:
                 "flag": rng.choice(("*", "!")),
                 "payee": rng.choice((None, "Market", "")),
                 "narration": rng.choice(TEXTS),
-                "tags": rng.sample(NAMES, rng.randint(0, 3)),
+                "tags": rng.sample(NAMES, rng.randint(0, 3)) * rng.choice((1, 1, 2)),  # a name twice now and then
                 "links": rng.sample(NAMES, rng.randint(0, 2)),
             }[field]
             return {"kind": "set", "field": field, "value": value}
@@ -276,6 +286,13 @@ def _action(rng: random.Random, rows: list[TransactionRow]) -> dict[str, Any]:
                         "currency": "USD",
                     }
             index = _index(rng, places)
+            costed = _costed(rows)
+            if costed is not None and rng.random() < 0.3:
+                # a cost step with no number and no label on a written cost of its form: the lot's numbers, date and
+                # label are kept (fix round 1, RT1-3: random acts alone rarely met it)
+                index, form = costed
+                set_["cost"] = {"form": form} | rng.choice(({}, {"currency": "EUR"}, {"date": "2024-03-01"}))
+                clear = [c for c in clear if c != "cost"]
             half = _compound(rows)
             if half is not None and rng.random() < 0.4:  # one number of a compound cost, the form kept
                 index = half
@@ -299,7 +316,7 @@ def _action(rng: random.Random, rows: list[TransactionRow]) -> dict[str, Any]:
                 meta |= {"type": rng.choice(("text", "number")), "value": rng.choice(("a", "12"))}
             if op == "rename":
                 meta["to"] = "other"
-            if rng.random() < 0.08:
+            if rng.random() < 0.15:
                 meta["source_index"] = _index(rng, places)
             return meta
         case _:

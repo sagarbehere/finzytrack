@@ -97,9 +97,12 @@ function refusalText(kind: string): string {
 
 const cost = (c: EditedLine['cost_written']): Json | null =>
   c === null ? null : { form: c.form, per: c.per, total: c.total, currency: c.commodity, date: c.date, label: c.label }
+// a line with no price has no price currency either (fix round 1: a currency left behind is told apart)
 const price = (l: EditedLine): Json | null =>
   l.price_written === null
-    ? null
+    ? l.price_commodity === null
+      ? null
+      : { form: null, number: null, currency: l.price_commodity }
     : { form: l.price_written.form, number: l.price_written.amount, currency: l.price_commodity }
 const part = (l: EditedLine, name: string): unknown =>
   name === 'cost' ? cost(l.cost_written) : name === 'price' ? price(l) : l[name as 'account' | 'units' | 'commodity']
@@ -153,6 +156,8 @@ function compare(c: Case, item: TransactionItem, v: TxnView, e: Effect): void {
       touched.add(`posting:${i}:${name}`)
       // a line removed later has no value to compare: only that the server set the part too
       if (line !== undefined) expect(part(line, name), `${at} posting ${i} ${name}`).toEqual(value)
+      // units the request leaves out are Beancount's to fill in: the line reads "auto" (fix round 1, RT1-3)
+      if (line !== undefined && name === 'units') expect(line.auto, `${at} posting ${i} auto`).toBe(value === null)
     }
   }
   // every field the window changed, the server's request sets
