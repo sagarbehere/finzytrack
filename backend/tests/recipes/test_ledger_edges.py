@@ -183,6 +183,23 @@ def test_the_entries_left_out_are_those_of_the_two_ranges(r: Rig, as_of: str, st
     assert [(i["code"], i["args"]) for i in got["issues"]] == [("FUTURE_EXCLUDED", {"count": count})]
 
 
+def test_a_flow_alone_leaves_out_only_its_own_days(r: Rig) -> None:
+    """`to` is a flow's last day: the groceries of the 28th are past it, whatever `as_of` says."""
+    one = step(
+        measure="flow", accounts=BANK, future="exclude", start="2026-12-01", end="2026-12-20", as_of="2026-12-31"
+    )
+    assert [i["args"] for i in r.card(one)["issues"]] == [{"count": 1}]
+
+
+def test_a_series_that_counts_later_entries_goes_on_to_its_end(r: Rig) -> None:
+    rent = {"measure": "flow", "accounts": {"under": ["Expenses:Rent"]}, "every": "month"}
+    got = r.card(step(**rent, start="2026-11-01", end="2027-01-31"))
+    assert table(got, "period", "period_to", "flow") == [
+        ("2026-12", "2026-12-31", "900.00"),
+        ("2027-01", "2027-01-31", "900.00"),
+    ]
+
+
 @pytest.mark.parametrize("measure", ["flow", "balance"])
 def test_a_series_without_later_entries_ends_today(r: Rig, measure: str) -> None:
     """So a bar's link (`period_from` to `period_to`) gives the bar's figure, and no bar stands for days to come."""
@@ -217,6 +234,9 @@ def test_a_series_of_both_needs_its_two_days_also_when_one_is_a_token(r: Rig) ->
     alone, two, same = of(), of(as_of="2026-11-30"), of(as_of="{{period.to}}")
     assert [(g["status"], codes(g)) for g in (alone, two)] == [("error", ["BAD_VALUE"])] * 2
     assert same["status"] == "ok"
+    doc = board(card("c", step(**spec)), **more)  # the checker says it too, before any value is known
+    checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+    assert [i["code"] for i in checked if i["severity"] == "error"] == ["BAD_VALUE"]
 
 
 # -- the lines a card draws (V7) ---------------------------------------------------------------------------------------
@@ -322,6 +342,33 @@ def test_a_balance_series_is_read_once_whatever_its_periods(tmp_path: Path) -> N
         every: asked(tmp_path / GEN1, lambda: None, ["balance"], every=every, **days)[1] for every in ("year", "day")
     }
     assert counts == {"year": 1, "day": 1}
+
+
+def test_a_series_has_every_posting_of_a_day_its_last_day_too(tmp_path: Path) -> None:
+    cash = [(d, n) for d, n in (("01-05", "1.00"), ("01-05", "2.00"), ("01-07", "4.00"), ("01-07", "8.00"))]
+    r = rig(tmp_path, Book(txns=[txn(f"2026-{d}", ("Assets:Cash", n, "USD")) for d, n in cash], closed={}))
+    got = r.card(step(measure="balance", every="day", start="2026-01-05", as_of="2026-01-07"))
+    assert table(got, "period_to", "balance") == [
+        ("2026-01-05", "3.00"),
+        ("2026-01-06", "3.00"),
+        ("2026-01-07", "15.00"),
+    ]
+
+
+def test_rows_that_just_fit_are_not_cut(tmp_path: Path) -> None:
+    Book().build(tmp_path / GEN1)
+    day = date(2026, 3, 31)
+    ask = Ask(("balance",), as_of=day, end=day, by=("account",))
+    reader = Reader(str(tmp_path / GEN1))
+    accounts = reader.measured_accounts()
+    assert isinstance(accounts, MeasuredAccounts)
+
+    def of(limit: int) -> tuple[int, bool]:
+        got = measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), limit, lambda: None)
+        return len(got.rows), got.cut
+
+    # Checking, Old, Cash, Card, Opening, Salary, Groceries, Food and Dining
+    assert (of(9), of(8)) == ((9, False), (8, True))
 
 
 def test_a_series_looks_at_the_clock_before_each_period(tmp_path: Path) -> None:

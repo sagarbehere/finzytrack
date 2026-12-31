@@ -72,3 +72,44 @@
 - Deviations from the design: the split (BC12e); `flow` from the postings, not the running sums; `closed_accounts` and `CLOSED_LEFT_OUT` added.
 - **Untested here**: Windows and macOS; a real AI app.
 - **Stated limits**: the notes say "1 scheduled lines" for one, since a code's words have one form; a step reads on to its end or its next period before it looks at the clock.
+
+## Verifier
+- Round 1 (Full), head 7987f583: PASS WITH FINDINGS (0 High, 3 Medium, 6 Low), no wrong amount. Mutants: 25, 11 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | e | A shared `ledger` step with `accounts` a number or yes made the run a 500. A step with an error is no longer read for names: `test_a_shared_step_of_any_wrong_shape_fails_its_card_alone`, `test_accounts_that_are_no_object_are_located`. |
+| V2 | Medium | b | A flow series left out a closed account's rows and said nothing when they came to zero over the range. Counted per period: `test_a_flow_series_says_what_it_leaves_out_of_any_period`. |
+| V3 | Medium | e | A balance series read every sum again for each period. It is one read now: `test_a_balance_series_is_read_once_whatever_its_periods`. |
+| V4 | Low | b | `FUTURE_EXCLUDED` counted entries in neither range. It counts the two ranges, each entry once: `test_the_entries_left_out_are_those_of_the_two_ranges`. |
+| V5 | Low | b | Two counts with `include_closed: false`. `test_the_count_of_closed_accounts_left_out_does_not_stop_where_the_rows_are_cut`, `test_lines_of_an_account_with_no_row_are_not_said_to_be_included`. |
+| V6 | Low | d | A period could end later than what it counts. With `exclude` a series ends today: `test_a_series_without_later_entries_ends_today`. |
+| V7 | Low | d | The negated lines looked at the frame, not at what a table shows: `test_a_tables_lines_are_of_the_money_column_it_draws`. |
+| V8 | Low | d | The catalog did not say that a run refuses four keys: `test_the_catalog_says_which_keys_of_a_ledger_spec_a_run_refuses`. |
+| V9 | Low | c | Twelve surviving mutants, each with a test in `test_ledger_edges.py`. |
+
+## Finance red team
+- Head 7987f583: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low). 22 random ledgers, about 6,430 steps, over a million rows equal to an independent model.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| FR-1 | Medium | b | V2. |
+| FR-2 | Low | b | V4. |
+| FR-3 | Low | b | V7. |
+
+## Decisions, fix round 1
+- **One pass for a series, the index for one day** (agent): the sums after the last posting of each account and date, in one statement, then carried from period to period. For a single day it stays a few index steps an account: the one pass made 20 balance cards of today take 6.8 s where they take 1.3. The figures are the same function's (`own_figures`), and the bean-query and Accounts tests hold them.
+- Measured with about 280 accounts and 40,000 transactions: a day series of 2.5 years 3.3 s (31 s before, by the verifier), five such cards 13.5 s (over the run's 60 s before).
+- **With `exclude` a series ends today** (agent; V6's two ways): naming the exception would leave a bar whose link shows more than the bar. So `zeros: "keep"` gives no period after today there.
+- **Two money columns in a table give no negated lines** (agent): the help text has one sentence, and nothing says which column it means.
+- **A step's own key of a wrong shape** (`"inputs": 5`, `"ledger": 5`) refuses the whole dashboard, as before (S2514): the format did not read the step at all. What the format leaves to the catalog fails its card alone.
+- **The owner's answer to BL-2527's question** (2026-12-31, "For 2, I want A") stands in that row and in B.15's BC12e.
+
+## Hand-off, fix round 1
+- Tests first, on 7987f583's code (with lane/dashboards merged, which changes no product code): 15 of the 32 cases of `test_ledger_edges.py` failed, 14 for V1 to V7 and one for its own mistake (a folder not made). The 17 others are V9's, which hold what was right. V8's test was written after its fix.
+- V1's population: the 20 keys of a `ledger` spec and of its `accounts` and one argument of a function, each with 14 wrong values, in a shared step beside a healthy card: 294 shapes, `check_only` too. Three gave a 500 before, all of them `accounts`. A step's own keys were tried once by hand: each wrong value refuses the dashboard, none is a 500.
+- Self-mutation, on the changed lines and the reviewers' survivors, the unmutated code first: 36 mutants, 29 killed at first. Six of the seven survivors got a test and are killed. The seventh, a single day read by the one pass, is equivalent: it gives the same figures and is only slower.
+- Not covered by a mutant of theirs: the notes of a card that failed for another reason, and the room for the negated lines in a full answer (the verifier's two others of fourteen); both stay as they are.
+- The Windows shards: `tests/recipes` is expected at 21.3 minutes of its 25 (16.8 by S2523, and 4.5 for the ledger step's files: 135 s of 647 s on Linux, `test_bounds.py` left out, which Windows skips); `tests/measures` is under a second, in `rest`.
+- Contracts: the catalog's words on four keys. New regexes: none. Rows filed: none.
+- **Stated limits**: "1 closed accounts" and "1 scheduled lines" for one; a balance series is one read that a stop waits for.

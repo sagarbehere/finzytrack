@@ -296,6 +296,7 @@ jobs:
     # (19.1), transactions-list with workspaces and metadata 21.6 (19.5), api-callers with architecture 21.6 (19.5),
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
     # S2523: mcp-recipes split in two, as it took 27.5 minutes on lane/dashboards at 0038bc6a (tests: mcp 9.1, recipes 16.8).
+    # S2522: the ledger step's tests add about 4.5 to `recipes` (expected 21.3, by their share of its time on Linux).
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
