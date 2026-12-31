@@ -484,8 +484,8 @@ class GetInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class CardParams(BaseModel, frozen=True):
-    """The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
-    SQL did not pass the check): run that card again on every change."""
+    """The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a
+    step whose SQL did not pass the check): run that card again on every change."""
 
     widget: Untrusted
     params: list[Untrusted] | None
@@ -503,8 +503,8 @@ class GetOutput(BaseModel, frozen=True):
     issues: list[RecipeIssue]
     issues_total: int
     param_deps: list[CardParams] | None
-    """Which of the dashboard's parameters each card reads, so a change runs only those again; null without a
-    `document`."""
+    """Which of the dashboard's parameters each card reads or inherits, so a change runs only those again; null
+    without a `document`."""
 
 
 def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:

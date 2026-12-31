@@ -365,9 +365,35 @@ def test_r3_1_a_card_depends_on_what_its_parameters_inherit_read_or_not(rig: Rig
     doc = board(c, ok(params=[{**unset, "default": 1}]), params=[unset], period={"year": "year"})
     rig.write(doc)
     assert served(rig)["param_deps"] == [{"widget": "c", "params": ["year"]}, {"widget": "good", "params": []}]
+    nameless = {**doc, "params": [{"type": "number"}]}
+    rig.write(nameless)
+    assert served(rig)["param_deps"][0] == {"widget": "c", "params": []}  # the dashboard's own names alone
     waits = rig.run(doc)["widgets"][0]
     assert (waits["status"], set(codes(waits))) == ("error", {"PARAM_UNSET"})
     assert rig.run(doc, params={"year": 2026})["widgets"][0]["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{}, {"default": "x"}, {"type": "select", "optionsFrom": "budgetTotals"}],
+    ids=["unset", "default", "source"],
+)
+@pytest.mark.parametrize("text", ["SELECT 1 AS n", "SELECT :p AS n"], ids=["unread", "read"])
+def test_r4_1_a_card_with_its_own_value_needs_none_of_the_dashboards(
+    rig: Rig, broken: dict[str, Any], text: str
+) -> None:
+    """B.1: an inheriting parameter takes the dashboard's "with no value of its own"."""
+    p = {"name": "p", "type": "number", **broken}
+    own = {"name": "p", "type": "number", "inherits": True}
+    cards = [card("c", sql("s", text), params=[own]), card("lent", output="all", params=[own])]
+    doc = board(*cards, params=[p], steps=[sql("all", "SELECT :p AS n")])
+    c, lent = rig.run(doc, widget_params={"c": {"p": 5}, "lent": {"p": 5}})["widgets"]
+    assert (c["status"], c["frame"]["rows"], codes(c)) == ("ok", [["5" if ":p" in text else "1"]], [])
+    assert lent["status"] == "error"  # a shared step has the dashboard's value, and it has none
+    assert lent["issues"][0]["path"].startswith("/params/0")
+    waits = rig.run(doc)["widgets"][0]
+    assert waits["status"] == "error"
+    assert any(one["path"].startswith("/params/0") for one in waits["issues"])  # the cause, where it stands
 
 
 def test_r3_2_a_parameter_called_as_the_periods_day_is_whose_it_is(rig: Rig) -> None:

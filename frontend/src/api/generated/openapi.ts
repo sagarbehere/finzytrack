@@ -3356,8 +3356,8 @@ export interface components {
         };
         /**
          * CardParams
-         * @description The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
-         *     SQL did not pass the check): run that card again on every change.
+         * @description The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a
+         *     step whose SQL did not pass the check): run that card again on every change.
          */
         CardParams: {
             /** Params */
