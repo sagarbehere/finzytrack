@@ -28,7 +28,9 @@ Money (INV-06)
 4. `math` beyond `isfinite`, `isinf`, `isnan`, `inf` and `nan`: its functions turn a `Decimal` into a float.
 5. Built-in `sum` with a `Decimal` start (`sum(xs, Decimal(0))`, `start=Decimal(...)`): it adds in the thread's
    context, Python's default of 28 digits, and rounds silently (S1503, the broad review's E-6); `exact_sum` in
-   `app.domain.money` adds exactly or raises.
+   `app.domain.money` adds exactly or raises. And a minus sign before an `.amount` in `app/domain` and
+   `app/importing` (`-line.amount`): it rounds in the same context (the broad review's BR-27); `negated` in
+   `app.domain.money` is exact.
 
 Civil dates (INV-07)
 6. `.date()` and `.astimezone()` without an argument, outside the one home of the civil date
@@ -44,8 +46,8 @@ Civil dates (INV-07)
 Stated limits (review covers them): an alias of a bound method (`f = d.today; f()`), `getattr` with a computed name,
 `datetime.now` reached through an alias of the class (`D = datetime; D.now(UTC)`: a clock read the port rule and
 review catch, never a UTC "today" by itself), `Decimal` passed as a function (`map(Decimal, xs)`), built-in `sum` of
-`Decimal`s with no start or an int one and unary minus on a `Decimal` (the rule cannot see a type: the import's
-tests run its sums and turns at 30 digits, S1503), a JSON
+`Decimal`s with no start or an int one and unary minus on a `Decimal` by any other name than `.amount` (the rule cannot
+see a type: the import's tests run its sums and turns at 30 digits, S1503), a JSON
 `object_hook` or `object_pairs_hook` that makes floats itself, a slice of `str(instant)`, the fields taken one
 by one into separate calls, and what a caller passes `double_value` (float arithmetic before the call, which
 pyright does not see either; its one caller passes xlrd's value as given). A file that does not parse fails closed.
@@ -73,6 +75,7 @@ ZONE_CALLS = frozenset({"date", "astimezone"})
 TEXT_OF_INSTANT = frozenset({"strftime", "timetuple", "utctimetuple"})
 SPLITS = frozenset({"split", "rsplit", "partition", "rpartition"})
 FIELDS = frozenset({"year", "month", "day"})
+MINUS_TREES = ("backend/src/app/domain/", "backend/src/app/importing/")
 SYSTEM_DAYS = frozenset({"today", "utcnow", "utcfromtimestamp"})
 FLOAT_MESSAGE = "INV-06: float used as a value; money stays Decimal (a line that is not money says `# not money: <reason>`)"
 
@@ -230,6 +233,14 @@ def problems_in(source: str, rel: str) -> list[str]:
             for b in node.bases
         ):
             say(node, "INV-06: a JSONDecoder subclass; decode with json.loads(..., parse_float=Decimal)")
+        if (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, ast.USub)
+            and isinstance(node.operand, ast.Attribute)
+            and node.operand.attr == "amount"
+            and rel.startswith(MINUS_TREES)
+        ):
+            say(node, "INV-06: a minus sign rounds an amount at the context's 28 digits; use app.domain.money.negated")
         if isinstance(node, ast.Subscript) and _isoformat_call(node.value) and not home:
             say(node, "INV-07: a date cut from an instant's text; a civil date comes from app.domain.dates.civil_date")
         if isinstance(node, ast.ImportFrom) and node.module == "math" and node.level == 0:

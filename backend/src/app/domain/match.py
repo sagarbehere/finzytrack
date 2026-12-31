@@ -123,7 +123,7 @@ from typing import Final, Literal
 
 from rapidfuzz import fuzz
 
-from app.domain.money import exact_context, plain
+from app.domain.money import exact_context, negated, plain
 
 __all__ = [
     "BANK_KINDS",
@@ -1075,18 +1075,23 @@ def transfer_halves(
     accounts: Sequence[str],
     categories: Sequence[frozenset[str]],
     thresholds: Thresholds = Thresholds(),  # noqa: B008 (frozen)
+    *,
+    stopped: Callable[[], bool] | None = None,
 ) -> list[tuple[int, ...]]:
     """The direct transfer's other halves within one import (A-import Flow 2, T1; D7), as candidates: line `b` lists
     line `a` when `a`'s category names `b`'s account, the amounts are opposite, in one currency, and the dates within
     the narrow window; nearest dates first, then the line's order. Each line is the user's to decide, never paired
     (owner, 2026-12-27: "Show, don't pair (Rec.)"). `accounts[i]` is line i's anchor account, `categories[i]` the
-    accounts its other postings name."""
+    accounts its other postings name. Its cost grows with the square of the lines: `stopped` as in `find`."""
+    steps = _Steps(stopped)
     out: list[list[tuple[int, int]]] = [[] for _ in lines]
     for a, line_a in enumerate(lines):
+        opposite = negated(line_a.amount)  # exact: a minus sign rounds at 28 digits (INV-06)
         for b, line_b in enumerate(lines):
+            steps.tick()
             if a == b or accounts[b] not in categories[a] or line_a.currency != line_b.currency:
                 continue
             days = _apart(line_a.day, line_b.day)
-            if line_b.amount == -line_a.amount and days <= thresholds.window_days:
+            if line_b.amount == opposite and days <= thresholds.window_days:
                 out[b].append((days, a))
     return [tuple(a for _days, a in sorted(found)) for found in out]

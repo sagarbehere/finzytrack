@@ -1450,6 +1450,29 @@ def test_every_other_half_is_listed_the_nearest_first() -> None:
     assert transfer_halves(lines, accounts, cats) == [(), (3, 0), (3, 0), ()]
 
 
+def test_two_halves_of_thirty_digits_are_told_apart_exactly() -> None:
+    """INV-06, BR-27: a minus sign rounds at 28 digits. Must not pass: 30 digits of which the last two differ taken for
+    the other half, and the true half not."""
+    whole = "123456789012345678901234567.891"
+    accounts, cats = ["Assets:Checking", "Liabilities:Card"], [frozenset({"Liabilities:Card"}), frozenset[str]()]
+    assert transfer_halves([line(f"-{whole}", 0, "A"), line(whole, 0, "B")], accounts, cats) == [(), (0,)]
+    rounded = "123456789012345678901234567.9"
+    assert transfer_halves([line(f"-{whole}", 0, "A"), line(rounded, 0, "B")], accounts, cats) == [(), ()]
+
+
+def test_a_search_for_other_halves_stops_when_asked() -> None:
+    lines = [line("-1.00", 0, "A")] * 40  # 1,600 pairs, asked every STOP_EVERY
+    asked: list[int] = []
+
+    def stopped() -> bool:
+        asked.append(1)
+        return True
+
+    with pytest.raises(Stopped):
+        transfer_halves(lines, ["Assets:Checking"] * 40, [frozenset[str]()] * 40, stopped=stopped)
+    assert asked == [1]
+
+
 def test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half() -> None:
     """S1521 fix round 1. Must not pass: one entry that becomes the other half while another stops being it, under the
     mark the two had before."""
