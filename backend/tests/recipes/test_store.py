@@ -10,7 +10,8 @@ Spec, as the tests read it:
 - B.1 `origin`: "a workspace file with a shipped `id` and no `origin` has the version the shipped manifest finds for its
   bytes, else 0".
 - B.3 / [OWN-Q2] / T24: "the file named `<id>.json` opens; the other is listed ... and does not open. When neither is
-  named `<id>.json`, the one whose file name sorts first opens".
+  named `<id>.json`, the one whose file name sorts first opens". And before it (the owner, BL-2532, S2525): "of two
+  dashboard files with one id, the undamaged one opens"; that rule "decides only when both are fine or both damaged".
 - B.3: list and get "read from a bounded cache keyed by `(file sha256, catalog version)`".
 - BC4's row: "a format 2 workspace file is listed, not opened, until BC3a".
 """
@@ -24,10 +25,12 @@ from typing import Any
 
 import pytest
 
+from app.platform.observability.events import Event
 from app.recipes.core.shipped import Pack, build
 from app.recipes.usecases import check as check_module
 from app.recipes.usecases import store as store_module
 from app.recipes.usecases.check import Checked
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import FolderEntry, NotShipped, Store, Unknown, Unreadable
 from app.workspaces.recipe_cache import RecipeCache
 from tests.recipes.store_support import OLD, SHIPPED, SHIPPED_TEXT, dash, pack, raw
@@ -241,6 +244,112 @@ def test_a_flagged_file_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store_module, "check_text", spy)
     store(f("a.json", dash("travel", "A")), f("b.json", dash("travel", "B"))).entries()
     assert "B" not in checked
+
+
+def damaged(title: str) -> dict[str, Any]:
+    return {**dash("travel", title), "widgets": [5]}
+
+
+NEWER = {**dash("travel", "Newer"), "schemaVersion": 99}
+
+
+@pytest.mark.parametrize(
+    "bad", [damaged("Bad"), {**dash("travel", "Bad"), "zzz": 1}, NEWER], ids=["card", "frame", "newer"]
+)
+@pytest.mark.parametrize(
+    ("first", "second"), [("travel.json", "z.json"), ("Travel.json", "z.json"), ("a.json", "b.json")]
+)
+def test_the_undamaged_one_of_two_files_opens_whatever_their_names(
+    bad: dict[str, Any], first: str, second: str
+) -> None:
+    """Must not pass: `a.json`, broken, and `b.json`, right, with one id, and the broken one served."""
+    s = store(f(first, bad), f(second, dash("travel", "Good")))
+    assert json.loads(s.served("travel").text)["title"] == "Good"
+    assert (one(s, "travel").path, one(s, "travel").status) == (second, "ok")
+    (flagged,) = [e for e in s.entries() if e.duplicate_of is not None]
+    assert (flagged.path, flagged.duplicate_of, flagged.not_shown and flagged.not_shown.code) == (
+        first,
+        second,
+        "DUPLICATE_ID",
+    )
+    assert s.targets()["travel"] == store(f("travel.json", dash("travel", "Good"))).targets()["travel"]
+
+
+def test_of_two_damaged_files_and_of_two_fine_ones_the_name_decides() -> None:
+    card = dash()["widgets"][0]
+    warned = {**dash("travel", "Warned"), "widgets": [card, {**card, "id": "over"}]}  # two cards in one place
+    assert one(store(f("a.json", warned)), "travel").status == "warnings"
+    for a, b in (
+        (damaged("A"), damaged("B")),
+        (dash("travel", "A"), dash("travel", "B")),
+        (warned, dash("travel", "B")),
+    ):
+        assert one(store(f("a.json", a), f("travel.json", b)), "travel").path == "travel.json"
+        assert one(store(f("a.json", a), f("b.json", b)), "travel").path == "a.json"
+
+
+def test_of_three_files_the_first_undamaged_by_the_names_rule_opens() -> None:
+    files = (
+        f("travel.json", damaged("1")),
+        f("a.json", damaged("2")),
+        f("b.json", dash("travel")),
+        f("c.json", dash("travel")),
+    )
+    s = store(*files)
+    assert one(s, "travel").path == "b.json"
+    assert [e.path for e in s.entries() if e.duplicate_of == "b.json"] == ["a.json", "c.json", "travel.json"]
+
+
+def test_a_damaged_copy_of_a_shipped_one_never_hides_an_untouched_or_an_edited_one() -> None:
+    bad = f("month-summary.json", {**SHIPPED, "widgets": [5]})
+    s = store(bad, f("untouched.json", SHIPPED, 2))
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("shipped", "untouched.json")
+    s = store(f("a.json", OLD), f("mine.json", {**SHIPPED, "title": "Mine"}))  # an untouched 0.3 file is no damage
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("shipped", "a.json")
+    s = store(bad, f("mine.json", {**SHIPPED, "title": "Mine"}))
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("edited", "mine.json")
+
+
+def test_a_file_that_cannot_be_checked_is_the_damaged_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One our own code fails on, and one another program changed since its facts were read."""
+    real = store_module.check_text
+
+    def failing(text: str, *args: Any, **kwargs: Any) -> Checked:
+        if '"Boom"' in text:
+            raise ZeroDivisionError
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", failing)
+    told: list[str] = []
+
+    def log(event: Event, /, **fields: object) -> None:
+        told.append(f"{event.name} {fields['exception_type']}")
+
+    contained = Contained(log)
+    files = dict((f("travel.json", dash("travel", "Boom")), f("z.json", dash("travel", "Good"))))
+    s = Store(pack(), Memory(files), RecipeCache(), None, contained)
+    assert one(s, "travel").path == "z.json"
+    assert told == ["recipes.part_failed ZeroDivisionError"]
+    memory = Memory(dict((f("travel.json", dash("travel", "Old")), f("z.json", dash("travel", "Good")))))
+    s = Store(pack(), memory, RecipeCache(), None)
+    memory.files["travel.json"] = raw(dash("travel", "New"))
+    assert one(s, "travel").path == "z.json"
+
+
+def test_only_a_shared_id_costs_a_check_before_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    checked: list[str] = []
+    real = store_module.check_text
+
+    def spy(text: str, *args: Any, **kwargs: Any) -> Checked:
+        checked.append(json.loads(text)["title"])
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", spy)
+    s = store(f("a.json", dash("travel", "A")), f("b.json", dash("travel", "B")), f("trips.json", dash("trips", "T")))
+    s.targets()
+    assert checked == ["A"]
+    s.served("trips")
+    assert checked == ["A", "T"]
 
 
 # -- files the store cannot open ---------------------------------------------------------------------------------------

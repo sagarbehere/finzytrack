@@ -237,6 +237,17 @@ def test_a_theme_of_your_own_and_two_files_of_one_id(rig: Rig) -> None:
     assert mine[1]["not_shown"]["code"] == "DUPLICATE_ID"
 
 
+def test_the_undamaged_one_of_two_theme_files_with_one_id_counts(rig: Rig) -> None:
+    """The dashboards' rule (BL-2532, S2525)."""
+    rig.write("ocean.json", {**ocean(), "brand": 1})
+    rig.write("z.json", ocean())
+    mine = [t for t in rig.data()["themes"] if t["id"] == "ocean"]
+    assert [(t["path"], t["source"], t["duplicate_of"], t["status"]) for t in mine] == [
+        ("z.json", "yours", None, "ok"),
+        ("ocean.json", None, "z.json", "errors"),
+    ]
+
+
 def test_a_theme_file_is_at_most_16_kib(rig: Rig) -> None:
     """S2513 F3: each call checks every file, so the file cap bounds a full folder's time (it was 28.7 s)."""
     assert MAX_THEME_BYTES == 16 * 1024

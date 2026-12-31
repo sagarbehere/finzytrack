@@ -14,12 +14,16 @@ that are not its bytes'. So a call holds at most one file's bytes and parse at a
 
 **Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
 whose `id` cannot be read (it does not parse, has none, has one too long, or was not read) is listed by its file name
-with no id and is never opened by id. **Two files with one id** (the owner's [OWN-Q2], [TR-T24]): the file named
-`<id>.json` opens, by that exact name, else by that name with its case folded (on a folder that ignores case, the
-system opens `Travel.json` for `travel.json`; F5); when none is, the first by file name (case folded, then the name);
-every other one is listed as not shown, naming the file that opens (`duplicate_of`), and is not checked. A file that is
-not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its counts include that
-one error, so the two always agree (F7).
+with no id and is never opened by id. **Two files with one id**: the undamaged one opens, one the checker finds no
+error in (the owner, 2026-12-31, BL-2532; S2525); of several, and when all are damaged, the names decide (his [OWN-Q2],
+[TR-T24]): the file named `<id>.json` opens, by that exact name, else by that name with its case folded (on a folder
+that ignores case, the system opens `Travel.json` for `travel.json`; F5); when none is, the first by file name (case
+folded, then the name); every other one is listed as not shown, naming the file that opens (`duplicate_of`). The files
+of one id are checked in that order until one is undamaged, and only once that id, a list or the link targets are asked
+for; the only file of an id is served, damaged or not. A file of a newer format, one that changed during the call and
+one our own code fails on cannot be shown, so they count as damaged; a pristine one is served as the shipped text, so
+it never does. A file that is not shown carries its reason as a code with its words (`NotShown`); its status is
+`errors` and its counts include that one error, so the two always agree (F7).
 
 **Shipped, edited or yours**: a file whose id the pack ships now is that dashboard's edited copy and is served instead
 of the shipped one, unless it is **pristine** (its canonical text equals any shipped version of its id, the owner's
@@ -42,7 +46,8 @@ shipped dashboard, is read or checked is logged and lists that one as not shown 
 the one dashboard a caller asked for it is the call's own error.
 
 **Links to other dashboards** (`targets`): each listed dashboard's parameters, read from its facts (its parsed bytes),
-never by the checker (F4), for each `validate` (and later each run), never kept in the cache.
+never by the checker (F4) but to choose between files of one id, for each `validate` (and later each run), never kept
+in the cache.
 """
 
 from __future__ import annotations
@@ -332,11 +337,13 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
     )
 
 
-def opens(fid: str, group: Sequence[Facts]) -> Facts:
-    """Which of the files with the id `fid`, in file-name order, opens (the module's docstring, [OWN-Q2])."""
-    exact = [f for f in group if f.name == f"{fid}.json"]
-    folded = [f for f in group if f.name.casefold() == f"{fid}.json"]
-    return (exact or folded or group)[0]
+def opens(fid: str, group: Sequence[Facts], damaged: Callable[[Facts], bool]) -> Facts:
+    """Which of the files with the id `fid`, in file-name order, opens (the module's docstring): the first that is not
+    `damaged`, else the first; `damaged` is asked in that order, and never of the only file."""
+    if len(group) == 1:
+        return group[0]
+    ranked = sorted(group, key=lambda f: (f.name != f"{fid}.json", f.name.casefold() != f"{fid}.json"))
+    return next((f for f in ranked if not damaged(f)), ranked[0])
 
 
 def _status(counts: tuple[int, int, int], checked: bool = True) -> Status:
@@ -363,7 +370,10 @@ class Store:
         self.folder = folder
         self.cache = cache
         self.children = children
+        self._groups: dict[str, list[Facts]] = {}
+        """The files of each id, in file-name order."""
         self._winners: dict[str, Facts] = {}
+        """The file that opens for each id asked for so far (`_winner`)."""
         self._others: list[Entry] = []
         self._no_id: list[Facts] = []
         """Files read whose id could not be read: checked only when listed (`entries`), never for a get."""
@@ -371,7 +381,6 @@ class Store:
         self._sort()
 
     def _sort(self) -> None:
-        groups: dict[str, list[Facts]] = {}
         for entry in sorted(self.folder.names(), key=lambda e: (e.name.casefold(), e.name)):
             shown = display_name(entry.name)
             if shown != entry.name:
@@ -387,11 +396,23 @@ class Store:
             if found.id is None:
                 self._no_id.append(found)
                 continue
-            groups.setdefault(found.id, []).append(found)
-        for fid, group in groups.items():
-            winner = opens(fid, group)
-            self._winners[fid] = winner
-            self._others.extend(_duplicate(f, fid, winner.name) for f in group if f is not winner)
+            self._groups.setdefault(found.id, []).append(found)
+
+    def _winner(self, fid: str) -> Facts:
+        """The file that opens for `fid`, an id some file has."""
+        if fid not in self._winners:
+            self._winners[fid] = opens(fid, self._groups[fid], partial(self._damaged, fid))
+        return self._winners[fid]
+
+    def _damaged(self, fid: str, facts: Facts) -> bool:
+        def judged() -> bool:
+            if self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts):
+                return False
+            data = self._bytes(facts)
+            checked = None if data is None else self.reading(data).checked
+            return checked is None or checked.counts[0] > 0
+
+        return self.contained.run("file", (), judged, lambda: True)
 
     def _facts(self, name: str) -> Facts | Unreadable:
         data = self.folder.read(name)  # let go on return: one file's bytes at a time (F1)
@@ -460,7 +481,7 @@ class Store:
 
     def _workspace(self, fid: str) -> Served | Entry:
         """A winner served, or its not-shown entry when it changed during the call."""
-        facts = self._winners[fid]
+        facts = self._winner(fid)
         shipped = self.pack.shipped("dashboard", fid)
         if shipped is not None and self._pristine(fid, facts):
             return self._shipped(fid, facts)
@@ -494,16 +515,16 @@ class Store:
 
     def ids(self) -> tuple[str, ...]:
         """Every id the workspace lists, in order."""
-        return tuple(sorted(set(self.pack.ids("dashboard")) | set(self._winners)))
+        return tuple(sorted(set(self.pack.ids("dashboard")) | set(self._groups)))
 
     def served(self, fid: str, *, shipped_only: bool = False) -> Served:
         """What `dashboards.get {id}` serves: the shipped version with `shipped_only`; `Unknown`, `NotShipped`."""
         if shipped_only:
             if self.pack.shipped("dashboard", fid) is None:
                 raise NotShipped(fid)
-            winner = self._winners.get(fid)
+            winner = self._winner(fid) if fid in self._groups else None
             return self._shipped(fid, winner if winner is not None and self._pristine(fid, winner) else None)
-        if fid in self._winners:
+        if fid in self._groups:
             found = self._workspace(fid)
             if isinstance(found, Served):
                 return found
@@ -517,7 +538,8 @@ class Store:
         shown: list[Entry] = []
         others = list(self._others)
         for fid in self.ids():
-            path = self._winners[fid].name if fid in self._winners else None
+            path = self._winner(fid).name if fid in self._groups else None
+            others.extend(_duplicate(f, fid, path or "") for f in self._groups.get(fid, ()) if f.name != path)
             work = partial(self._shipped, fid, None) if path is None else partial(self._workspace, fid)
             found = self.contained.run("file", (), work, partial(entry_failed, path, fid))
             if isinstance(found, Served):
@@ -559,7 +581,7 @@ class Store:
         return out
 
     def _target(self, fid: str) -> Target:
-        facts = self._winners.get(fid)
+        facts = self._winner(fid) if fid in self._groups else None
         if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
             return self._pack_facts(fid).target
         return facts.target
@@ -595,7 +617,7 @@ def _unreadable(name: str | None, why: Unreadable, fid: str | None = None) -> En
 
 
 def _duplicate(facts: Facts, fid: str, winner: str) -> Entry:
-    """A file that is not shown because another file has its id (B.3's words); it is not checked."""
+    """A file that is not shown because another file has its id (B.3's words)."""
     return Entry(
         fid,
         None,

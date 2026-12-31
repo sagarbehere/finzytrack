@@ -1,9 +1,9 @@
 """The workspace's colour themes, read (B-core B.9, B.10 "Pristine", B.11 `dashboard_themes.list`; S2513, BC18).
 
 The shipped themes and the `.json` files of `.finzytrack/dashboard-themes/`, by the dashboards store's rules
-(`app.recipes.usecases.store`): a file is its own `id`; of two files with one id `<id>.json` counts; a file with a
-shipped id is that theme's edited copy, unless it is pristine (its canonical text is a shipped version's,
-[OWN-THEMES]), when the shipped one is served and the file left as it is. Each file is read, checked
+(`app.recipes.usecases.store`): a file is its own `id`; of two files with one id the undamaged one counts, else
+`<id>.json`; a file with a shipped id is that theme's edited copy, unless it is pristine (its canonical text is a
+shipped version's, [OWN-THEMES]), when the shipped one is served and the file left as it is. Each file is read, checked
 (`app.recipes.usecases.check.check_theme`) and let go before the next; nothing is kept between calls: a theme is small
 (at most `MAX_THEME_BYTES`) and its check runs no SQL.
 
@@ -108,7 +108,8 @@ def list_themes(pack: Pack, folder: Folder, contained: Contained | None = None) 
         else:
             groups.setdefault(facts.id, []).append((facts, checked))
     for fid, group in groups.items():
-        winner = opens(fid, [facts for facts, _ in group])
+        errors = {facts.name: checked.counts[0] for facts, checked in group}
+        winner = opens(fid, [facts for facts, _ in group], lambda facts, errors=errors: errors[facts.name] > 0)
         for facts, checked in group:
             if facts is winner:
                 work = partial(_workspace, pack, fid, facts, checked)
