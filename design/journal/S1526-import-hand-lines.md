@@ -112,6 +112,8 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 | W-3 | Low | d | A-import said every refusal of one edit of several names its place: worded as it is |
 | W-4 | Low | c | No test held that a refusal not about the call gets no place in it: `test_a_refusal_that_is_not_about_the_call_gets_no_place_in_it` |
 
+- Round 3, fresh, head `348e0993` (fix round 2 alone): PASS, no finding. 20 wrong values in five places over HTTP and ten over MCP, all refused with nothing applied; the contract unchanged; 4 mutants, 3 killed, one equivalent. Two older loose inputs: BL-1573.
+
 ## Data-safety red team
 - Run 1, head `c3d56acd`: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low, and one older fault). 1,060 fuzz seeds with faults.
 
@@ -157,3 +159,6 @@ Options note: the owner was asked: "I6 P6: an AI app can delete a hand-added imp
 
 ## Hand-off, fix round 2
 - Tests first: `test_a_line_is_removed_by_true_alone` fails for 1 and 1.0 on 50e39f81.
+
+## Retro
+- Build 95 min, fix 65 min, 3 verifier rounds, 2 red teams, findings 0H/1M/16L. Cheaper gate: strict input types by an architecture test (BL-1573) would have found FR-2 and W-1. Process checks: check_fix_rounds 1 catch / 0 false positive (the options note stood under a heading it takes for the round)
