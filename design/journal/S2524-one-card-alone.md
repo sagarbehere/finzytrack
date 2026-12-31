@@ -169,3 +169,14 @@
 
 ## Hand-off, fix round 4
 - Tests first: `test_r4_1`'s six cases fail at 4da27fc8 and at accc4042 (there the three of a card that does not read the parameter for the cause alone, which it did not say). Mutants: 3, two killed; the survivor (the cause left out) got an assertion.
+
+## Verifier, round 5
+- Round 5 (fresh, round 4's one condition), head d8a8c6ca: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). 12,114 card answers base against head over a generated matrix: no card answers `ok` with anything of a broken parameter; 696 wrongly stopped cards answer, 396 are errors with another reason; 2 mutants killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R5-1 | Low | d | A card rightly in error for the dashboard's period gives a vaguer reason when it has a value of its own. BL-2534: the outcome is right, and a cause is best effort (PROCESS.md §3.5 item 1). |
+
+## Retro
+- Five verifier rounds: each fix after round 2 was one condition, and rounds 3 and 4 each found that the condition before it had moved a neighbour (`param_deps`, then what the run asks for). Round 4's matrix of parameter kinds by readers would probably have found them in round 1.
+- Build 150 min, fix 170 min, 5 verifier rounds, findings 0H/6M/12L. Cheaper gate: a generated matrix (each kind of parameter, own and shared, by each way of reading it, each broken in turn), run in the slice's own tests; the general test breaks texts, not meanings. Process checks: check_fix_rounds 1 catch / 0 false positive, ruff at commit 3 catches / 0 false positive.

@@ -402,7 +402,7 @@ class _Cards:
                 lists=self.lists,
             )  # fmt: skip
             # a parameter of its own that has a value needs none of the dashboard's; a shared step that reads the
-            # dashboard's says so itself when it runs
+            # dashboard's is an error itself when it runs (through the period with a vaguer reason: BL-2534)
             has = {name for name, one in own.items() if one.problem is None}
             deps = (steps.checked.param_deps or {}).get(card["id"]) or ()
             asks = [steps.params[name] for name in deps if name not in has]

@@ -41,3 +41,6 @@
 ## Hand-off, fix round 1
 - Tests first: they are the table's; the old code opens the damaged file in F1's and checks every shared id in F2's. Mutants on the changed lines: 6, 5 killed; the survivor (an unfinished check taken for damage) got a case and is killed.
 - Run: the store, themes, links, validate, run operation and architecture tests, pyright, `check_generated.py --all` (no contract changed). Not run: CI, Windows, macOS.
+
+## Retro
+- Build 40 min, fix 35 min, 1 verifier round, findings 0H/2M/3L. Cheaper gate: a store test with a check that does not end (`settled` false) beside each new reader of a check. Process checks: test_globals 1 catch / 0 false positive (a `nonlocal`).
