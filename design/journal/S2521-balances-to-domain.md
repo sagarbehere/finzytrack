@@ -8,7 +8,7 @@
 - Kind and weight: product code, a move: Light. It moves code that computes money, so what shows it unchanged is stated: every definition compared before and after, and the oracle tests of both operations.
 - Write path: none. Dependencies added: none. Boards: none.
 - Acceptance tests: the existing ones of `accounts.balances` and `transactions.totals`, the Beancount oracle's among them, unchanged; `lint-imports`.
-- Expected doc impact: the backlog; the module's path in `capabilities.toml` and A-accounts.
+- Expected doc impact: the backlog; the module's path in `capabilities.toml` and A-accounts; ARCHITECTURE's package map, B-core B.4 and B-boards.
 - Neighbours: every importer of the moved names; orchestrator A's S1070 in `mirror/reader.py` (agreed: here only its import lines).
 - Open questions: none.
 
@@ -23,3 +23,16 @@
 - `lint-imports` refuses `app.domain.balances` importing `app.mirror` (tried: two contracts broken).
 - The backend's accounts, transactions, architecture, domain, mirror and ops tests: 3,025 passed, 1 skipped; pyright on three platforms, ruff, `lint-imports`.
 - New regexes: none. Population: the importers of the moved names in `backend/src` and `backend/tests`: 4 modules, all changed; pyright on three platforms finds no other.
+
+## Verifier
+- Round 1 (Light), head ab9f3571: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low). All names compared by source; the import contracts refuse the mirror and a slice; 5 mutants, 3 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | Older: no test had a posting pending before the period on an Income or Expenses account, so a wrong `cleared` would pass. `test_what_was_pending_before_the_period_is_not_in_its_figures` |
+| F2 | Low | c | Older: `per_commodity`'s order was not tested. `test_the_sums_per_commodity_come_by_code` |
+| F3 | Low | d | ARCHITECTURE's package map listed the functions as planned: corrected |
+| F4 | Low | d | B-core B.4 and B-boards pointed at the old module: corrected, with the verifier's remark for BC12a on the basis |
+
+## Retro
+- Build 30 min, fix 15 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: mutants on `app.accounts.balances` at S0324 would have found F1. Process checks: capability map 1 catch / 0 false positive (the moved path)
