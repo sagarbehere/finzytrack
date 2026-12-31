@@ -104,6 +104,21 @@ lane's edit of its own row on the old copy in §1.1; each lane's row in the curr
   push of this checkout:** clear the `privacy scan (all tracked files)` entry from the git-path
   `times-pre-push.json` (COORDINATION.md, B's note of 2026-12-30), or the push may be stopped as hung.
 
+**Fixed in the merge: four of lane/investments' S3004/S3005 meta-tests fail on this Mac.** `run_meta_tests.py` at
+`2db47d7d` failed `test_privacy_batches.EveryFileRead`: `test_a_tool_that_reads_another_way_proves_nothing`,
+`test_a_file_whose_text_the_tool_does_not_get_whole_is_not_read` and both cases of
+`test_a_file_whose_detectors_fail_on_the_way_is_not_read` (the proof listed `b.py` as read, or both files). Not the
+merge's: the same four fail on the lane's own tree at `d63d3099`, run as old code (`git archive` into the scratch
+folder, `privacy_scan.__file__` in that tree; 4 of 9 failed). The cause: `run_as` puts each test's change to
+detect-secrets (`before`) in the main process only; with more than one file `proven_scan.py` reads in a pool, and on
+macOS (and Windows) a pool spawns its processes, which run the script again but never `before`, so the files were
+read unharmed and the proof was right to list them. Linux forks and copies the change, so the lane's CI, whose
+meta-tests run on Linux only, could not see it. The product is not at fault (`test_the_proof_holds_however_a_pool_starts_its_processes`
+passes for every start method here). Test-only: `run_as(..., workers=True)` writes `before` as a `sitecustomize` on
+`PYTHONPATH`, so every process of the run makes the change, and the three tests above use it; the rest keep
+`before` in the main process (the start-method test must set it there alone). `EveryFileRead` here: 9 passed.
+**For B:** a test that changes a pool's code must change it in the pool's processes too.
+
 **All three merges**
 - S1052's rule (every code `changes.apply` declares has an outcome): `registry_problems(specs())` over the merged
   error registry is empty; the lanes' new codes (DRAFT_FIELD_READ_ONLY, ANSWER_TOO_LARGE) are not declared by
@@ -123,7 +138,9 @@ the review read (S1521-S1524, S2518, S3000-S3004: 10) gives 26. Either way below
 **Reflection (PROCESS.md §9.3):** `design/process/reflections/2026-12-31-S1067-S3007.md`, from `retro_tally.py`.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
-- Checks added: none; no product code or test changed beyond the conflicts' counts and imports (Decisions).
+- Checks added: none; no product code changed beyond the conflicts' imports (Decisions). Tests changed: the MCP counts,
+  and `run_as(workers=True)` in `scripts/tests/test_privacy_batches.py` (Decisions, "Fixed in the merge"): its three
+  tests fail if a harmed read in a pool process is still listed as read, now on every start method.
 - Population: `git merge` listed 4, 6 and 7 conflicts; `comm` of the four sides' changed files since `2fa20054` listed
   21 + 22 + 22 + 18 + 17 + 16 pairs, each read above.
 - Self-mutation: none (no check changed).
