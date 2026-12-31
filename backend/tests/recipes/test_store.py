@@ -20,12 +20,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
 
 from app.platform.observability.events import Event
+from app.recipes.core.dashboard_links import Target
 from app.recipes.core.shipped import Pack, build
 from app.recipes.usecases import check as check_module
 from app.recipes.usecases import store as store_module
@@ -336,7 +337,8 @@ def test_a_file_that_cannot_be_checked_is_the_damaged_one(monkeypatch: pytest.Mo
     assert one(s, "travel").path == "z.json"
 
 
-def test_only_a_shared_id_costs_a_check_before_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_a_shared_id_costs_a_check_and_only_once_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V1's F2: a run or a check of one dashboard never pays for the files of another id."""
     checked: list[str] = []
     real = store_module.check_text
 
@@ -346,10 +348,40 @@ def test_only_a_shared_id_costs_a_check_before_it_is_asked_for(monkeypatch: pyte
 
     monkeypatch.setattr(store_module, "check_text", spy)
     s = store(f("a.json", dash("travel", "A")), f("b.json", dash("travel", "B")), f("trips.json", dash("trips", "T")))
-    s.targets()
-    assert checked == ["A"]
+    targets = s.targets({"mine": Target({})})
+    assert (sorted(targets), len(targets)) == (["mine", "month-summary", "travel", "trips"], 4)
+    assert (targets["mine"], targets.get("gone"), targets["trips"].params is None) == (Target({}), None, False)
     s.served("trips")
-    assert checked == ["A", "T"]
+    assert checked == ["T"]
+    assert targets["travel"].params is not None
+    assert checked == ["T", "A"]
+
+
+@pytest.mark.parametrize("ends", ["never", "the second time"])
+def test_a_check_that_did_not_end_never_opens_a_file_before_a_fine_one(
+    monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """V1's F1: SQL left unchecked is no error, and the next check of the same bytes may find one."""
+    real, seen = store_module.check_text, list[str]()
+
+    def busy(text: str, *args: Any, **kwargs: Any) -> Checked:
+        title = json.loads(text)["title"]
+        seen.append(title)
+        if not title.startswith("Slow"):
+            return real(text, *args, **kwargs)
+        if ends == "never" or seen.count(title) == 1:
+            return replace(real(text, *args, **kwargs), settled=False)
+        return real(text.replace('"widgets"', '"zzz": 1, "widgets"'), *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", busy)
+    slow, slower = f("travel.json", dash("travel", "Slow")), f("z.json", dash("travel", "Slow 2"))
+    assert one(store(slow, f("z.json", dash("travel", "Good"))), "travel").path == "z.json"
+    assert one(store(slow, f("z.json", damaged("Bad"))), "travel").path == "travel.json"
+    assert one(store(f("travel.json", damaged("Bad")), slower), "travel").path == "z.json"
+    seen.clear()
+    kept = one(store(slow, slower), "travel")  # neither known: the names decide, by the one check
+    assert (kept.path, kept.status) == ("travel.json", "ok")
+    assert [title for title in seen if title.startswith("Slow")] == ["Slow", "Slow 2"]
 
 
 # -- files the store cannot open ---------------------------------------------------------------------------------------

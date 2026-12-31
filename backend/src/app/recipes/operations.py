@@ -200,7 +200,6 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
     dashboards are read, never its ledger or mirror (F19)."""
     store = store_of(ctx)
     contained = store.contained
-    targets = store.targets()
     try:
         children = ctx.app.sql_children.until(ctx.stopped)  # at most DEFAULT_CHILDREN at once (RT2-L2)
         if inp.id is not None:
@@ -208,12 +207,12 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
                 text = store.served(inp.id).text
             except Unknown:
                 raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
-            checked: Checked = check_text(text, children, targets, contained)
+            checked: Checked = check_text(text, children, store.targets(), contained)
         elif inp.text is not None:
-            targets |= own_target(_parsed(inp.text), contained)
+            targets = store.targets(own_target(_parsed(inp.text), contained))
             checked = check_text(inp.text, children, targets, contained)
         else:
-            targets |= own_target(inp.document, contained)
+            targets = store.targets(own_target(inp.document, contained))
             checked = check_value(inp.document, children, targets, contained)
     except RecipeTooLarge:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
@@ -485,8 +484,8 @@ class GetInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class CardParams(BaseModel, frozen=True):
-    """The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
-    SQL did not pass the check): run that card again on every change."""
+    """The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a
+    step whose SQL did not pass the check): run that card again on every change."""
 
     widget: Untrusted
     params: list[Untrusted] | None
@@ -504,8 +503,8 @@ class GetOutput(BaseModel, frozen=True):
     issues: list[RecipeIssue]
     issues_total: int
     param_deps: list[CardParams] | None
-    """Which of the dashboard's parameters each card reads, so a change runs only those again; null without a
-    `document`."""
+    """Which of the dashboard's parameters each card reads or inherits, so a change runs only those again; null
+    without a `document`."""
 
 
 def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:

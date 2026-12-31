@@ -133,3 +133,50 @@
 - Self-mutation, changed lines only: 14 loosening mutants, the unmutated code first; 13 killed. The survivor (a shared step taken to see a card's own `period_from`) got a case in R2-2's test and is killed.
 - Contracts: none changed (`check_generated.py --all`). New regexes: none.
 - Not run: CI, any test on Windows or macOS, an acceptance flow (no screen changed).
+
+## Verifier, round 3
+- Round 3 (fresh), head accc4042: PASS WITH FINDINGS (0 High, 2 Medium, 1 Low). No wrong figure, and no card taken down by another part. Attacks: 101 random boards with each dashboard parameter changed and lost in turn (4,284 cards compared, 0 bad), 45 good boards against da277a3e, 19 made by hand through run, MCP, `validate` and `get`, 19 mutants (7 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R3-1 | Medium | a | `param_deps` left out a dashboard parameter that a card inherits and does not read, though the card waits for its value (older than this slice; round 2 made one more case of it). It names it: `test_r3_1_a_card_depends_on_what_its_parameters_inherit_read_or_not`. |
+| R3-2 | Medium | c | Four mutants of whose `period_from` is meant survived. `test_r3_2_a_parameter_called_as_the_periods_day_is_whose_it_is`. |
+| R3-3 | Low | c | Three more survivors (order of issues, the second of two cards, both lost names of a period). `test_r3_3_the_order_of_a_cards_issues_and_the_first_of_two_cards`. |
+
+- Options note: not needed: R3-1 is in `param_deps`, what the window runs again, and not in what stops a card, the mechanism of rounds 1 and 2; the change is one term.
+
+## Decisions, fix round 3
+- **A card depends on every dashboard parameter it inherits** (agent): not stopping a card for an own parameter it never reads was the other way; it would change what a card shows of its parameters.
+
+
+## Hand-off, fix round 3
+- Tests first: `test_r3_1_…` failed at accc4042; `test_r3_2_…` and `test_r3_3_…` hold code that was right. Mutants: round 3's seven survivors and one on the new term, all 8 killed.
+- Run: `test_contained.py` (26 tests, 152 s with six workers), the named, plan, store and run operation tests, pyright on the slice. Not run: CI, Windows, macOS.
+
+## Verifier, round 4
+- Round 4 (fresh, short: round 3's fix alone), head 4da27fc8: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low). 84 boards base against head, a fuzz with parameters without defaults, 3 mutants (1 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R4-1 | Medium | a | A card with a value of its own was stopped by the dashboard's broken parameter it inherits from: older for a card that reads it, and round 3 made it so for one that does not. It needs none of the dashboard's then: `test_r4_1_a_card_with_its_own_value_needs_none_of_the_dashboards`. |
+| R4-2 | Low | d | A missing value is said at the card's parameter and at the dashboard's. Kept: the second is the cause, where it stands. |
+| R4-3 | Low | c | No test that an inherited name the dashboard lacks is not listed: in `test_r3_1_…`. |
+| R4-4 | Low | d | The contract's words said "reads" alone: "reads or inherits". |
+
+## Decisions, fix round 4
+- Under the owner's answer on round 2 ("Fix both (Recommended)"): R4-1 breaks his rule, so it is fixed and not filed. One condition in `run.py`; no mechanism added.
+- **What a card depends on and what it needs a value of are two questions** (agent): `param_deps` keeps the inherited name (the card runs again when it changes), and the run asks only for those the card has no value of. A shared step that reads the dashboard's parameter says so itself when it runs.
+
+## Hand-off, fix round 4
+- Tests first: `test_r4_1`'s six cases fail at 4da27fc8 and at accc4042 (there the three of a card that does not read the parameter for the cause alone, which it did not say). Mutants: 3, two killed; the survivor (the cause left out) got an assertion.
+
+## Verifier, round 5
+- Round 5 (fresh, round 4's one condition), head d8a8c6ca: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). 12,114 card answers base against head over a generated matrix: no card answers `ok` with anything of a broken parameter; 696 wrongly stopped cards answer, 396 are errors with another reason; 2 mutants killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R5-1 | Low | d | A card rightly in error for the dashboard's period gives a vaguer reason when it has a value of its own. BL-2534: the outcome is right, and a cause is best effort (PROCESS.md §3.5 item 1). |
+
+## Retro
+- Five verifier rounds: each fix after round 2 was one condition, and rounds 3 and 4 each found that the condition before it had moved a neighbour (`param_deps`, then what the run asks for). Round 4's matrix of parameter kinds by readers would probably have found them in round 1.
+- Build 150 min, fix 170 min, 5 verifier rounds, findings 0H/6M/12L. Cheaper gate: a generated matrix (each kind of parameter, own and shared, by each way of reading it, each broken in turn), run in the slice's own tests; the general test breaks texts, not meanings. Process checks: check_fix_rounds 1 catch / 0 false positive, ruff at commit 3 catches / 0 false positive.

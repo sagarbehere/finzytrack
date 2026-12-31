@@ -21,3 +21,26 @@
 - Self-mutation: 8 loosening mutants, the unmutated code first: 6 killed; the two survivors (a warning taken for damage, an untouched 0.3 file taken for a damaged one) got a case each and are killed.
 - Contracts: none changed. New regexes: none. Not run: Windows, macOS, CI.
 - Tooling, beside the slice: the Windows shard `recipes` (24.4 minutes at 63b20189, `gh run view 52937649352`) is split: the run's and the store's files, 11.3 of its 23.3 test minutes by the log's stamps, are `recipes-run`. Held by `scripts/tests/test_ci_workflows.py` (each file in exactly one shard).
+
+## Verifier
+- Round 1 (Light), head 835a7503: PASS WITH FINDINGS (0 High, 2 Medium, 3 Low). Attacks: 792 mixes of nine kinds of file against its own statement of the rule (0 mismatches, each file listed once), checks left unfinished, cost of up to 255 files of one id, memory (13.6 MB peak), a file changed during the call, a mutant of the link targets.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | SQL left unchecked counted as fine, so a damaged file could open while other checks held every place, or be served as an error after a second check. Such a file comes after a fine one and is served with the one check: `test_a_check_that_did_not_end_never_opens_a_file_before_a_fine_one`. |
+| F2 | Medium | e | A run or check of any dashboard paid for every shared id. A link target is worked out when a link names it, and the catalog's version once for a call: `test_only_a_shared_id_costs_a_check_and_only_once_it_is_asked_for`. |
+| F3 | Low | e | An untouched theme of an older version could count as damaged: `test_an_untouched_theme_of_an_older_version_is_no_damaged_one`. |
+| F4 | Low | c | No test of an unfinished check: F1's. |
+| F5 | Low | d | T24's row had the old rule alone: mended. |
+
+- Its question (of two damaged files, one that cannot be shown at all against one that can) is BL-2533.
+
+## Decisions, fix round 1
+- **Three answers of a check, not two** (agent): no error, not known, an error. With two files whose checks did not end the names decide. Stated limit: such checks are not kept, so which of the two opens may change while other checks hold every place.
+
+## Hand-off, fix round 1
+- Tests first: they are the table's; the old code opens the damaged file in F1's and checks every shared id in F2's. Mutants on the changed lines: 6, 5 killed; the survivor (an unfinished check taken for damage) got a case and is killed.
+- Run: the store, themes, links, validate, run operation and architecture tests, pyright, `check_generated.py --all` (no contract changed). Not run: CI, Windows, macOS.
+
+## Retro
+- Build 40 min, fix 35 min, 1 verifier round, findings 0H/2M/3L. Cheaper gate: a store test with a check that does not end (`settled` false) beside each new reader of a check. Process checks: test_globals 1 catch / 0 false positive (a `nonlocal`).
