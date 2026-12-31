@@ -10,23 +10,25 @@ call reads the folder afresh: the folder is the truth, and a file edited by hand
 (its name, hashes, id, origin, format, title, description and its parameters as a link target); its bytes and its
 parsed value are let go before the next file is read. A file that is checked or served is read again; one whose bytes
 changed since (another program wrote it during the call) is listed as not shown (`changed`), never served from facts
-that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the cached checks.
+that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the
+checks: the cached ones, and for its length those by which files of one id were chosen (`_kept`).
 
 **Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
 whose `id` cannot be read (it does not parse, has none, has one too long, or was not read) is listed by its file name
 with no id and is never opened by id.
 
 **Two files with one id**: the undamaged one opens, one the checker finds no error in (the owner, 2026-12-31, BL-2532;
-S2525); of several, and when all are damaged, the names decide (his [OWN-Q2], [TR-T24]): the file named `<id>.json`,
-by that exact name, else by that name with its case folded (on a folder that ignores case, the system opens
-`Travel.json` for `travel.json`; F5); when none is, the first by file name (case folded, then the name). Every other
-one is listed as not shown, naming the file that opens (`duplicate_of`). The files of one id are checked in that order
-until one is fine, and only once that id, a list, or a link to it asks; the only file of an id is served, damaged or
-not. A file of a newer format, one that changed during the call and one our own code fails on cannot be shown, so they
-count as damaged; a pristine one is served as the shipped text, so it never does. A file without an error whose check
-did not end (`Checked.settled`) comes after a fine one and before a damaged one, and is served with that same check.
-Stated limit: such checks are not kept, so an id with many files of costly SQL costs each of them at each call, and
-which of two such files opens may change while other checks hold every place.
+S2525); of several, and when all are damaged, the names decide (his [OWN-Q2], [TR-T24]): the file named `<id>.json`, by
+that exact name, else by that name with its case folded (on a folder that ignores case, the system opens `Travel.json`
+for `travel.json`; F5); when none is, the first by file name (case folded, then the name). Every other one is listed as
+not shown, naming the file that opens (`duplicate_of`). The files of one id are checked in that order until one is
+fine, and only once that id, a list, or a link to it asks; the only file of an id is served, damaged or not. A file of
+a newer format, one that changed during the call and one our own code fails on cannot be shown, no more than one whose
+frame has an error: of the damaged files these come last (the owner, 2026-12-31, BL-2533; S2528), and the names decide
+among those that can be shown, and among those that cannot. A pristine one is served as the shipped text, so it never
+does. A file without an error whose check did not end (`Checked.settled`) comes after a fine one and before a damaged
+one, and is served with that same check. Stated limit: such checks are not kept, so an id with many files of costly SQL
+costs each of them at each call, and which of two such files opens may change while other checks hold every place.
 
 A file that is not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its
 counts include that one error, so the two always agree (F7).
@@ -79,6 +81,7 @@ __all__ = [
     "DAMAGED",
     "DASHBOARDS",
     "FINE",
+    "HIDDEN",
     "MAX_DESCRIPTION",
     "MAX_FILES",
     "MAX_ID",
@@ -348,16 +351,19 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
 FINE: Final = 0
 UNSURE: Final = 1
 DAMAGED: Final = 2
+"""It has an error and can still be shown: a run answers its other cards."""
+HIDDEN: Final = 3
+"""Nobody can show it."""
 
 
 def opens(fid: str, group: Sequence[Facts], judge: Callable[[Facts], int]) -> Facts:
     """Which of the files with the id `fid`, in file-name order, opens (the module's docstring): the first that is
-    `FINE`, else the first `UNSURE`, else the first; `judge` is asked in the names' order until one is fine, and never
-    of the only file."""
+    `FINE`, else the first `UNSURE`, else the first `DAMAGED`, else the first; `judge` is asked in the names' order
+    until one is fine, and never of the only file."""
     if len(group) == 1:
         return group[0]
     ranked = sorted(group, key=lambda f: (f.name != f"{fid}.json", f.name.casefold() != f"{fid}.json"))
-    best, found = ranked[0], DAMAGED
+    best, found = ranked[0], HIDDEN
     for facts in ranked:
         judged = judge(facts)
         if judged < found:
@@ -441,9 +447,11 @@ class Store:
             return FINE, None
         data = self._bytes(facts)
         reading = None if data is None else self.reading(data)
-        if reading is None or reading.checked is None or reading.checked.counts[0]:
-            return DAMAGED, None
-        return FINE if reading.checked.settled else UNSURE, reading
+        if reading is None or (checked := reading.checked) is None or checked.document is None or checked.frame_errors:
+            return HIDDEN, None
+        if checked.counts[0]:
+            return DAMAGED, reading
+        return FINE if checked.settled else UNSURE, reading
 
     def _facts(self, name: str) -> Facts | Unreadable:
         data = self.folder.read(name)  # let go on return: one file's bytes at a time (F1)
@@ -648,7 +656,7 @@ class _Targets(Mapping[str, Target]):
 
 
 def _cannot_judge() -> tuple[int, Reading | None]:
-    return DAMAGED, None
+    return HIDDEN, None
 
 
 def _failed() -> Unreadable:

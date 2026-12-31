@@ -289,6 +289,76 @@ def test_of_two_damaged_files_and_of_two_fine_ones_the_name_decides() -> None:
         assert one(store(f("a.json", a), f("b.json", b)), "travel").path == "a.json"
 
 
+BROKEN_FRAME: dict[str, Any] = {**dash("travel", "Frame"), "zzz": 1}
+
+
+TOKEN_TITLE = dash("travel", "{{params.x}}")
+"""An error of the frame that leaves a document (B.3: a token in its title stops the dashboard)."""
+
+
+@pytest.mark.parametrize("hidden", [BROKEN_FRAME, TOKEN_TITLE, NEWER], ids=["frame", "title", "newer"])
+def test_of_two_damaged_files_the_one_that_can_still_be_shown_opens(hidden: dict[str, Any]) -> None:
+    """The owner, 2026-12-31 (BL-2533): "Yes". Must not pass: a file nobody can show opened by its name, over one with a
+    single broken card."""
+    s = store(f("travel.json", hidden), f("z.json", damaged("Card")))
+    assert (one(s, "travel").path, one(s, "travel").status) == ("z.json", "errors")
+    assert json.loads(s.served("travel").text)["title"] == "Card"
+    assert [e.path for e in s.entries() if e.duplicate_of == "z.json"] == ["travel.json"]
+
+
+def test_an_undamaged_file_still_opens_before_one_that_can_only_be_shown() -> None:
+    files = f("travel.json", damaged("Card")), f("a.json", BROKEN_FRAME), f("z.json", dash("travel", "Good"))
+    assert one(store(*files), "travel").path == "z.json"
+
+
+def test_of_two_files_nobody_can_show_the_name_decides() -> None:
+    for a, b in ((BROKEN_FRAME, NEWER), (NEWER, BROKEN_FRAME)):
+        assert store(f("travel.json", a), f("z.json", b)).served("travel").entry.path == "travel.json"
+        assert store(f("a.json", a), f("b.json", b)).served("travel").entry.path == "a.json"
+
+
+def test_a_file_that_changed_during_the_call_opens_after_one_with_a_broken_card() -> None:
+    memory = Memory(dict((f("travel.json", dash("travel", "Old")), f("z.json", damaged("Card")))))
+    s = Store(pack(), memory, RecipeCache(), None)
+    memory.files["travel.json"] = raw(dash("travel", "New"))
+    assert s.served("travel").entry.path == "z.json"
+
+
+def test_the_check_served_is_the_opening_files_own() -> None:
+    """Must not pass: of two with a broken card, the first one's text with the second one's check."""
+    got = store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert (got.entry.path, got.reading.sha256) == ("travel.json", got.entry.sha256)
+
+
+def test_a_file_our_own_code_fails_on_opens_after_one_with_a_broken_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = store_module.check_text
+
+    def failing(text: str, *args: Any, **kwargs: Any) -> Checked:
+        if '"Boom"' in text:
+            raise ZeroDivisionError
+        return real(text, *args, **kwargs)
+
+    def log(event: Event, /, **fields: object) -> None:
+        assert (event.name, fields["part"]) == ("recipes.part_failed", "file")
+
+    monkeypatch.setattr(store_module, "check_text", failing)
+    files = dict((f("travel.json", dash("travel", "Boom")), f("z.json", damaged("Card"))))
+    s = Store(pack(), Memory(files), RecipeCache(), None, Contained(log))
+    assert s.served("travel").entry.path == "z.json"
+
+
+def test_a_damaged_file_whose_check_did_not_end_is_served_with_that_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    real, seen = store_module.check_text, list[str]()
+
+    def slow(text: str, *args: Any, **kwargs: Any) -> Checked:
+        seen.append(text)
+        return replace(real(text, *args, **kwargs), settled=False)
+
+    monkeypatch.setattr(store_module, "check_text", slow)
+    store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert len(seen) == 2
+
+
 def test_of_three_files_the_first_undamaged_by_the_names_rule_opens() -> None:
     files = (
         f("travel.json", damaged("1")),
@@ -376,7 +446,9 @@ def test_a_check_that_did_not_end_never_opens_a_file_before_a_fine_one(
     monkeypatch.setattr(store_module, "check_text", busy)
     slow, slower = f("travel.json", dash("travel", "Slow")), f("z.json", dash("travel", "Slow 2"))
     assert one(store(slow, f("z.json", dash("travel", "Good"))), "travel").path == "z.json"
+    seen.clear()  # each a call of its own: its first check of the slow file does not end
     assert one(store(slow, f("z.json", damaged("Bad"))), "travel").path == "travel.json"
+    seen.clear()
     assert one(store(f("travel.json", damaged("Bad")), slower), "travel").path == "z.json"
     seen.clear()
     kept = one(store(slow, slower), "travel")  # neither known: the names decide, by the one check
