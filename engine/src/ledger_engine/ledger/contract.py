@@ -25,7 +25,10 @@ the keys of the `ledger_errors` of the published mirror generation the plan was 
   no sums are given, as in the contract's own tests) and the transactions it adds, removes or changes (`entries`,
   protocol v6, S0268: exact or None; a removed or changed entry's values before from `booked`, the baseline
   generation's booked transactions of `effect.wanted`'s digests, None when not read). A sum that would round, or
-  entries found that are not the intended ones, refuse the step (INV-06, INV-22).
+  entries found that are not the intended ones, refuse the step (INV-06, INV-22). Only for a producer that asks
+  (`Produced.watch` not None: the balance checks' mutators, S1070), also what the plan's pads fill (`core.pads`); a
+  fill it needs that Beancount's padding does not tell is refused by name (`FILLS_UNKNOWN`), and no other producer
+  computes them, so their reading never blocks another write (broad review BR-8; ADR-0067).
 
 **Every step fails closed** (INV-22): an exception in a step, or a load result that is neither `Loaded` nor
 `LoadRefused`, is `Refused` naming the step (`fault`, `undecidable`); nothing here writes, so a refusal leaves the disk
@@ -61,6 +64,9 @@ type Step = Literal["plan", "apply", "parse", "diff", "spans", "load", "errors"]
 """Where a preview stopped: `plan` is the edit producer's refusal (the `preview` job's, before prepare); the rest are
 prepare's steps, in order."""
 STEPS: Final = frozenset(get_args(Step.__value__))
+FILLS_UNKNOWN: Final = "fills_unknown"
+"""Step `errors`' refusal of a fill the producer asked for whose check Beancount's padding does not tell
+(`core.pads.FillsUnknown`; S1070)."""
 
 type Load = Callable[[str, Mapping[str, bytes], LoadPolicy], overlay.LoadResult]
 
@@ -253,10 +259,8 @@ def _prepare(
 
     new_errors, fingerprint, count = _step("errors", errors)
     net_effect, entries = _step("errors", plan_effect)
-    texts = {p: b.decode("utf-8") for p, b in applied.files.items()}
-    fills = _step(
-        "errors", lambda: pads.plan_fills(found.entries, pads.inserted_lines(texts, applied.splices), produced.watch)
-    )
+    watch = produced.watch
+    fills = () if watch is None else _step("errors", lambda: _fills(found.entries, applied, watch))
     files = tuple(
         PlannedFile(
             p,
@@ -269,6 +273,17 @@ def _prepare(
         for p in sorted(applied.files)
     )
     return Prepared(files, fingerprint, new_errors, count, net_effect, entries, fills)
+
+
+def _fills(entries: Sequence[port.Directive], applied: se.Applied, watch: frozenset[str]) -> tuple[pads.Fill, ...]:
+    """What the plan's pads fill (`pads.plan_fills`), for a producer that asks (`Produced.watch` not None: the balance
+    checks' mutators; S1070, broad review BR-8): a fill it needs and cannot tell is refused by name,
+    `fills_unknown`, never a fault."""
+    texts = {p: b.decode("utf-8") for p, b in applied.files.items()}
+    try:
+        return pads.plan_fills(entries, pads.inserted_lines(texts, applied.splices), watch)
+    except pads.FillsUnknown as unknown:
+        raise _Stop(Refused("errors", FILLS_UNKNOWN, None, str(unknown))) from unknown
 
 
 def _about(error: object) -> tuple[str | None, datetime.date | None]:

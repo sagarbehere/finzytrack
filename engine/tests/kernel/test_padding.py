@@ -1,0 +1,153 @@
+"""The one reader of Beancount's padding (S1070, broad review BR-8): each padding transaction's pad and check, by what
+Beancount states on it (`beancount.ops.pad`: the transaction's metadata is a copy of the pad's, its two postings carry
+the check's, in the check's commodity). Every ledger is loaded by Beancount itself; the expected pad and check are read
+off the ledger text by hand.
+"""
+
+from __future__ import annotations
+
+import datetime
+
+import pytest
+from beancount import loader
+
+from ledger_engine.kernel import padding
+from ledger_engine.ledger import beancount_port as port
+
+pytestmark = [pytest.mark.inv("INV-22")]
+
+D = datetime.date
+OPENS = (
+    "2020-01-01 open Assets:Cash\n"
+    "2020-01-01 open Assets:Bank\n"
+    "2020-01-01 open Equity:Opening\n"
+    "2020-01-01 open Equity:Other\n"
+    "2020-01-01 open Income:X\n"
+)
+
+
+def read(text: str) -> tuple[padding.Padding, ...]:
+    entries, errors, _ = loader.load_string(OPENS + text)
+    assert [e.message for e in errors] == []
+    return padding.read(entries)
+
+
+def told(p: padding.Padding) -> tuple[D, str, str, str | None, D | None]:
+    check = p.check
+    return (
+        p.pad.date,
+        p.pad.account,
+        p.pad.source_account,
+        None if check is None else check.account,
+        None if check is None else check.date,
+    )
+
+
+def test_a_pad_and_the_check_it_fills_are_told() -> None:
+    got = read("2020-01-04 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  50.00 USD\n")
+    assert [told(p) for p in got] == [(D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))]
+
+
+def test_a_users_lineno_on_the_check_is_a_place_like_any_other() -> None:
+    """Broad review A-1's ledger: the check carries `lineno: 7`, so its place is not Beancount's own line. The padding's
+    postings carry the same metadata, so the check is told (today's contract raised on it)."""
+    got = read("2020-01-01 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 7\n")
+    assert [told(p) for p in got] == [(D(2020, 1, 1), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))]
+
+
+def test_a_users_lineno_on_the_pad_is_a_place_like_any_other() -> None:
+    got = read("2020-01-01 pad Assets:Cash Equity:Opening\n  lineno: 3\n2020-01-05 balance Assets:Cash  100.00 USD\n")
+    assert [told(p) for p in got] == [(D(2020, 1, 1), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))]
+
+
+def test_a_users_filename_line_is_a_place_like_any_other() -> None:
+    got = read(
+        '2020-01-01 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  100.00 USD\n  filename: "x"\n'
+    )
+    assert [told(p) for p in got] == [(D(2020, 1, 1), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))]
+
+
+SHARED = (
+    "2020-01-01 pad Assets:Cash Equity:Opening\n"
+    "2020-01-05 balance Assets:Cash  100.00 USD\n"
+    "  lineno: 50\n"
+    "2020-01-06 balance Assets:Bank  0.00 USD\n"
+    "  lineno: 50\n"
+)
+"""Two checks at one place (both claim line 50), in one commodity: the padding cannot say which it fills."""
+
+
+def test_two_checks_that_share_a_place_and_differ_are_not_told() -> None:
+    (p,) = read(SHARED)
+    assert {(c.account, c.date) for c in p.checks} == {("Assets:Cash", D(2020, 1, 5)), ("Assets:Bank", D(2020, 1, 6))}
+    assert p.check is None  # never the first or the last: unknown
+
+
+def test_two_checks_that_share_a_place_and_name_the_same_account_and_day_are_told() -> None:
+    """Alike in all a fill names (the account and the day), so either is the answer."""
+    (p,) = read(
+        "2020-01-01 pad Assets:Cash Equity:Opening\n"
+        "2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+        "2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+    )
+    assert len(p.checks) == 2
+    assert told(p) == (D(2020, 1, 1), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
+
+
+def test_a_check_in_another_commodity_at_the_same_place_is_not_its_check() -> None:
+    """The padding states the check's commodity: an EUR check claiming the USD check's place is not a candidate."""
+    (p,) = read(
+        "2020-01-01 pad Assets:Cash Equity:Opening\n"
+        "2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+        '2020-01-06 * "in"\n  Assets:Bank  5.00 EUR\n  Income:X\n'
+        "2020-01-07 balance Assets:Bank  5.00 EUR\n  lineno: 50\n"
+    )
+    assert [(c.account, c.amount.currency) for c in p.checks] == [("Assets:Cash", "USD")]
+    assert told(p) == (D(2020, 1, 1), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
+
+
+def test_a_transaction_the_ledger_flags_p_itself_is_no_padding() -> None:
+    assert read('2020-01-06 P "by hand"\n  Assets:Cash  1.00 USD\n  Income:X\n') == ()
+
+
+def test_a_p_transaction_claiming_a_pads_place_with_other_accounts_is_no_padding() -> None:
+    """A user's `P` transaction given the pad's line by a `lineno:` key still differs in what the pad states (its
+    accounts), so it is no padding; Beancount's own padding beside it is."""
+    got = read(
+        "2020-01-04 pad Assets:Cash Equity:Opening\n"  # line 6
+        "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        '2020-01-04 P "by hand"\n  lineno: 6\n  Assets:Bank  1.00 USD\n  Income:X\n'
+    )
+    assert [(told(p), (p.transaction.narration or "").startswith("(Padding")) for p in got] == [
+        ((D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5)), True)
+    ]
+
+
+def test_two_pads_at_one_place_are_told_apart_by_their_day_and_accounts() -> None:
+    """Two pads claiming one line: each padding's day and accounts say which pad made it."""
+    got = read(
+        "2020-01-04 pad Assets:Cash Equity:Opening\n  lineno: 90\n"
+        "2020-01-04 pad Assets:Bank Equity:Other\n  lineno: 90\n"
+        "2020-01-05 balance Assets:Cash  50.00 USD\n"
+        "2020-01-05 balance Assets:Bank  9.00 USD\n"
+    )
+    assert sorted(told(p) for p in got) == [
+        (D(2020, 1, 4), "Assets:Bank", "Equity:Other", "Assets:Bank", D(2020, 1, 5)),
+        (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5)),
+    ]
+    assert [len(p.pads) for p in got] == [1, 1]
+
+
+def test_the_reader_reads_only_what_beancount_states() -> None:
+    """A check its padding's postings do not point at (no balance at their place) is not told: the reader never falls
+    back to the pad's account or the next check by date."""
+    entries, _, _ = loader.load_string(
+        OPENS + "2020-01-04 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  50.00 USD\n"
+    )
+    moved = [
+        e._replace(meta={**e.meta, "lineno": 999}) if isinstance(e, port.Balance) else e
+        for e in entries  # a plugin that rebuilt the check's metadata after the pad ran
+    ]
+    (p,) = padding.read(moved)
+    assert p.checks == ()
+    assert p.check is None

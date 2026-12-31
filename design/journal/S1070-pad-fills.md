@@ -1,0 +1,192 @@
+# S1070: The pad fills only where they are asked, from one reader of Beancount's padding (BR-8)
+
+## Brief
+- **Policy question** (PROCESS.md §3.1; IMP-0148):
+  1. *Which real setup needs each mechanism, can a policy forbid the rest?*
+     - **M1 fills on request:** only the balance mutators use "what the plan's pads fill" (`balance.add`'s advice,
+       `balance.edit`/`balance.delete`'s changed and gone fills). Every other mutator (txn.add, txn.batch, data.undo,
+       account.edit) has no use for them, so they are not computed there at all: nothing to forbid. The setup that
+       broke them (broad review A-1, CONFIRMED): a `pad`, then a `balance` that carries a user `lineno:` metadata line,
+       a shape Beancount accepts. Today every preview on such a ledger is refused as an internal `fault`.
+     - **M2 one reader of Beancount's padding** (kernel): which `pad` and which `balance` each padding transaction
+       (flag `P`) belongs to, read from what Beancount states on it. The mirror's `balance_assertions.pad_date` /
+       `pad_source_account` and the contract's fills both project from it (today two readers with two place rules,
+       A-2).
+     - **M3 a named refusal**: where the fills are needed and Beancount's padding does not say which check a fill is
+       for (two checks share a place: a user `lineno:`/`filename:` line, or a plugin's checks; or no check is at the
+       place), the balance mutator is refused by a named reason, `PAD_FILLS_UNKNOWN`, never `fault`, and no other
+       mutator ever meets it. Can a policy forbid the setup? It is the refusal itself: we do not guess, we refuse the
+       one write that needs the answer (refuse first, §3.1).
+     - **Outcomes:** none new. A propose writes nothing (INV-13); `PAD_FILLS_UNKNOWN`'s outcome is "not saved"
+       (refused before any plan is kept, S1052's rule: raised where nothing was written).
+  2. *Two or more fix rounds before?* **Yes, the family:** S2000's pad fills (`S2000-add-balance-check.md`, five
+     rounds) and S2006's M4 (`S2006-ac4b.md`, three rounds). This slice does not change what a fill is or which fills
+     are reported; it changes where they are computed and which entries are linked, and narrows "fault" to a named
+     refusal. The simplification (fills only for the mutators that read them) is this slice's design.
+  3. *What does a rule infer that the data does not state?* Every place rule, old and new:
+     - **Today, contract (`pads.plan_fills`):** a check is linked by Beancount's own place only (`place.Place.of`:
+       text `filename`, `int` `lineno`); a user's `lineno: 7` (a `Decimal`) makes the link "unknown" and **raises**
+       (A-1); two checks at one place: the last wins, a guess (A-2).
+     - **Today, mirror (`rows.pad_pairing`, v0.2.2's rule):** `place.location`, the line cut to an `int` (a user's
+       `7.5` reads as 7, the same as a real line 7), any commodity; two paddings for one place: the first wins; two
+       pads at one place: the last wins. All guesses.
+     - **New rule (stated facts only):** Beancount's `ops/pad.py` (3.2.3, pinned) builds each padding transaction as
+       `Transaction(pad.meta.copy(), pad.date, "P", …, [Posting(pad.account, units, …, check.meta),
+       Posting(pad.source_account, -units, …, check.meta)])`. So the stated facts are: the transaction's place
+       (`filename`, `lineno` as written, `place.key`) is its pad's; its date, first and second accounts are the pad's
+       date, account and source; its postings' place is its check's, and the units' commodity is the check's. The
+       reader links a padding transaction to **every** pad and every check that matches **all** of those facts:
+       - its pads: every `pad` with the transaction's place, date, account and source (all alike in what a fill
+         names; none: it is not padding, e.g. a user's own `P` transaction);
+       - its checks: every `balance` whose place equals the postings' place, in the units' commodity. One check, or
+         several alike in the account and date a fill names: told. None, or several that differ: **unknown**
+         (flagged, never guessed).
+       - What it no longer infers: Beancount's own line type (a user's `lineno:` is a stated place like any other;
+         A-1's ledger is told), "the last/first wins" (unknown instead), a check in another commodity at the same
+         place.
+     - **Which entries the plan inserted** (`new_pad`, `new_check`): by Beancount's own place (`Place.of`) in the
+       plan's inserted lines, as today. An entry whose place a user's metadata line overrides is never the plan's:
+       stated by the producers (`balance.add` writes no metadata; `balance.edit`/`delete` refuse a target whose line
+       a `lineno:` key overrides, `target_not_editable`). Kept, with a test that pins the producers' fact.
+     - **The mirror's projection of an unknown check** (the one remaining choice): `pad_date` keeps v0.2.2's answer
+       (every check at that place in that commodity shows the first padding's pad) rather than NULL, which would
+       claim "not padded" just as much. No interpretation of a told ledger changes; only the guesses listed above
+       narrow (the commodity, the line not cut, the pad's date and accounts). Recorded under Decisions; no owner
+       question: the owner's standing rule (stated facts, flag the rest; 2026-12-28) decides the contract, and the
+       mirror keeps ADR-0048's v0.2.2 values wherever a fact does not refute them.
+- **Goal:** BR-8 (broad review 2026-12-30, A-1 + A-2; owner triage "Yes", 2026-12-31): no preview of a non-balance
+  mutator ever computes the fills, so a ledger Beancount accepts can be edited; one pure kernel reader of Beancount's
+  padding result (`kernel/padding.py`) that the mirror and the contract both project from; the balance mutators refuse
+  an unknown fill by name. *Example:* `2020-01-01 pad Assets:Cash Equity:Opening`, then `2020-01-05 balance
+  Assets:Cash 100.00 USD` with the line `  lineno: 7` under it. Today adding an unrelated food expense is refused
+  "write refused, check failed"; after this slice it plans, and a balance check on Assets:Cash plans with the pad
+  named as filling the check of 2020-01-05.
+- **Vertical design:** none (A-accounts B.4's `balance.*` rows unchanged; this is the engine's contract).
+- **Implements:** ADR-0067 (integrity blocks, accounting advises: advice must not block an integrity-neutral write),
+  ADR-0008 as amended (the contract's steps; the fills are not one of them), ADR-0031's spirit (no "Beancount accepts
+  it, Finzytrack refuses"), ADR-0048 (the mirror's v0.2.2 values), ADR-0039 (one error registry), S1052's outcome rule.
+- **Capabilities:** CAP-ACCT-ASSERTIONS (note), CAP-DATA-MIRROR (the pad pairing's rule).
+- **Invariants touched:** INV-22 (fail closed: an unknown fill is a refusal, never a dropped fill or a guess), INV-02
+  (Beancount's own result is read, never re-derived), INV-19 (mirror README "Pad pairing", ARCHITECTURE, the engine
+  CLAUDE.md updated), INV-13 (a propose writes nothing).
+- **Kind and weight:** product code (shipped), engine + backend; **Full** (the write contract's prepare, a new refusal
+  on the balance mutators): verifier + data-safety red team; mutants on the reader, `plan_fills`' relevance and
+  unknown rule, the contract's "asked" switch and the sidecar's mapping.
+- **Write path, the bytes it protects:** none new are written. It protects (1) that a preview never refuses an
+  integrity-neutral write for a reason that is advice (ADR-0067), and (2) that a balance mutator's advice and refusals
+  are never built from a guessed fill: a fill reported for the wrong check or the wrong pad would hide a pad that
+  creates or moves money (S2000's securities rule, S2006's gone-fill advice). Every ledger byte stays the contract's.
+- **Dependencies added:** none.
+- **Boards:** none (no screen).
+- **Acceptance tests** (fail on the base 60ff7490, run as old code, IMP-0128):
+  - engine `tests/kernel/test_padding.py` (new): the reader on Beancount loads: a told pad and check; a user
+    `lineno:` on the check and on the pad; a `filename:` line; two checks at one place differing (unknown) and alike
+    (told); a check in another commodity at the same place (not a candidate); a user's own `P` transaction (no
+    pad); a pad whose place another pad shares with another date or source.
+  - engine `tests/ledger/test_pad_fills.py`: A-1's ledger through `balance.add` names the fill; two checks sharing a
+    place refuse `fills_unknown` when the fill is the plan's and are skipped when it is not; `watch` reaches an unknown.
+  - engine `tests/ledger/test_fills_asked.py` (new): on A-1's ledger (and on the ambiguous
+    one) the test producer, `txn.add` and `account.edit` prepare with `pads == ()`; every producer in
+    `preview.PRODUCERS` but the three balance ones asks for no fills (inventory test).
+  - engine `tests/mirror/`: `balance_assertions.pad_date` on A-1's ledger, the commodity at a shared place.
+  - engine `tests/architecture/test_kernel_homes.py`: the padding flag `"P"` read only in `kernel/padding.py`.
+  - backend `tests/platform/test_preview_job.py`: `("errors", "fills_unknown")` is `PAD_FILLS_UNKNOWN` for the
+    balance mutators and stays `WRITE_REFUSED_CHECK_FAILED {errors}` for any other; registry and contract pins.
+  - backend real engine `tests/accounts/test_pad_fills_real_engine.py` (new): on A-1's ledger `transactions.add`
+    plans and saves and its `changes.propose_undo` plans; `reconcile.propose_check` plans; on the untold ledger
+    `transactions.add` plans and `reconcile.propose_check` with a pad is refused `PAD_FILLS_UNKNOWN`. (`txn.batch`
+    and `account.edit` are covered by the engine's inventory and contract tests: `account.edit` has no operation yet,
+    and `txn.batch` asks for no fills by the inventory test.)
+- **Expected doc impact:** mirror README "Pad pairing" (the rule), ARCHITECTURE (kernel list; the contract's fills),
+  engine CLAUDE.md (kernel `padding`), the error registry and its generated contracts (`openapi.json`,
+  `operations.json`, `openapi.ts`, `errors.gen.ts`), the CAP-DATA-MIRROR note (CAP-ACCT-ASSERTIONS is lane/accounts'
+  row, shared-layer §7.2: not edited here), a backlog row for the backend's
+  SQL pairing joins (`listing._PADDING`, `_PAD_AT`, `_CHECK_AT`): a third copy of the rule, consistent with this one
+  where it is told (BL-1190). No ADR (the triage decided the direction; no ADR is amended). No user docs (a refusal of a
+  rare shape).
+- **Neighbours** (IMP-0100):
+  - *Ways in:* every mutator's preview (seven producers; inventory test), the mirror build (open, rebuild), S2006's
+    `check_edits` (changed and gone fills, `PAD_AMBIGUOUS` before the engine), S2000's `checks.advise`
+    (`EarlierPadFills`, `PAD_NOT_OFFERED {pads_security}`, `EARLIER_PAD_FILLS_SECURITY`). Each keeps its tests green
+    (`test_pad_fills.py`, `test_balance_edit.py`, `test_propose_check*.py`, `test_propose_check_edit*.py`).
+  - *Shared:* the protocol's `pads` list (empty for every non-balance mutator, as its docstring already says of a
+    plan with no pad), the decision record's `pads` count, the backend's SQL pairing (`padding_of`, `targets`,
+    `_PADDING`: same facts, place and commodity; consistent where told; the engine refuses where not), the mirror's
+    checksums and INV-21 goldens (must not change: no corpus has a shared place).
+  - *Must stay silent:* every fill S2000's and S2006's tests list (same values, same flags), the mirror's `pad_date`
+    on every corpus (checksums unchanged), the producers' property test.
+- **Open questions:** none for the owner (Decisions). The refusal's words go to the daily batch.
+
+## Decisions
+- **Fills are asked for by the producer** (agent): `sd.Produced.watch` becomes `frozenset[str] | None`, None (the
+  default) meaning "no fills". `balance.add` asks with an empty set (the plan's own fills), `balance.edit`/`delete` with
+  the account and those above it. A flag on the registration was the alternative; the producer already carries `watch`
+  and is the only place that knows its own needs.
+- **The reader lives in the kernel** (agent; BR-8's direction): `ledger_engine/kernel/padding.py`, pure, over the
+  port's directive types (as `kernel.values` and `kernel.grammar` already use the port). `mirror.core.rows` and
+  `ledger.core.pads` project from it; the padding flag is read nowhere else.
+- **The mirror keeps v0.2.2's answer for an unknown check** (agent; Brief item 3, last point).
+- **The refusal is step `errors`, reason `fills_unknown`** (agent): no new protocol step (the fills have run in step
+  `errors` since S2000), so no protocol version change; the sidecar maps it to `PAD_FILLS_UNKNOWN` for the three
+  balance mutators only; from another mutator (none asks) it keeps the existing default, `WRITE_REFUSED_CHECK_FAILED
+  {errors}`.
+- **No account-subtree filter on a padding's checks** (agent): Beancount fills a check of the pad's account or one
+  under it, but that is its rule, not a fact the padding states; the reader matches only stated facts (place and
+  commodity), so two checks at one place on unrelated accounts are "not told" rather than told by a rule we
+  re-implement (mirror README: read Beancount's result, never re-derive it).
+- **The words of `PAD_FILLS_UNKNOWN`** (agent, for the owner's daily batch): "Finzytrack cannot tell which balance
+  check a pad fills here: two checks have the same place in the ledger files. Nothing was changed." Next step: "This
+  happens when balance checks carry lineno or filename metadata lines, or a plugin adds checks. Remove those lines,
+  then try again." One generic honest text (PROCESS.md §3.5 item 1).
+- **Fails on the base 60ff7490** (IMP-0128: a `git archive` tree of the base with the new and changed tests copied
+  in; engine `PYTHONPATH=<tree>/engine/src:<tree>/engine`, `ledger_engine.__file__` in the tree; backend
+  `PYTHONPATH=<tree>/backend/src:<tree>/backend`, `app.__file__` in the tree, and the real-engine file spawning the
+  tree's own engine venv, `uv sync --locked` in `<tree>/engine`, `ledger_engine.__file__` in the tree): engine
+  `test_padding.py` fails to collect (no `kernel.padding`); `test_pad_fills.py` 3 failed (each `errors` `fault`
+  `ValueError`), `test_fills_asked.py` 9 of 9 failed (the seven prepares and the balance check: `errors` `fault`
+  `ValueError`; the inventory: `balance.add` did not ask), `test_rows.py` 2 failed (`7.5` paired as line 7; the EUR
+  check paired), `test_kernel_homes.py[padding]` failed (two readers of `"P"`); backend real engine 4 of 4 failed
+  (the three plans `WRITE_REFUSED_CHECK_FAILED`, A-1 confirmed end to end; the named refusal absent).
+  `test_checks_sharing_a_place_keep_v022s_answer` is a `@regression-guard` (passes on the base by design).
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- **Checks that accept, tag or refuse, each with its must-not-pass test:**
+  - The contract computes fills only when the producer asks (`watch` not None) →
+    `test_fills_asked.py::test_an_edit_prepares_with_no_fills`, `::test_a_transaction_added_prepares_with_no_fills`,
+    `::test_an_account_edit_prepares_with_no_fills` (A-1's and the untold ledger),
+    `::test_a_producer_that_does_not_ask_prepares_even_when_it_inserts_a_pad` (computing with an empty set would
+    refuse it); which producers ask → `::test_only_the_balance_checks_producers_ask_for_fills` (inventory of
+    `preview.PRODUCERS`, its oracle the sidecar's three readers).
+  - The reader's pad match (place, date, account, source) → `test_padding.py::test_a_p_transaction_claiming_a_pads_place_with_other_accounts_is_no_padding`,
+    `::test_two_pads_at_one_place_are_told_apart_by_their_day_and_accounts`, `::test_a_transaction_the_ledger_flags_p_itself_is_no_padding`.
+  - The reader's check match (place as written, commodity) and "not told" → `::test_a_users_lineno_on_the_check_is_a_place_like_any_other`,
+    `::test_a_check_in_another_commodity_at_the_same_place_is_not_its_check`,
+    `::test_two_checks_that_share_a_place_and_differ_are_not_told`, `::test_two_checks_that_share_a_place_and_name_the_same_account_and_day_are_told`,
+    `::test_the_reader_reads_only_what_beancount_states`.
+  - `plan_fills` refuses an untold fill it needs, skips one it does not →
+    `test_pad_fills.py::test_a_fill_of_the_plans_pad_whose_check_is_not_told_is_refused_by_name`,
+    `::test_a_padding_the_plan_does_not_touch_is_not_read_even_when_not_told`, `::test_a_check_whose_lineno_a_user_line_sets_is_told`;
+    every S2000 and S2006 fill test unchanged (`test_pad_fills.py`, `test_balance_edit.py`).
+  - The sidecar's mapping → `test_preview_job.py::test_a_fill_the_engine_cannot_tell_is_pad_fills_unknown_for_the_mutators_that_ask`
+    (three mutators; another mutator keeps `WRITE_REFUSED_CHECK_FAILED`), `::test_another_errors_refusal_of_a_balance_mutator_keeps_its_code`.
+  - End to end → `test_pad_fills_real_engine.py` (4 cases).
+  - The mirror's pairing → `test_rows.py::test_a_check_whose_lineno_a_user_line_sets_is_paired_by_that_place`,
+    `::test_a_check_in_another_commodity_at_the_same_place_is_not_paired`, `::test_checks_sharing_a_place_keep_v022s_answer`
+    and the four pairing tests before it; the corpora's mirror checksums unchanged (`check_generated.py`).
+  - One reader of the padding flag → `test_kernel_homes.py::test_each_value_has_one_home_and_only_reviewed_sites_beside_it[padding]`
+    with its plants `::test_a_second_reader_of_the_padding_is_refused` (4).
+- **Population:** the producers (`preview.PRODUCERS`, 7: txn.add, data.undo, txn.batch, account.edit, balance.add,
+  balance.edit, balance.delete; 3 ask, 4 do not), read from the registry by the inventory test; the readers of the
+  padding flag in `src/ledger_engine` (2 before: `rows.pad_pairing`, `pads.plan_fills`; 1 after: `kernel/padding.py`).
+- **Self-mutation** (`scripts/mutants.py`, plans `engine.toml` and `backend.toml` in the session scratchpad
+  `s1070/mut/`, each command run in the copy with `PYTHONPATH` set to it and `ledger_engine.__file__` / `app.__file__`
+  checked to lie in it; through `heavy_gate.py`): engine 11 tried, 11 killed (`reader-pad-by-place-only`,
+  `reader-first-check-wins`, `reader-no-pad-still-padding`, `fills-unknown-dropped`, `fills-new-check-ignored`,
+  `fills-watch-ignored`, `contract-always-computes`, `contract-never-computes`, `contract-unknown-is-fault`,
+  `mirror-pairs-any-commodity`, `balance-add-does-not-ask`); backend 3 tried, 3 killed (`fills-unknown-any-mutator`,
+  `fills-without-edit`, `fills-any-errors-reason`). No survivor.
+- **New regexes:** none.
+- **Stated limits:** a padding transaction whose pad a plugin changed in place after Beancount's `pad` ran (another
+  place, date or account) is no padding to the reader, as before (`plan_fills` and the mirror skip it); an entry with
+  a user's `filename:` line naming a text that is no ledger file is never "the plan's" (`Place.of` reads it as a
+  place in another file; no producer writes such a line); the backend's SQL pairing stays a second copy (BL-1190).

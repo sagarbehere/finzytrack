@@ -12195,6 +12195,7 @@
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_AMBIGUOUS": "#/components/schemas/PadAmbiguousError",
+                "PAD_FILLS_UNKNOWN": "#/components/schemas/PadFillsUnknownError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
                 "PARAM_UNKNOWN": "#/components/schemas/ParamUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
@@ -12318,6 +12319,9 @@
               },
               {
                 "$ref": "#/components/schemas/PadAmbiguousError"
+              },
+              {
+                "$ref": "#/components/schemas/PadFillsUnknownError"
               },
               {
                 "$ref": "#/components/schemas/CheckDoesNotAgreeError"
@@ -17991,6 +17995,81 @@
           "units"
         ],
         "title": "PadFill",
+        "type": "object"
+      },
+      "PadFillsUnknownError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAD_FILLS_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "PadFillsUnknownError",
         "type": "object"
       },
       "PadNotOfferedDetails": {

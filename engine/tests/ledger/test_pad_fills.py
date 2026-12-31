@@ -19,7 +19,7 @@ import pytest
 from ledger_engine.ledger.core import pads
 from ledger_engine.ledger.core import source_edit as se
 from tests.ledger.balance_add_support import amt, prepare, req, write
-from tests.ledger.contract_support import ok
+from tests.ledger.contract_support import ok, refused
 
 pytestmark = [pytest.mark.inv("INV-22")]
 
@@ -196,3 +196,44 @@ def test_an_older_check_on_the_last_line_without_a_final_newline_is_not_the_plan
 def test_the_inserted_lines_are_the_new_entries_lines_only(text: str, splice: se.Splice, expected: set[int]) -> None:
     new = text[: splice.start] + splice.new + text[splice.end :]
     assert pads.inserted_lines({"/L/main": new}, {"/L/main": (splice,)}) == {("/L/main", n) for n in expected}
+
+
+# ---- Beancount's padding as it states it (S1070, broad review BR-8: A-1, A-2) ----------------------------------------
+
+
+def test_a_check_whose_lineno_a_user_line_sets_is_told(tmp_path: Path) -> None:
+    """Broad review A-1: an older pad fills an older check that carries a user's `lineno:` line (its place is not
+    Beancount's own line). The padding's postings carry that same place, so the older pad's fill of the new USD check is
+    listed as before, never a fault."""
+    main = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n" + "2024-01-15 balance Assets:Bank  110.00 EUR\n  lineno: 7\n"
+    got = fills(tmp_path, main, amounts=[amt("80.00", "USD")])
+    assert got == (
+        pads.Fill(
+            D(2024, 1, 10), "Assets:Bank", "Equity:Old", "30.00", "USD", "Assets:Bank", D(2024, 2, 1), False, True
+        ),
+    )
+
+
+SHARED_PLACE = (
+    TWO.replace("2024-01-01 open Income:Salary\n", "2024-01-01 open Income:Salary\n2024-01-01 open Assets:Cash\n")
+    + "2024-03-10 balance Assets:Bank  70.00 USD\n  lineno: 50\n"
+    + "2024-03-11 balance Assets:Cash  0.00 USD\n  lineno: 50\n"
+)
+"""Two USD checks of two accounts that claim one line (50): a padding at that place cannot say which it fills."""
+
+
+def test_a_fill_of_the_plans_pad_whose_check_is_not_told_is_refused_by_name(tmp_path: Path) -> None:
+    """The new pad also fills the later USD check, which shares its place with Assets:Cash's check: the fill the plan
+    needs is unknown, so the plan is refused by name (`fills_unknown`), never a fault and never the first or last."""
+    root, current = write(tmp_path, main=SHARED_PLACE)
+    got = prepare(root, current, req(amounts=[amt("100.00")], pad_from=PAD))
+    assert refused(got, "errors", "fills_unknown").path is None
+
+
+def test_a_padding_the_plan_does_not_touch_is_not_read_even_when_not_told(tmp_path: Path) -> None:
+    """An older pad fills the shared-place USD check (untold); a check on another account with no pad does not touch
+    that padding, so it is not read and the plan prepares (before S1070 every such plan was a fault)."""
+    main = SHARED_PLACE.replace("2024-03-10 balance", "2024-02-15 pad Assets:Bank Equity:Old\n2024-03-10 balance")
+    main += "2024-01-01 open Assets:Other\n"
+    got = fills(tmp_path, main, account="Assets:Other", amounts=[amt("0.00")])
+    assert got == ()
