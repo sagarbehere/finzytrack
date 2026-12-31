@@ -64,6 +64,7 @@
 - `tests/recipes/test_contained.py`: its flow card goes by payee, tag and a key as well; one shard 44 s, as before.
 - New regex: `_KEY`, one class with a bound of 200, by `fullmatch`; linear.
 - Contracts: `contracts/dashboard-catalog.json` (the `ledger` step's `where` and `accounts.meta`, three dimensions' words). Dependencies, rows filed: none. `dashboards.run`'s shape is as it was.
+- Golden change: `test_lots_oracle.py` pins how many ledgers the corpora hold; the facts' ledger is one more (14 to 15), and its lots are held there too.
 - Moved: `is_date` to `app.domain.dates` (the measures may not import the recipes).
 - **Stated limits**: a text is compared exactly, so `cd` does not find `CD` or ` cd `; a date the vocabulary does not know takes no `after`; a number written as metadata is a text; a `flow` series with no `from` starts at the first posting of its accounts, not at the first one the filter takes (with `zeros: "keep"` it has empty periods before it).
 - Not run: CI, any test on Windows or macOS (pyright covers their types), an acceptance flow (no screen), a real AI app.
