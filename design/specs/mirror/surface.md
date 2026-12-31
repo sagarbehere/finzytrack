@@ -188,7 +188,7 @@ Surface version 1. 22 tables, 156 columns: 121 from v0.2.2, 1 from v0.3.0, 34 fr
 - **One row is:** One `price` directive: those in the ledger (including prices a plugin such as `implicit_prices` makes) and those in the price sidecar file.
 - **As of:** entry
 - **Origin:** v0.2.2; **status:** draft; **cites:** ADR-0030, ADR-0048
-- **Note:** The price sidecar is loaded separately (ADR-0030); v0.2.2 had no sidecar, so for v0.2.2 ledgers the rows are the same. Which of two same-day prices wins is Beancount's price-map rule, pinned by the domain vectors (design/specs/kernel/vectors.md, S0024): in one direction the last in Beancount's entry order; when both directions of a pair have a point that day, the inverted point of the direction with fewer price directives (duplicates counted; on equal counts, the direction whose first directive comes later in entry order), wherever it is in the file. Row `id` order alone does not decide it; the PriceIndex applies the rule (ADR-0024, M7/M8).
+- **Note:** The price sidecar is loaded separately (ADR-0030); v0.2.2 had no sidecar, so for v0.2.2 ledgers the rows are the same. Which price holds on a day is chosen by the one lookup, `app.domain.prices` (I-investments B.2a; ADR-0025 as amended 2026-12-20): of one day's prices the last by `id`, which is Beancount's entry order; of a pair written in both directions the newer, the direct one on one day. `price_asof` (below) reads it; where it differs from Beancount's own price map: design/specs/kernel/vectors.md "Prices in both directions".
 
 | Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
 |---|---|---|---|---|---|---|---|---|
@@ -430,6 +430,11 @@ Each v0.2.2 table name is a view with exactly its v0.2.2 columns, in v0.2.2 orde
 ### Compute functions
 
 - **`budget_for_range`** (draft, M7; ADR-0048, CAP-FN-BUDGET-FOR-RANGE): served by The `ledger` step's budget measures (`budget_status`): nesting-aware totals and income sign-normalized (CAP-FN-BUDGET-FOR-RANGE). Deprecation message: "`budget_for_range` is deprecated and is removed after 0.4.x. Use the `ledger` step's budget measure instead." The notice names the dashboard, widget and step that called it.
+
+## SQL helpers (ADR-0016)
+
+- **`price_asof(base, quote, date)`** → REAL (decided; ADR-0016, ADR-0025, ADR-0077, CAP-DASH-SQL-HELPERS, L3-12): What one `base` was worth in `quote` on `date`: the last price on or before the day and never one dated after today, or the inverse of a newer one written the other way; 1 for a currency in itself; NULL when no price says it, and when `base` or `quote` is NULL. No chain through a third currency. `date` is a text YYYY-MM-DD; anything else, NULL too, is an error of the statement. A REAL holds about 15 digits.
+- **`dsum(x)`** → REAL (draft; ADR-0016, CAP-DASH-SQL-HELPERS, BL-2509): An aggregate: the exact sum of decimal texts. Not built yet (B-dashboards-core B.15 BC7): a check knows it, a run says it has no such function.
 
 ## Dropped (v0.3.0 only)
 

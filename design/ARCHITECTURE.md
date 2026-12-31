@@ -347,8 +347,8 @@ backend/src/app/
                  `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
-                 (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,
-                 BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
+                 (the price lookup is built, S2527: `prices.py`, read from the mirror by `mirror/prices.py`,
+                 which also gives SQL its `price_asof`; `convert` and the I Bond rule; BL-0651, BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
                  amounts with their attribution, a deposit's principal and interest, XIRR for given flows;
                  BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
                  defined by `specs/verticals/I-investments.md` B.2a; the
@@ -382,8 +382,8 @@ backend/src/app/
   measures/      KERNEL, between the slices and `ops` (S2522; `specs/verticals/B-dashboards-core.md` B.4): the
                  dashboards' `balance` and `flow` by dimension (`ledger.py`) and a series' periods
                  (`periods.py`); it reads `mirror` and calls `domain`, never a slice, and derives no amount itself
-                 (ADR-0077, EP-32). Budgets and Investments are to import it too; `PriceIndex` and the budget
-                 resolver are planned as pure, in `domain/`, as the balance functions are (BL-0630)
+                 (ADR-0077, EP-32). Budgets and Investments are to import it too; the budget resolver is
+                 planned as pure, in `domain/`, as the balance functions and `PriceIndex` are (BL-0630)
   investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event
                  writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's
                  cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
@@ -391,7 +391,7 @@ backend/src/app/
                  the `domain/` modules' figures and compute none of their own (ADR-0077)
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
                  price writes through the contract (sidecar as member file); the lookup and rate rule
-                 are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is
+                 are `domain/prices` (I-investments B.2a; the slice's home of `prices.*` is
                  the Investments design's B.1)
   builders/      Planned (I-investments [JR2-T13], [R15-T9]): a layer between the slices and `ops`,
                  holding the `txn.batch` step encoder and Accounts' `open`, `balance` and `close`

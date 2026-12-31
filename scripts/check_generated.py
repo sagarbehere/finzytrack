@@ -94,6 +94,13 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "engine/uv.lock",
         ],
     ),
+    # The price lookup's oracle (S2527; L3-12; INV-02): Beancount's own price of every pair on every day of its ledgers
+    # (backend/tests/domain/test_prices.py), and the order of its price entries, which the mirror's rows must keep
+    # (backend/tests/mirror/test_prices_real_mirror.py).
+    "corpora/vectors/prices/prices.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_prices_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_prices_vectors.py", "corpora/vectors/prices/", "engine/uv.lock"],
+    ),
     # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
     # `@@` and cost under a cost total, which the window's display must equal
     # (frontend/tests/unit/domain/perUnit.oracle.test.ts).

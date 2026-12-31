@@ -45,6 +45,8 @@ TABLE_FIELDS = {"name", "base", "row", "as_of", "origin", "status", "cites", "no
 COLUMN_FIELDS = {"name", "type", "format", "meaning", "source", "sign", "origin", "change", "cites", "why",
                  "user_sql", "status"}
 FUNCTION_FIELDS = {"name", "served_by", "message", "located", "milestone", "cites", "status"}
+HELPER_FIELDS = {"name", "args", "returns", "meaning", "cites", "status"}
+HELPER_RETURNS = {"REAL", "TEXT", "INTEGER"}
 DROPPED_FIELDS = {"item", "origin", "reason", "cites"}
 OPTIONAL_COLUMN_FIELDS = {"stored_in"}  # a column whose value lives in another internal table (S1022)
 STORED_FIELDS = {"table", "key"}
@@ -226,6 +228,28 @@ def _inventory(spec: dict, version: str) -> tuple[dict[str, list[str]], list[str
     return names, inv.get("functions", []), types
 
 
+def _helper_problems(h: dict, refs: set[str], inbox: set[str]) -> list[str]:
+    """A function of ours that a user's SQL may call (ADR-0016)."""
+    name = h.get("name") if isinstance(h, dict) else None
+    where = f"helper {name}"
+    out = _field_problems(where, h, HELPER_FIELDS)
+    if out:
+        return out
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", _text(name)):
+        out.append(f"{where}: a name is lower_snake_case")
+    if not isinstance(h["args"], list) or not h["args"] or not all(_text(a) for a in h["args"]):
+        out.append(f"{where}: args names each value it takes")
+    if h["returns"] not in HELPER_RETURNS:
+        out.append(f"{where}: returns must be one of {sorted(HELPER_RETURNS)}")
+    if not _text(h["meaning"]):
+        out.append(f"{where}: meaning is empty")
+    if h["cites"] == []:
+        out.append(f"{where}: a helper needs a citation")
+    if not _status_ok(h["status"], inbox):
+        out.append(f"{where}: status must be decided, draft or owner:<open inbox file>")
+    return out + _cites_problems(where, h["cites"], refs, inbox)
+
+
 def _accounting_problems(spec: dict, refs: set[str], inbox: set[str]) -> list[str]:
     out: list[str] = []
     t022, f022, ty022 = _inventory(spec, "v0.2.2")
@@ -387,6 +411,14 @@ def problems(spec: dict, refs: set[str], inbox: set[str]) -> list[str]:
     for t in tables:
         out += _table_problems(t, refs, inbox)
     out += _stored_problems(tables)
+    helpers = spec.get("helper")
+    if not isinstance(helpers, list) or not helpers:
+        out.append("no SQL helpers (ADR-0016)")
+    else:
+        for h in helpers:
+            out += _helper_problems(h, refs, inbox)
+        held = [h.get("name") for h in helpers if isinstance(h, dict)]
+        out += [f"helper {n}: listed twice" for n in sorted({n for n in held if held.count(n) > 1}, key=str)]
     out += _accounting_problems(spec, refs, inbox)
     return out
 

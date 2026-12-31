@@ -30,7 +30,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final, Literal, Protocol, TypeIs
 
@@ -138,11 +138,13 @@ class Apart:
         self._keeper.start()
 
     @classmethod
-    def start(cls, work: Work, arg: str, children: SqlChildren, monotonic: Callable[[], float]) -> Apart | None:
-        """A child for `work`, its one argument `arg`; None when none could start (logged)."""
+    def start(
+        cls, work: Work, args: Sequence[str], children: SqlChildren, monotonic: Callable[[], float]
+    ) -> Apart | None:
+        """A child for `work` with its arguments `args`; None when none could start (logged)."""
         try:
             proc = subprocess.Popen(  # noqa: S603 (this interpreter and our own boot)
-                child_argv(work, arg),
+                child_argv(work, args),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -240,11 +242,11 @@ def _end(proc: subprocess.Popen[bytes], job: _Job | None) -> None:
                 pipe.close()
 
 
-def child_argv(work: Work, arg: str) -> list[str]:
+def child_argv(work: Work, args: Sequence[str]) -> list[str]:
     """The child's command: this interpreter, isolated and writing no bytecode, with the folder that holds the `app`
     package first on its path (the child runs this very code)."""
     root = str(Path(__file__).resolve().parents[2])
-    return [sys.executable, "-I", "-B", "-c", f"{BOOT}{work}()", root, arg]
+    return [sys.executable, "-I", "-B", "-c", f"{BOOT}{work}()", root, *args]
 
 
 def is_text(value: object) -> TypeIs[str]:

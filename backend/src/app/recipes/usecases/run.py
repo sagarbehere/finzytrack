@@ -291,7 +291,7 @@ def run(
     params = resolve(
         doc.get("params") or [], asked.params, today, ledger, lists=lists, wrong=errors.params, contain=param
     )
-    queries = RunSql(mirror, children, monotonic)
+    queries = RunSql(mirror, today, children, monotonic)
     steps = _Steps(
         doc, shared, checked, queries, Reader(mirror), ledger.operating, today, limits, deadline, monotonic,
         children.stopped, params, contained,
