@@ -10,7 +10,8 @@ The shapes are v0.3's (`amfi_source.py`), **not confirmed against the live servi
 - **The scheme**, `meta.scheme_code`, must be the one asked for. An unknown code is answered with 200, no name and no
   rows.
 
-A row that cannot be read is left out and counted (`unread`); when none can, the service has changed. Two different
+A row that cannot be read, or whose day is past `last_day(today)`, is left out and counted (`unread`); when none is
+left, the service has changed. Two different
 NAVs for one day refuse the answer: nothing says which is right. The whole history is one answer, asked for with no
 dates, so mfapi.in never learns which day matters to the user.
 """
@@ -27,7 +28,7 @@ from typing import Final, cast
 from app.domain.money import PLAIN_NOTATION
 from app.domain.text import UntrustedText
 from app.platform.http import HttpAnswer, HttpGet
-from app.prices.core.answers import MAX_ROWS, Refused, SourcePrice, Why, read_json, record, status_refusal
+from app.prices.core.answers import MAX_ROWS, Refused, SourcePrice, Why, last_day, read_json, record, status_refusal
 from app.prices.core.sources import AMFI
 
 __all__ = [
@@ -143,7 +144,7 @@ def _nav(row: object) -> SourcePrice | None:
     return SourcePrice(day, Decimal(str(nav)), CURRENCY)
 
 
-def read_navs(code: str, answer: HttpAnswer) -> Navs | Refused:
+def read_navs(code: str, today: date, answer: HttpAnswer) -> Navs | Refused:
     """The NAVs of `latest_request`'s or `history_request`'s answer."""
     why = status_refusal(answer.status)
     if why is not None:
@@ -163,7 +164,7 @@ def read_navs(code: str, answer: HttpAnswer) -> Navs | Refused:
     by_day: dict[date, SourcePrice] = {}
     unread = 0
     for price in map(_nav, rows):
-        if price is None:
+        if price is None or price.day > last_day(today):
             unread += 1
         elif by_day.setdefault(price.day, price).number != price.number:
             return _refused("changed")

@@ -19,6 +19,7 @@ from tests.prices.fake_http import FakeHttp, at, chart, navs, ok, raw
 SEARCH = "https://api.mfapi.in/mf/search?q=lotus"
 MF = "https://api.mfapi.in/mf"
 DAY = date(2026, 11, 30)
+TODAY = date(2026, 12, 12)
 
 
 def schemes(count: int) -> HttpAnswer:
@@ -37,10 +38,10 @@ def test_T1_a_symbol_yahoo_refuses_fails_alone() -> None:
             f"{MF}/120503/latest": navs(120503, ("11-12-2026", "90.35460")),
         }
     )
-    assert [lookups.latest(http, symbol) for symbol in ("XYZ", "VOO", "amfi:120503", "no symbol")] == [
+    assert [lookups.latest(http, symbol, TODAY) for symbol in ("XYZ", "VOO", "amfi:120503", "no symbol")] == [
         Refused("refused", "Yahoo Finance"),
-        Quote(SourcePrice(date(2026, 12, 11), Decimal("412.3"), "USD"), 2),
-        Quote(SourcePrice(date(2026, 12, 11), Decimal("90.35460"), "INR"), None),
+        Quote(SourcePrice(date(2026, 12, 11), Decimal("412.3"), "USD"), 2, 0),
+        Quote(SourcePrice(date(2026, 12, 11), Decimal("90.35460"), "INR"), None, 0),
         Refused("symbol_form"),
     ]
     assert len(http.asked) == 3  # the text that is no symbol was never sent
@@ -53,8 +54,8 @@ def test_T1_a_symbol_yahoo_refuses_fails_alone() -> None:
 )
 def test_a_request_with_no_whole_answer_says_why(failure: HttpWhy, why: Why) -> None:
     http = FakeHttp({latest_request("VOO").url: failure, f"{MF}/7/latest": failure})
-    assert lookups.latest(http, "VOO") == Refused(why, "Yahoo Finance")
-    assert lookups.latest(http, "amfi:7") == Refused(why, "mfapi.in")
+    assert lookups.latest(http, "VOO", TODAY) == Refused(why, "Yahoo Finance")
+    assert lookups.latest(http, "amfi:7", TODAY) == Refused(why, "mfapi.in")
 
 
 @pytest.mark.cap("CAP-PRICE-UPDATE")
@@ -89,7 +90,7 @@ def test_each_scheme_with_its_latest_nav_and_its_date() -> None:
             f"{MF}/1001/latest": navs(1001, ("30-11-2023", "11.00")),
         }
     )
-    found = lookups.suggest_schemes(http, " lotus ")
+    found = lookups.suggest_schemes(http, " lotus ", TODAY)
     assert isinstance(found, lookups.Suggestions)
     assert found.matched == 2
     assert [(s.code, s.name.text, s.nav, s.nav_on, s.refused) for s in found.schemes] == [
@@ -108,7 +109,7 @@ def test_the_nav_on_the_last_price_date_and_the_date_never_sent() -> None:
             f"{MF}/1001": navs(1001, ("11-12-2026", "11.2"), ("27-11-2026", "11.0")),
         }
     )
-    found = lookups.suggest_schemes(http, "lotus", DAY)
+    found = lookups.suggest_schemes(http, "lotus", TODAY, DAY)
     assert isinstance(found, lookups.Suggestions)
     assert [s.nav_on for s in found.schemes] == [SourcePrice(DAY, Decimal("2835.6120"), "INR"), None]
     assert [s.nav.day.day for s in found.schemes if s.nav] == [11, 11]
@@ -120,7 +121,7 @@ def test_at_most_twenty_schemes_are_looked_up_and_the_count_says_how_many_matche
     answers: dict[str, HttpAnswer | HttpWhy] = {SEARCH: schemes(21)}
     answers |= {f"{MF}/{1000 + i}/latest": navs(1000 + i, ("11-12-2026", "1.5")) for i in range(21)}
     http = FakeHttp(answers)
-    found = lookups.suggest_schemes(http, "lotus")
+    found = lookups.suggest_schemes(http, "lotus", TODAY)
     assert isinstance(found, lookups.Suggestions)
     assert (len(found.schemes), found.matched, len(http.asked)) == (20, 21, 21)
     assert [s.code for s in found.schemes] == [str(1000 + i) for i in range(20)]
@@ -135,7 +136,7 @@ def test_one_scheme_that_fails_leaves_the_others() -> None:
             f"{MF}/1001/latest": navs(1001, ("11-12-2026", "1.5")),
         }
     )
-    found = lookups.suggest_schemes(http, "lotus")
+    found = lookups.suggest_schemes(http, "lotus", TODAY)
     assert isinstance(found, lookups.Suggestions)
     assert [(s.nav is None, s.refused) for s in found.schemes] == [
         (True, Refused("changed", "mfapi.in")),
@@ -143,24 +144,64 @@ def test_one_scheme_that_fails_leaves_the_others() -> None:
     ]
 
 
+NO_ANSWER: list[HttpAnswer | HttpWhy] = ["unreachable", "timed_out", raw("", 503), raw("", 429), raw("", 301)]
+
+
 @pytest.mark.cap("CAP-INV-AMFI-FINDER")
-@pytest.mark.parametrize("failure", ["unreachable", "timed_out", raw("", 503), raw("", 429)], ids=str)
-def test_a_service_that_fails_is_not_asked_for_every_scheme(failure: HttpAnswer | HttpWhy) -> None:
+@pytest.mark.parametrize("failure", NO_ANSWER, ids=["unreachable", "timed-out", "503", "429", "301"])
+def test_T1_schemes_that_fail_leave_the_others(failure: HttpAnswer | HttpWhy) -> None:
+    """Round 1, V-F1: a few schemes' failures, wherever they stand, are theirs alone."""
+    for bad in ({0}, {0, 1, 2}, {4, 9, 14, 19}):
+        answers: dict[str, HttpAnswer | HttpWhy] = {
+            f"{MF}/{1000 + i}/latest": failure if i in bad else navs(1000 + i, ("11-12-2026", "1.5")) for i in range(20)
+        }
+        found = lookups.suggest_schemes(FakeHttp({SEARCH: schemes(20), **answers}), "lotus", TODAY)
+        assert isinstance(found, lookups.Suggestions)
+        assert {i for i, scheme in enumerate(found.schemes) if scheme.refused} == bad
+
+
+@pytest.mark.cap("CAP-INV-AMFI-FINDER")
+@pytest.mark.parametrize("failure", NO_ANSWER, ids=["unreachable", "timed-out", "503", "429", "301"])
+def test_a_service_that_only_fails_is_not_asked_for_every_scheme(failure: HttpAnswer | HttpWhy) -> None:
     answers: dict[str, HttpAnswer | HttpWhy] = {f"{MF}/{1000 + i}/latest": failure for i in range(20)}
     http = FakeHttp({SEARCH: schemes(20), **answers})
-    found = lookups.suggest_schemes(http, "lotus")
+    found = lookups.suggest_schemes(http, "lotus", TODAY)
     assert isinstance(found, lookups.Suggestions)
-    assert all(s.refused is not None for s in found.schemes)
-    assert len(http.asked) <= 1 + 2 * lookups.AT_ONCE  # those under way when the first failed, never all twenty
+    assert all(scheme.refused is not None for scheme in found.schemes)
+    # the first four, and at most one more by each of the other three threads before the fourth failure is noted
+    assert lookups.FAILED_FIRST <= len(http.asked) - 1 <= lookups.FAILED_FIRST + lookups.AT_ONCE - 1
+
+
+@pytest.mark.cap("CAP-PRICE-UPDATE")
+def test_the_count_of_rows_left_out_is_carried() -> None:
+    """Round 1, V-F8."""
+    first = date(2026, 12, 1)
+    bars = [(at("2026-12-10T09:30"), 410.0), (at("2026-12-11T09:30"), 0)]
+    bad_and_good = navs(7, ("11-12-2026", "N.A."), ("31-12-9999", "5"), ("10-12-2026", "1.2"))
+    http = FakeHttp(
+        {
+            history_request("VOO", first, TODAY).url: ok(chart(bars)),
+            f"{MF}/7": bad_and_good,
+            f"{MF}/7/latest": bad_and_good,
+        }
+    )
+    shares, fund = lookups.history(http, "VOO", first, TODAY), lookups.history(http, "amfi:7", first, TODAY)
+    now = lookups.latest(http, "amfi:7", TODAY)
+    assert isinstance(shares, History)
+    assert isinstance(fund, History)
+    assert isinstance(now, Quote)
+    assert (shares.unread, fund.unread, now.unread) == (1, 2, 2)
 
 
 @pytest.mark.cap("CAP-INV-AMFI-FINDER")
 def test_a_search_that_fails_or_finds_nothing() -> None:
-    assert lookups.suggest_schemes(FakeHttp({SEARCH: "unreachable"}), "lotus") == Refused("unreachable", "mfapi.in")
-    assert lookups.suggest_schemes(FakeHttp({SEARCH: raw("{}")}), "lotus") == Refused("changed", "mfapi.in")
-    assert lookups.suggest_schemes(FakeHttp({SEARCH: ok([])}), "lotus") == lookups.Suggestions((), 0)
+    assert lookups.suggest_schemes(FakeHttp({SEARCH: "unreachable"}), "lotus", TODAY) == Refused(
+        "unreachable", "mfapi.in"
+    )
+    assert lookups.suggest_schemes(FakeHttp({SEARCH: raw("{}")}), "lotus", TODAY) == Refused("changed", "mfapi.in")
+    assert lookups.suggest_schemes(FakeHttp({SEARCH: ok([])}), "lotus", TODAY) == lookups.Suggestions((), 0)
     unsent = FakeHttp({})
-    assert lookups.suggest_schemes(unsent, "\n") == Refused("text_form")
+    assert lookups.suggest_schemes(unsent, "\n", TODAY) == Refused("text_form")
     assert unsent.asked == []
 
 

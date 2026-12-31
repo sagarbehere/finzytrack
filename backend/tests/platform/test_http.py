@@ -4,9 +4,11 @@ transport in memory answers; no test reaches another host."""
 from __future__ import annotations
 
 import socket
+import ssl
 import threading
 from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import override
 
 import anyio
@@ -114,9 +116,11 @@ def test_a_redirect_is_never_followed(status: int) -> None:
 
 
 def test_the_network_is_reached_with_the_certificate_check_on_and_no_environment(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`verify` left at httpx's default (certifi's list), and no proxy or certificate file from the environment."""
+    """No proxy, certificate file or key log from the environment (round 1, S-F4)."""
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "keys"))
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "none.pem"))
     made: list[dict[str, object]] = []
 
     def transport(**options: object) -> httpx.AsyncBaseTransport:
@@ -125,7 +129,21 @@ def test_the_network_is_reached_with_the_certificate_check_on_and_no_environment
 
     monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
     assert HttpxHttp().get(ASK).body == b"{}"
-    assert made == [{"trust_env": False}]
+    (options,) = made
+    context = options.pop("verify")
+    assert options == {"trust_env": False}
+    assert isinstance(context, ssl.SSLContext)
+    assert (context.verify_mode, context.check_hostname) == (ssl.CERT_REQUIRED, True)
+    assert context.get_ca_certs()
+    assert context.keylog_filename is None
+
+
+def test_a_certificate_list_that_cannot_be_read_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(**_: object) -> ssl.SSLContext:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(httpx, "create_ssl_context", missing)
+    assert why(HttpxHttp()) == "unreachable"
 
 
 # -- the caps ----------------------------------------------------------------------------------------------------------

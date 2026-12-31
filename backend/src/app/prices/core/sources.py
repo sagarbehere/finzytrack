@@ -1,8 +1,10 @@
 """The table of price sources, and which one a holding's `fetch-symbol` names (I-investments B.5; EP-05; S3008).
 
 `amfi:<scheme code>` is an Indian mutual fund on mfapi.in; anything else is a Yahoo symbol, sent as written. A symbol is
-what leaves this computer, so its form is a short closed alphabet: text that is no symbol (a name, an account, a
-sentence, another address) is refused before a request is built.
+what leaves this computer, so its form is a short closed alphabet: text with a space, a colon, a slash, an at sign or
+another such character, or longer than 32 characters (a sentence, a ledger account, an address) is refused before a
+request is built. Stated limit: one short word or number is a symbol by its form, whatever it means (a surname, an
+account number), and is sent when it stands in `fetch-symbol`.
 """
 
 from __future__ import annotations

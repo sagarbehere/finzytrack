@@ -22,8 +22,9 @@ prices of their days. `adjclose`, adjusted for dividends too, is not read.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Final, cast
 from zoneinfo import ZoneInfo
@@ -32,7 +33,17 @@ from app.domain.dates import civil_date
 from app.domain.minor_units import minor_unit
 from app.domain.money import exact_context
 from app.platform.http import HttpAnswer, HttpGet
-from app.prices.core.answers import MAX_ROWS, Quote, Refused, SourcePrice, Why, read_json, record, status_refusal
+from app.prices.core.answers import (
+    MAX_ROWS,
+    Quote,
+    Refused,
+    SourcePrice,
+    Why,
+    last_day,
+    read_json,
+    record,
+    status_refusal,
+)
 from app.prices.core.sources import YAHOO
 
 __all__ = ["History", "Split", "history_request", "latest_request", "read_history", "read_latest"]
@@ -41,7 +52,12 @@ _DAY: Final = 86_400
 _HUNDREDTHS: Final = (("GBp", "GBP"), ("GBX", "GBP"), ("ZAc", "ZAR"), ("ILA", "ILS"))
 """Yahoo's codes for a hundredth of a currency: London's pence, Johannesburg's cents, Tel Aviv's agorot (v0.3)."""
 
+_ZONE: Final = re.compile(r"[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}")
+"""A zone's name, at most three parts (`America/Argentina/Buenos_Aires`): `ZoneInfo` recurses on a name of many."""
+
+_MIN_INSTANT: Final = -2_208_988_800  # 1900-01-01
 _MAX_INSTANT: Final = 253_000_000_000  # in the year 9987: a later one has no date everywhere on earth
+_OTHER_EVENTS: Final = frozenset({"dividends", "capitalGains"})
 _MAX_DIGITS: Final = 40
 _MAX_DECIMALS: Final = 12
 
@@ -58,12 +74,13 @@ class Split:
 @dataclass(frozen=True, slots=True)
 class History:
     """`closes`: the prices of their days, oldest first. `restated`: the closes before one of `splits`, as Yahoo
-    restates them (the module's docstring). `decimals` as `Quote`'s."""
+    restates them (the module's docstring). `decimals` and `unread` as `Quote`'s."""
 
     closes: tuple[SourcePrice, ...]
     restated: tuple[SourcePrice, ...]
     splits: tuple[Split, ...]
     decimals: int | None
+    unread: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,12 +126,11 @@ def _currency(stated: object) -> tuple[str, bool] | None:
 
 
 def _zone(stated: object) -> ZoneInfo | None:
-    """The zone of that name. `ZoneInfo` itself refuses a name that leaves its own folder of zones."""
-    if not isinstance(stated, str):
+    if not isinstance(stated, str) or not _ZONE.fullmatch(stated):
         return None
     try:
         return ZoneInfo(stated)
-    except (KeyError, ValueError, OSError):  # no such zone, a path, a name that is a folder of zones
+    except (KeyError, ValueError, OSError):  # no such zone, a name that is a folder of zones
         return None
 
 
@@ -139,9 +155,10 @@ def _price(chart: _Chart, day: date, value: object) -> SourcePrice | None:
 
 
 def _day(chart: _Chart, instant: object) -> date | None:
-    if isinstance(instant, bool) or not isinstance(instant, int) or not 0 <= instant <= _MAX_INSTANT:
+    if isinstance(instant, bool) or not isinstance(instant, int) or not _MIN_INSTANT <= instant <= _MAX_INSTANT:
         return None
-    return civil_date(datetime.fromtimestamp(instant, UTC), chart.zone)
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)  # not `fromtimestamp`, which refuses 1969 on Windows
+    return civil_date(epoch + timedelta(seconds=instant), chart.zone)
 
 
 def _chart(symbol: str, answer: HttpAnswer) -> _Chart | Refused:
@@ -175,9 +192,10 @@ def _decimals(hint: object, *, hundredths: bool) -> int | None:
     return hint + 2 if hundredths else hint
 
 
-def read_latest(symbol: str, answer: HttpAnswer) -> Quote | Refused:
+def read_latest(symbol: str, today: date, answer: HttpAnswer) -> Quote | Refused:
     """`meta.regularMarketPrice` for the day of `meta.regularMarketTime`: the last trade of the exchange's regular
-    hours, so during them the price so far (a later fetch of that day replaces it)."""
+    hours, so during them the price so far (a later fetch of that day replaces it). Refused when dated past
+    `last_day(today)`."""
     chart = _chart(symbol, answer)
     if isinstance(chart, Refused):
         return chart
@@ -186,28 +204,37 @@ def read_latest(symbol: str, answer: HttpAnswer) -> Quote | Refused:
     day = _day(chart, chart.meta.get("regularMarketTime"))
     if day is None:
         return _refused("day")
+    if day > last_day(today):
+        return _refused("later")
     price = _price(chart, day, chart.meta["regularMarketPrice"])
-    return _refused("changed") if price is None else Quote(price, chart.decimals)
+    return _refused("changed") if price is None else Quote(price, chart.decimals, 0)
 
 
-def _splits(chart: _Chart) -> tuple[Split, ...] | None:
-    events = record(chart.result.get("events")).get("splits")
+def _split_events(chart: _Chart) -> list[object] | None:
+    """The splits' rows; an answer with no events has none, one that holds them in a shape not known is None (read as
+    "no splits", its restated closes would pass for the prices of their days)."""
+    events = chart.result.get("events")
     if events is None:
-        return ()
+        return []
     if not isinstance(events, dict):
         return None
-    out: list[Split] = []
-    for event in cast("dict[str, object]", events).values():
-        row = record(event)
-        day, numerator, denominator = (
-            _day(chart, row.get("date")),
-            _number(row.get("numerator")),
-            _number(row.get("denominator")),
-        )
-        if day is None or numerator is None or denominator is None:
-            return None
-        out.append(Split(day, numerator, denominator))
-    return tuple(sorted(out, key=lambda split: split.day))
+    named = cast("dict[str, object]", events)
+    if "splits" not in named:
+        return [] if named.keys() <= _OTHER_EVENTS else None
+    splits = named["splits"]
+    return list(cast("dict[str, object]", splits).values()) if isinstance(splits, dict) else None
+
+
+def _split(chart: _Chart, event: object, today: date) -> Split | None:
+    row = record(event)
+    day, numerator, denominator = (
+        _day(chart, row.get("date")),
+        _number(row.get("numerator")),
+        _number(row.get("denominator")),
+    )
+    if day is None or day > last_day(today) or numerator is None or denominator is None:
+        return None
+    return Split(day, numerator, denominator)
 
 
 def _bars(chart: _Chart) -> list[tuple[object, object]] | None:
@@ -225,35 +252,49 @@ def _bars(chart: _Chart) -> list[tuple[object, object]] | None:
 
 def read_history(symbol: str, first: date, today: date, answer: HttpAnswer) -> History | Refused:
     """The closes of the days from `first` through `today`. A day with no close (null) has no price; of two bars of one
-    day, the one with the later instant counts (Yahoo adds a live bar beside today's)."""
+    day, the one with the later instant counts (Yahoo adds a live bar beside today's). A bar with no day, a close that
+    can be no price or a day past `last_day(today)` is left out and counted; when no bar can be read, the answer is
+    refused. So is one with two closes for one instant (nothing says which is right), and one with a split that cannot
+    be read (nothing says which closes are restated)."""
     chart = _chart(symbol, answer)
     if isinstance(chart, Refused):
         return chart
-    splits, bars = _splits(chart), _bars(chart)
-    if splits is None or bars is None:
+    events, bars = _split_events(chart), _bars(chart)
+    if events is None or bars is None:
         return _refused("changed")
-    if len(bars) > MAX_ROWS:
+    if len(bars) + len(events) > MAX_ROWS:
         return _refused("too_large")
-    by_day: dict[date, tuple[int, SourcePrice]] = {}
-    for instant, close in bars:
-        day = _day(chart, instant)
-        if day is None:
-            return _refused("day")
-        if close is None or not first <= day <= today:
-            continue
-        price = _price(chart, day, close)
-        if price is None:
-            return _refused("changed")
-        at = cast("int", instant)
-        if day not in by_day or at > by_day[day][0]:
-            by_day[day] = (at, price)
-    if not by_day:
-        return _refused("no_price")
-    prices = [by_day[day][1] for day in sorted(by_day)]
-    last_split = splits[-1].day if splits else date.min
+    splits = [_split(chart, event, today) for event in events]
+    read = [split for split in splits if split is not None]
+    closes = _closes(chart, bars, today)
+    if closes is None or len(read) < len(splits):
+        return _refused("changed")
+    by_instant, unread = closes
+    by_day = {price.day: price for _, price in sorted(by_instant.items(), key=lambda bar: bar[0])}
+    prices = [by_day[day] for day in sorted(by_day) if first <= day <= today]
+    if not prices:
+        return _refused("changed" if unread and not by_day else "no_price")
+    last_split = max((split.day for split in read), default=date.min)
     return History(
         closes=tuple(p for p in prices if p.day >= last_split),
         restated=tuple(p for p in prices if p.day < last_split),
-        splits=splits,
+        splits=tuple(sorted(read, key=lambda split: split.day)),
         decimals=chart.decimals,
+        unread=unread,
     )
+
+
+def _closes(chart: _Chart, bars: list[tuple[object, object]], today: date) -> tuple[dict[int, SourcePrice], int] | None:
+    """Each instant's price, and how many bars were left out; None when one instant has two closes."""
+    by_instant: dict[int, SourcePrice] = {}
+    unread = 0
+    for instant, close in bars:
+        if close is None:
+            continue
+        day = _day(chart, instant)
+        price = None if day is None or day > last_day(today) else _price(chart, day, close)
+        if price is None:
+            unread += 1
+        elif by_instant.setdefault(cast("int", instant), price).number != price.number:
+            return None
+    return by_instant, unread

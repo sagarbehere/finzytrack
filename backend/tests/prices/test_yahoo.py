@@ -20,7 +20,7 @@ FIRST, TODAY = date(2026, 1, 1), date(2026, 12, 12)
 
 
 def quote(answer: HttpAnswer, symbol: str = "VOO") -> Quote:
-    read = yahoo.read_latest(symbol, answer)
+    read = yahoo.read_latest(symbol, TODAY, answer)
     assert isinstance(read, Quote), read
     return read
 
@@ -91,7 +91,7 @@ def test_a_hint_that_is_no_count_of_decimals_is_not_known(hint: object) -> None:
 )
 def test_a_figure_that_cannot_be_a_price_is_refused(figure: str) -> None:
     body = raw('{"chart":{"result":[{"meta":' + _meta_with(figure) + '}],"error":null}}')
-    assert yahoo.read_latest("VOO", body) == refused("changed")
+    assert yahoo.read_latest("VOO", TODAY, body) == refused("changed")
 
 
 @pytest.mark.parametrize("figure", ["1e39", "1" * 40, "0." + "0" * 39 + "1"], ids=["1e39", "40-digits", "40-decimals"])
@@ -103,7 +103,7 @@ def test_a_figure_at_the_digit_cap_is_read(figure: str) -> None:
 @pytest.mark.parametrize("figure", ["NaN", "Infinity", "-Infinity", "1e99999999999999999999"])
 def test_a_number_json_or_decimal_does_not_have_is_an_answer_nobody_can_read(figure: str) -> None:
     body = raw('{"chart":{"result":[{"meta":' + _meta_with(figure) + '}],"error":null}}')
-    assert yahoo.read_latest("VOO", body) == refused("changed")
+    assert yahoo.read_latest("VOO", TODAY, body) == refused("changed")
 
 
 # -- the currency ------------------------------------------------------------------------------------------------------
@@ -136,7 +136,7 @@ def test_a_long_figure_in_pence_loses_no_digit() -> None:
 @pytest.mark.parametrize("stated", [None, "", "usd", "GBPp", "KWF", "XAU", "XXX", "USDT", "US$", 840, ["USD"]])
 def test_a_currency_not_stated_or_not_known_is_refused(stated: object) -> None:
     """Never the ledger's own currency in its place (v0.3), nor a guess at a code's main unit."""
-    assert yahoo.read_latest("VOO", ok(chart(currency=stated))) == refused("currency")
+    assert yahoo.read_latest("VOO", TODAY, ok(chart(currency=stated))) == refused("currency")
     assert yahoo.read_history(
         "VOO", FIRST, TODAY, ok(chart([(at("2026-12-11T09:30"), 412.3)], currency=stated))
     ) == refused("currency")
@@ -173,35 +173,46 @@ def test_a_past_day_uses_the_offset_of_that_day_not_todays() -> None:
     "zone", [None, "", "Mars/Olympus", "America", "../../etc/passwd", "/etc/localtime", "A" * 300, "UTC\x00", 5]
 )
 def test_a_zone_not_stated_or_not_known_is_refused(zone: object) -> None:
-    assert yahoo.read_latest("VOO", ok(chart(exchangeTimezoneName=zone))) == refused("day")
+    assert yahoo.read_latest("VOO", TODAY, ok(chart(exchangeTimezoneName=zone))) == refused("day")
 
 
-@pytest.mark.parametrize("instant", [None, -1, "1765486800", 1765486800.5, True, 10**12, 10**30])
+@pytest.mark.parametrize("instant", [None, -(10**10), "1765486800", 1765486800.5, True, 10**12, 10**30])
 def test_an_instant_not_stated_or_out_of_range_is_refused(instant: object) -> None:
-    assert yahoo.read_latest("VOO", ok(chart(regularMarketTime=instant))) == refused("day")
+    assert yahoo.read_latest("VOO", TODAY, ok(chart(regularMarketTime=instant))) == refused("day")
 
 
-def test_a_bar_with_no_day_refuses_the_history() -> None:
-    bars = [(at("2026-12-10T09:30"), 410.0), (None, 412.3)]
-    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart(bars))) == refused("day")
+def test_a_name_of_many_parts_is_no_zone() -> None:
+    """`ZoneInfo` would recurse once per part (round 1, S-F1)."""
+    for zone in ("a/" * 300 + "b", "a/b/c/d", "A" * 33):
+        assert yahoo.read_latest("VOO", TODAY, ok(chart(exchangeTimezoneName=zone))) == refused("day")
+    summer = at("2026-07-01T12:00", "America/Argentina/Buenos_Aires")
+    named = chart(exchangeTimezoneName="America/Argentina/Buenos_Aires", regularMarketTime=summer)
+    assert quote(ok(named)).price.day == date(2026, 7, 1)
+
+
+@pytest.mark.parametrize(("day", "why"), [("2026-12-13", None), ("2026-12-14", "later"), ("9999-01-01", "day")])
+def test_a_latest_price_may_be_one_day_ahead_of_the_user_and_no_more(day: str, why: Why | None) -> None:
+    """Round 1, V-F5: an exchange ahead of the user is already in tomorrow."""
+    read = yahoo.read_latest("VOO", TODAY, ok(chart(regularMarketTime=at(f"{day}T09:30"))))
+    assert read == refused(why) if why else isinstance(read, Quote)
 
 
 # -- whose answer it is, and its shape ---------------------------------------------------------------------------------
 
 
 def test_the_symbols_letter_case_does_not_matter() -> None:
-    assert yahoo.read_latest("voo", ok(chart())) == Quote(SourcePrice(FRIDAY, Decimal("412.3"), "USD"), 2)
+    assert yahoo.read_latest("voo", TODAY, ok(chart())) == Quote(SourcePrice(FRIDAY, Decimal("412.3"), "USD"), 2, 0)
 
 
 @pytest.mark.parametrize("named", [None, "VTI", "VOO.L", "", 5])
 def test_an_answer_about_another_symbol_is_refused(named: object) -> None:
-    assert yahoo.read_latest("VOO", ok(chart(symbol=named))) == refused("changed")
+    assert yahoo.read_latest("VOO", TODAY, ok(chart(symbol=named))) == refused("changed")
 
 
 def test_a_symbol_yahoo_does_not_know() -> None:
     error = '{"chart":{"result":null,"error":{"code":"Not Found","description":"<b>No data</b>"}}}'
-    assert yahoo.read_latest("VOO", raw(error, 404)) == refused("unknown")
-    assert yahoo.read_latest("VOO", raw(error, 200)) == refused("unknown")
+    assert yahoo.read_latest("VOO", TODAY, raw(error, 404)) == refused("unknown")
+    assert yahoo.read_latest("VOO", TODAY, raw(error, 200)) == refused("unknown")
 
 
 @pytest.mark.parametrize(
@@ -214,7 +225,7 @@ def test_a_symbol_yahoo_does_not_know() -> None:
 def test_a_status_is_read_before_the_body(status: int, why: Why) -> None:
     """A good body under another status gives no price."""
     body = ok(chart([(at("2026-12-11T09:30"), 412.3)])).body
-    assert yahoo.read_latest("VOO", HttpAnswer(status, body)) == refused(why)
+    assert yahoo.read_latest("VOO", TODAY, HttpAnswer(status, body)) == refused(why)
     assert yahoo.read_history("VOO", FIRST, TODAY, HttpAnswer(status, body)) == refused(why)
 
 
@@ -226,7 +237,7 @@ def test_a_status_is_read_before_the_body(status: int, why: Why) -> None:
          "long-int"],
 )  # fmt: skip
 def test_an_answer_of_another_shape_is_refused(body: bytes) -> None:
-    assert yahoo.read_latest("VOO", HttpAnswer(200, body)) == refused("changed")
+    assert yahoo.read_latest("VOO", TODAY, HttpAnswer(200, body)) == refused("changed")
     assert yahoo.read_history("VOO", FIRST, TODAY, HttpAnswer(200, body)) == refused("changed")
 
 
@@ -235,11 +246,11 @@ def test_two_results_are_refused() -> None:
     inner = answer["chart"]
     assert isinstance(inner, dict)
     inner["result"] = [*inner["result"], *inner["result"]]
-    assert yahoo.read_latest("VOO", ok(answer)) == refused("changed")
+    assert yahoo.read_latest("VOO", TODAY, ok(answer)) == refused("changed")
 
 
 def test_no_latest_price() -> None:
-    assert yahoo.read_latest("VOO", ok(chart(regularMarketPrice=None))) == refused("no_price")
+    assert yahoo.read_latest("VOO", TODAY, ok(chart(regularMarketPrice=None))) == refused("no_price")
 
 
 # -- past prices -------------------------------------------------------------------------------------------------------
@@ -255,6 +266,7 @@ def test_closes_oldest_first_with_their_days() -> None:
         restated=(),
         splits=(),
         decimals=2,
+        unread=0,
     )
 
 
@@ -284,9 +296,49 @@ def test_no_price_in_the_days_asked_for() -> None:
     assert yahoo.read_history("VOO", FIRST, TODAY, outside) == refused("no_price")
 
 
-def test_a_close_that_cannot_be_a_price_refuses_the_history() -> None:
-    bars = [(at("2026-12-10T09:30"), 410.05), (at("2026-12-11T09:30"), 0)]
-    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart(bars))) == refused("changed")
+GOOD = (at("2026-12-10T09:30"), 410.05)
+UNUSABLE = [
+    (at("2026-12-11T09:30"), 0), (at("2026-12-11T09:30"), -1.5), (at("2026-12-11T09:30"), "412.3"), (None, 412.3),
+    (10**12, 412.3), (at("2026-12-14T09:30"), 412.3),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("bar", UNUSABLE, ids=["zero", "negative", "text", "no-instant", "no-date", "after-tomorrow"])
+def test_a_bar_that_cannot_be_read_is_left_out_and_counted(bar: tuple[object, object]) -> None:
+    """Round 1, V-F2 and V-F5: one bad bar no longer costs the whole history; none that can be read still does."""
+    read = past(ok(chart([GOOD, bar])))
+    assert ([str(close.number) for close in read.closes], read.unread) == (["410.05"], 1)
+    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart([bar]))) == refused("changed")
+
+
+def test_a_bad_bar_beside_a_good_one_out_of_range_is_no_price() -> None:
+    """The answer was read; it only has nothing for the days asked for."""
+    bars = [(at("2025-12-11T09:30"), 400.0), (at("2026-12-11T09:30"), 0)]
+    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart(bars))) == refused("no_price")
+
+
+def test_a_close_for_tomorrow_is_read_and_not_asked_for() -> None:
+    read = past(ok(chart([GOOD, (at("2026-12-13T09:30"), 412.3)])))
+    assert ([close.day.day for close in read.closes], read.unread) == ([10], 0)
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["alone", "with-a-later-bar"])
+def test_two_closes_for_one_instant_are_refused_and_the_same_one_twice_is_not(later: bool) -> None:
+    """Round 1, V-F4: nothing says which is right, whatever their order."""
+    stamp = at("2026-12-11T09:30")
+    more = [(at("2026-12-11T14:05"), 413.0)] if later else []
+    for pair in ((411.0, 412.3), (412.3, 411.0)):
+        bars = [(stamp, pair[0]), *more, (stamp, pair[1])]
+        assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart(bars))) == refused("changed")
+    assert len(past(ok(chart([(stamp, 412.3), (stamp, 412.3)]))).closes) == 1
+
+
+@pytest.mark.inv("INV-07")
+def test_a_history_reaches_before_1970() -> None:
+    """Round 1, V-F6."""
+    first = date(1962, 1, 2)
+    read = past(ok(chart([(at("1962-01-02T10:00"), 1.5), (at("1969-12-31T10:00"), 2.5), GOOD])), first)
+    assert ([close.day for close in read.closes][:2], read.unread) == ([first, date(1969, 12, 31)], 0)
 
 
 def test_lists_that_do_not_match_are_refused() -> None:
@@ -333,3 +385,39 @@ def test_the_last_of_several_splits_decides() -> None:
 def test_a_split_that_cannot_be_read_refuses_the_history(bad: dict[str, object]) -> None:
     answer = chart([(at("2026-06-09T09:30"), 100.0)], [{"date": 1} | bad])
     assert yahoo.read_history("VOO", FIRST, TODAY, ok(answer)) == refused("changed")
+
+
+@pytest.mark.parametrize(
+    "events",
+    [[{"splits": {}}], "x", 5, {"splits": None}, {"splits": []}, {"split": {"1": {}}}, {"dividends": {}, "x": {}}],
+    ids=["list", "text", "number", "null-splits", "splits-list", "other-name", "unknown-beside"],
+)
+def test_events_of_another_shape_are_never_read_as_no_splits(events: object) -> None:
+    """Round 1, V-F3."""
+    assert yahoo.read_history("VOO", FIRST, TODAY, ok(with_events(events))) == refused("changed")
+
+
+@pytest.mark.parametrize("events", [None, {}, {"splits": {}}, {"dividends": {"1": {}}}])
+def test_an_answer_with_no_splits(events: object) -> None:
+    read = past(ok(with_events(events)))
+    assert (len(read.closes), read.restated, read.splits) == (1, (), ())
+
+
+def with_events(events: object) -> dict[str, object]:
+    answer = chart([GOOD])
+    inner = answer["chart"]
+    assert isinstance(inner, dict)
+    inner["result"][0]["events"] = events
+    return answer
+
+
+def test_a_split_dated_after_tomorrow_refuses_the_history() -> None:
+    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart([GOOD], [split("2026-12-14")]))) == refused("changed")
+
+
+def test_splits_count_towards_the_row_cap() -> None:
+    """Round 1, S-F6."""
+    start = at("2026-06-10T09:30")
+    many = [{"date": start + i, "numerator": 4, "denominator": 1} for i in range(20_000)]
+    assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart([GOOD], many))) == refused("too_large")
+    assert len(past(ok(chart([GOOD], many[1:]))).splits) == 19_999

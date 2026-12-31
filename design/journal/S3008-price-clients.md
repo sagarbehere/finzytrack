@@ -16,7 +16,7 @@
 | Two figures for one day | Yahoo: today's bar and a live one, each with its instant. mfapi.in: no instant | Yahoo: the later instant (the design: a later fetch of a day replaces the earlier). mfapi.in: two different NAVs for one day refuse the answer |
 | The latest price | `regularMarketPrice` with `regularMarketTime`; NAV rows with dates | Yahoo: that pair, as stated (during trading hours it is the price so far). mfapi.in: the row with the newest date, not the first row |
 | `nav_on` for a day with no NAV (a holiday) | No row | No NAV; never the day before's |
-| Which decimals of a Yahoo figure are real | The number, and `priceHint` | Both returned as stated, nothing rounded ("Open for P3" below) |
+| Which decimals of a Yahoo figure are real | The number, and `priceHint` | Both returned as stated, nothing rounded ("For P3" below) |
 | Whether an old close is the price of its day | `events=split` lists the splits; Yahoo restates every close before a split | Closes before a listed split are returned apart (`restated`), never as prices of their days ("Open for P6" below) |
 | A missing close | null | No price for that day |
 | That the answer is about the symbol asked | `meta.symbol`, `meta.scheme_code` | Must be equal, else refused |
@@ -35,7 +35,7 @@
 - **Acceptance tests** (new; they fail on the base, where the modules do not exist): `backend/tests/prices/test_yahoo.py`, `test_mfapi.py`, `test_sources.py`, `test_lookups.py`, `backend/tests/platform/test_http.py`. The carried findings' must-not-pass: [T1] a symbol Yahoo refuses fails alone, and the sidecar imports neither `beanprice` nor `beancount`; [T10] a figure whose digits differ from the response.
 - **Expected doc impact:** I-investments (B.1, B.5 "As built", B.10's P4 and U1 rows), ARCHITECTURE.md (§2.3, §2.4, §10), `capabilities.toml`, backlog, roadmap, `THIRD_PARTY_NOTICES`. No user docs: nothing a user can see.
 - **Neighbours:** none of the running app calls this yet. P6 will, from its own threads: the port blocks its caller's thread and is never called on the event loop.
-- **Open questions:** none that stops this slice; two rules other slices must settle are under "Open for".
+- **Open questions:** none that stops this slice; one rule the owner has since settled ("For P3") and one for P6's brief ("Open for P6") are below.
 
 ### What leaves the machine
 One GET per look-up, over https, to `query1.finance.yahoo.com` or `api.mfapi.in`, with three headers: `Host`, `Accept: application/json`, `Accept-Encoding: identity`. No `User-Agent`, cookie, referrer or key. In the address: a Yahoo symbol and, for history, two instants (the start of the first day asked for, and the end of today); or a scheme code; or the text typed in Find by fund name. The `on` date of a look-up is used here and never sent. The design's egress list ([T12]) is the ceiling: "symbols; date ranges for back-fill; the typed text of Find by fund name; nothing else". v0.3 sent `beanprice`'s and `requests`' own headers.
@@ -56,8 +56,10 @@ Asked: "The "Needs you" list on the holdings screen. Your design lists everythin
 - History is asked for from a first day through today, never to an earlier end: Yahoo restates closes for every later split but lists only the splits inside the range, so a range that stops early would hide that its closes are restated. It also tells Yahoo less (not when a holding was sold). (agent)
 - mfapi.in's history is asked for whole, with no dates: one answer serves every month end and `nav_on` ([V7UX-6]: "no extra request"), and no date is sent. (agent)
 
-### Open for P3 (`price.write`): which decimals of a Yahoo figure are written
+### For P3 (`price.write`): which decimals of a Yahoo figure are written (decided)
 The design says both "numbers as the source gave them" with the must-not-pass "a fetched price whose digits differ from the response", and "no rounding below the source's `priceHint`". They part where Yahoo's closes carry noise: v0.3 saw 709.43 arrive as `709.4299926757812`, and Yahoo states `priceHint` 2 beside it. This slice keeps the figure and the hint, so nothing is lost and nothing is decided. P3 writes the ledger's price file, so what it writes is the owner's to say (BL-3014).
+
+**Decided by the owner, 2026-12-31** (relayed by the orchestrator, after an explanation of a rule that would tidy a figure only when it is exactly the 32-bit form of a decimal of at most 7 digits, `709.4299926757812` written as `709.43`): **"A. Always exactly as received"**. So P3 writes the digits as sent, and `priceHint` changes nothing that is written; I-investments no longer asks for "no rounding below the source's `priceHint`". The clients keep the exact figure. The hint (`decimals`) is read by nothing now; BL-3014 leaves it to P3.
 
 ### Open for P6 (back-fill): closes before a split
 ADR-0030: "history unadjusted, or units adjusted consistently". Yahoo's closes before a split are restated, so they are not the prices of their days. This slice returns them apart with the splits; whether P6 multiplies them back or leaves those months without a price is for its brief (BL-3015).
@@ -101,6 +103,47 @@ Nothing here was checked against the live services. Once, by a person, before P6
 **The whole backend suite** ran once, at `71762db4`: 18,851 passed, 27 skipped, 11 expected failures, and 3 failed, all in `tests/architecture/test_contracts.py` and all one cause: `app.prices` stood on the line just above `app.ops`, which is the slices' line. It now stands above `app.categorizer`; only `.importlinter` changed after that run.
 
 ## Verifier
+- Round 1, head `7eb24824`: PASS WITH FINDINGS (0 High). 38 mutants, 35 killed; 43,040 instants in ten zones read to the right day.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | a | One scheme's 503, timeout, 3xx or 403 refused every scheme not asked yet. Now it is that scheme's; the rest stay unasked only when four or more were asked, all failed and none was answered: `test_T1_schemes_that_fail_leave_the_others` |
+| V-F2 | Medium | e | One unusable close refused the whole history. The bar is left out and counted; refused when none can be read: `test_a_bar_that_cannot_be_read_is_left_out_and_counted` replaces the test that held the old rule |
+| V-F3 | Low | b | Splits in another shape read as "no splits". Refused: `test_events_of_another_shape_are_never_read_as_no_splits` |
+| V-F4 | Low | b | Of two closes for one instant the first won. Refused in any order: `test_two_closes_for_one_instant_are_refused_and_the_same_one_twice_is_not` |
+| V-F5 | Medium | b | A price dated after today was taken as the latest. Left out and counted past tomorrow: `test_a_row_dated_after_tomorrow_never_hides_the_latest`, `test_a_latest_price_may_be_one_day_ahead_of_the_user_and_no_more` |
+| V-F6 | Low | a | A history reaching before 1970 was refused as having no day. It is read, back to 1900: `test_a_history_reaches_before_1970` |
+| V-F7 | Medium | c | Any module could import `httpx`. Four import contracts and a lint ban, each with planted violations in `test_contracts.py` and `test_gates.py` |
+| V-F8 | Low | e | The look-ups dropped the count of rows left out. Carried for both sources: `test_the_count_of_rows_left_out_is_carried` |
+| V-F9 | Low | d | The old name `prices/registry` in B.5 and ARCHITECTURE: now `prices/core` |
+
+## Security red team
+- Round 1, head `7eb24824`: PASS WITH FINDINGS (0 High). About 35 hostile server shapes and 30,000 mutated answers, on loopback only.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| S-F1 | Medium | e | A zone name of many parts escaped as `RecursionError`. At most three parts of 32 characters before the look-up: `test_a_name_of_many_parts_is_no_zone` |
+| S-F2 | Medium | b | As V-F5 |
+| S-F3 | Medium | c | As V-F7; `socket` and `http` are held to their users of today, `urllib.request` is banned |
+| S-F4 | Low | e | `SSLKEYLOGFILE` was honoured. Cleared on the context: `test_the_network_is_reached_with_the_certificate_check_on_and_no_environment` |
+| S-F5 | Low | d | `sources.py` promised more than its alphabet refuses: reworded, with the limit (one short word or number passes) |
+| S-F6 | Low | e | Splits had no cap. They count with the bars: `test_splits_count_towards_the_row_cap` |
+| S-F7 | Low | d | `MAX_BYTES` counts the body alone: said, with the limit for an answer that streams overhead until its deadline |
+
+Text for P6's brief: BL-3013 (certifi's file in the packaged app), BL-3015 (today's unfinished bar, a 400, one deadline for Find, the digits' bound), BL-3016.
+
+## Decisions, fix round 1
+- **The slack is one day:** a price may be dated up to the day after the user's today, since an exchange ahead of the user is already there. The readers take `today` from their caller, who reads the `Clock` (P6); none reads a clock. (agent)
+- **mfapi.in is taken to be down** only from what was asked: four or more schemes, all failed, none answered. Stated limit: good schemes that stand after four bad first ones are not asked. A search that itself fails ends the look-up, as before. (agent)
+- A single latest price dated too late is refused with a reason of its own ("dates this price after today"). A split that cannot be read, or dated after tomorrow, still refuses the whole history: nothing then says which closes are restated. (agent)
+- The TLS context is made before the request's own loop starts; a certificate list that cannot be read answers "unreachable". Python opens (and leaves empty) the file `SSLKEYLOGFILE` names before we clear it; no key is written. (agent)
+- An `events` that holds only `dividends` or `capitalGains`, which we do not ask for, is an answer with no splits. (agent)
+
+## Hand-off, fix round 1
+- **Failing first:** the new tests ran against `7eb24824`'s code, given only the new parameter and field: 34 failed, at least one for each finding with code; the import contracts' plants fail there for want of the contracts.
+- **Checks and their must-not-pass tests:** the tables above. `test_a_service_that_only_fails_is_not_asked_for_every_scheme` and `test_a_bar_that_cannot_be_read_is_left_out_and_counted` replace the first hand-off's tests of nearly those names.
+- **Self-mutation** on the changed lines: 35 mutants, the unmutated copy passing first: 34 killed, 1 survived (a history whose only bar in the range asked for cannot be read, beside a good one outside it, is "no price"); its test, `test_a_bad_bar_beside_a_good_one_out_of_range_is_no_price`, kills it in a second run.
+- **New regex:** the zone's name, matched whole, at most 98 characters.
 
 ## Retro
-- Fix 0 min, 0 verifier rounds so far. Cheaper gate: run `tests/architecture` before the whole suite when a package is added. Process checks: privacy scan 0 catch / 1 false positive (an invented scheme code of 11 digits); concept counters 1 catch / 1 false positive (the scale built by hand now uses the kernel's exact context; a comparison rewritten); node id guard 1 catch / 0 false positive; layer contracts 1 catch / 0 false positive.
+- 1 verifier round and 1 security red team, findings 0H/7M/9L (four in both reviews). Cheaper gate: for each reader, a test with one bad row among good ones; and run `tests/architecture` before the whole suite when a package is added. Process checks: privacy scan 0 catch / 1 false positive (an invented scheme code of 11 digits); concept counters 1 catch / 1 false positive (the scale built by hand now uses the kernel's exact context; a comparison rewritten); node id guard 1 catch / 0 false positive; layer contracts 1 catch / 0 false positive.

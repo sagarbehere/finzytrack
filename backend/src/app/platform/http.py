@@ -18,7 +18,7 @@ from urllib.parse import quote, urlencode
 __all__ = ["MAX_BYTES", "WAIT", "Http", "HttpAnswer", "HttpFailed", "HttpGet", "HttpWhy"]
 
 MAX_BYTES: Final = 2 * 1024 * 1024
-"""The most bytes of an answer that are read."""
+"""The most bytes of an answer's body that are read; its headers and chunk framing are not counted (the adapter)."""
 
 WAIT: Final = 15.0
 """Seconds for one request in all, from the connection to the answer's last byte."""

@@ -18,10 +18,11 @@ from tests.prices.fake_http import navs, ok, raw
 pytestmark = pytest.mark.cap("CAP-INV-AMFI-FINDER")
 
 CODE = 120503
+TODAY = date(2026, 12, 12)
 
 
 def read(answer: HttpAnswer, code: str = "120503") -> Navs:
-    found = mfapi.read_navs(code, answer)
+    found = mfapi.read_navs(code, TODAY, answer)
     assert isinstance(found, Navs), found
     return found
 
@@ -97,24 +98,35 @@ BAD_ROWS: list[tuple[str, object]] = [
 def test_a_row_that_cannot_be_read_is_left_out_and_counted(row: tuple[str, object]) -> None:
     found = read(navs(CODE, row, ("16-10-2026", "89.1")))
     assert ([price.day.day for price in found.prices], found.unread) == ([16], 1)
-    assert mfapi.read_navs("120503", navs(CODE, row)) == refused("changed")  # none can be read
+    assert mfapi.read_navs("120503", TODAY, navs(CODE, row)) == refused("changed")  # none can be read
+
+
+@pytest.mark.parametrize("day", ["14-12-2026", "31-12-9999"])
+def test_a_row_dated_after_tomorrow_never_hides_the_latest(day: str) -> None:
+    """Round 1, V-F5 and S-F2; one day of slack, as Yahoo's."""
+    found = read(navs(CODE, (day, "1.5"), ("11-12-2026", "90.3")))
+    assert (str(found.latest.number), found.unread) == ("90.3", 1)
+    assert mfapi.read_navs("120503", TODAY, navs(CODE, (day, "1.5"))) == refused("changed")
+    assert read(navs(CODE, ("13-12-2026", "1.5"))).unread == 0
 
 
 def test_two_navs_for_one_day_are_refused_and_the_same_one_twice_is_not() -> None:
-    assert mfapi.read_navs("120503", navs(CODE, ("19-10-2026", "90.3"), ("19-10-2026", "90.4"))) == refused("changed")
+    assert mfapi.read_navs("120503", TODAY, navs(CODE, ("19-10-2026", "90.3"), ("19-10-2026", "90.4"))) == refused(
+        "changed"
+    )
     assert len(read(navs(CODE, ("19-10-2026", "90.3"), ("19-10-2026", "90.3"))).prices) == 1
 
 
 def test_an_unknown_scheme_is_told_from_one_with_no_nav() -> None:
     unknown = ok({"meta": {}, "data": [], "status": "SUCCESS"})
-    assert mfapi.read_navs("120503", unknown) == refused("unknown")
-    assert mfapi.read_navs("120503", navs(CODE)) == refused("no_price")
+    assert mfapi.read_navs("120503", TODAY, unknown) == refused("unknown")
+    assert mfapi.read_navs("120503", TODAY, navs(CODE)) == refused("no_price")
 
 
 @pytest.mark.parametrize("answered", [120504, None, "12050", True, "abc"])
 def test_an_answer_about_another_scheme_is_refused(answered: object) -> None:
     body = {"meta": {"scheme_code": answered, "scheme_name": "x"}, "data": [{"date": "19-10-2026", "nav": "90.3"}]}
-    assert mfapi.read_navs("120503", ok(body)) == refused("changed")
+    assert mfapi.read_navs("120503", TODAY, ok(body)) == refused("changed")
 
 
 @pytest.mark.parametrize(
@@ -131,19 +143,19 @@ def test_an_answer_about_another_scheme_is_refused(answered: object) -> None:
 )
 def test_a_status_is_read_before_the_body(status: int, why: Why) -> None:
     body = navs(CODE, ("19-10-2026", "90.3")).body
-    assert mfapi.read_navs("120503", HttpAnswer(status, body)) == refused(why)
+    assert mfapi.read_navs("120503", TODAY, HttpAnswer(status, body)) == refused(why)
     found = ok([{"schemeCode": CODE, "schemeName": "Lotus"}]).body
     assert mfapi.read_search(HttpAnswer(status, found)) == refused(why)
 
 
 @pytest.mark.parametrize("text", ["", "<html>", "[]", "{}", '{"meta":{"scheme_name":"x"},"rows":[]}'])
 def test_an_answer_of_another_shape_is_refused(text: str) -> None:
-    assert mfapi.read_navs("120503", raw(text)) == refused("changed")
+    assert mfapi.read_navs("120503", TODAY, raw(text)) == refused("changed")
 
 
 @pytest.mark.parametrize(("rows", "why"), [(20_000, None), (20_001, "too_large")])
 def test_the_row_cap(rows: int, why: Why | None) -> None:
-    answer = mfapi.read_navs("120503", navs(CODE, *[("19-10-2026", "90.3")] * rows))
+    answer = mfapi.read_navs("120503", TODAY, navs(CODE, *[("19-10-2026", "90.3")] * rows))
     assert answer == refused(why) if why else isinstance(answer, Navs)
     found = mfapi.read_search(ok([{"schemeCode": CODE, "schemeName": "Lotus"}] * rows))
     assert found == refused(why) if why else isinstance(found, tuple)

@@ -298,9 +298,6 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.platform.adapters.http:HttpxHttp._read", "response.aiter_raw"): "makes the async iterator the loop awaits",
     ("app.platform.adapters.http:HttpxHttp._read", "body.extend"): "at most the answer's byte cap (memory)",
     ("app.platform.adapters.http:HttpxHttp._send", "httpx.Request"): "builds the request (memory)",
-    ("app.platform.adapters.http:HttpxHttp._send", "httpx.AsyncHTTPTransport"): (
-        "builds a TLS context, reading certifi's file: on the request's own loop, which serves nothing else"
-    ),
     # S1507: the `Llm` adapter. Its key read, client build, history parse and history write run on a worker thread
     # (`PydanticAiLlm._build`, `_turn_result`); what stays on the loop is in memory or is the async library itself.
     ("app.platform.adapters.llm:Guard._headers", "name.lower"): MEMORY,

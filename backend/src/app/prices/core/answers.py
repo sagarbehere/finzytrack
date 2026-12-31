@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, DecimalException
 from typing import Final, Literal, cast
 
@@ -22,6 +22,7 @@ __all__ = [
     "SourcePrice",
     "Why",
     "find_words",
+    "last_day",
     "read_json",
     "record",
     "status_refusal",
@@ -29,7 +30,7 @@ __all__ = [
 ]
 
 MAX_ROWS: Final = 20_000
-"""The most rows (days, or schemes found) of one answer: 50 years of trading days are about 12,600."""
+"""The most rows (days and splits, or schemes found) of one answer: 50 years of trading days are about 12,600."""
 
 type Label = Literal["Yahoo Finance", "mfapi.in"]
 
@@ -45,6 +46,7 @@ type Why = Literal[
     "changed",
     "currency",
     "day",
+    "later",
     "no_price",
 ]
 
@@ -61,10 +63,12 @@ class SourcePrice:
 @dataclass(frozen=True, slots=True)
 class Quote:
     """A symbol's latest price. `decimals` is how many of its decimals the source says are meant (Yahoo's `priceHint`),
-    None when it does not say; the number is never rounded to it here (S3008, "Open for P3")."""
+    None when it does not say; the number is never rounded to it (owner, BL-3014). `unread` rows of
+    the answer were left out."""
 
     price: SourcePrice
     decimals: int | None
+    unread: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +77,13 @@ class Refused:
 
     why: Why
     label: Label | None = None
+
+
+def last_day(today: date) -> date:
+    """The last day a price may be for, `today` being the user's: tomorrow, since an exchange ahead of the user is
+    already there (a Tokyo morning is the evening before in California). A later date is the source's mistake, and
+    taken as the latest price it would hide the real one."""
+    return today + timedelta(days=1)
 
 
 def read_json(body: bytes) -> object:
@@ -128,6 +139,8 @@ def _what(refused: Refused) -> str:
             return f"{source} does not give this price in a currency Finzytrack can use."
         case "day":
             return f"{source} does not say which day this price is for."
+        case "later":
+            return f"{source} dates this price after today."
         case "no_price":
             return f"{source} has no price for this symbol."
 
@@ -143,7 +156,7 @@ def words(refused: Refused) -> str:
             step = "Check the price symbol."
         case "unreachable" | "timed_out" | "down":
             step = "Try again later."
-        case "refused" | "too_large" | "changed" | "currency" | "day" | "no_price":
+        case "refused" | "too_large" | "changed" | "currency" | "day" | "later" | "no_price":
             step = "Try again later, or type the price with Set price…."
     return f"{_what(refused)} Nothing was changed. {step}"
 
