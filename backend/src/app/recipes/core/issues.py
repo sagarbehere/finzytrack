@@ -36,6 +36,7 @@ __all__ = [
     "Issue",
     "Parts",
     "Severity",
+    "Words",
     "cut",
     "cut_middle",
     "holes",
@@ -438,10 +439,16 @@ def issue(code: Code, at: Parts, *, suggestion: str | None = None, **args: ArgVa
     return Issue(
         spec.severity,
         code,
-        {k: cut(v) if isinstance(v, str) else v for k, v in args.items()},
+        {k: _value(v) for k, v in args.items()},
         at,
         suggestion=suggestion,
     )
+
+
+def _value(value: ArgValue) -> ArgValue:
+    if isinstance(value, Words):
+        return str(value)
+    return cut(value) if isinstance(value, str) else value
 
 
 _ESCAPE: Final = re.compile(r"[~/]")
@@ -454,6 +461,12 @@ round 2, RT-H2 / V2-F3)."""
 MAX_PART: Final = 64
 """The most characters of one part of an issue's place: a longer key is cut, with an ellipsis (RT-H2). Such a place is
 no exact pointer; the window and the AI still see which object holds it."""
+
+
+class Words(str):
+    """A text of ours with nothing of the recipe's in it, which an issue never cuts."""
+
+    __slots__ = ()
 
 
 def cut(text: str, limit: int = MAX_ECHO) -> str:

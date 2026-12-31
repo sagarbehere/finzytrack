@@ -136,5 +136,5 @@ def test_each_wrong_column_is_one_issue() -> None:
 @pytest.mark.parametrize("text", ["money", "money:", "units", "number:x", "Money:c", "text_list", "cash", ""])
 def test_a_type_is_one_of_the_words(text: str) -> None:
     assert column_type(text) is None
-    assert column_type("money:a:b") == ("money", "a:b")  # a column's name may hold a colon
-    assert column_type("bool") == ("bool", None)
+    assert column_type("money:a:b") == ("money", "a:b", None)  # a column's name may hold a colon
+    assert column_type("bool") == ("bool", None, None)

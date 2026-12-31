@@ -231,8 +231,20 @@
           "anyOf": [
             {
               "additionalProperties": {
-                "minLength": 1,
-                "type": "string"
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  }
+                ]
               },
               "maxProperties": 100,
               "type": "object"
@@ -4659,8 +4671,20 @@
           "anyOf": [
             {
               "additionalProperties": {
-                "minLength": 1,
-                "type": "string"
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  }
+                ]
               },
               "maxProperties": 100,
               "type": "object"

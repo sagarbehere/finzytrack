@@ -24,3 +24,27 @@
 - Neighbours: (1) ways in: `run`, `check_only`, `validate` (a type nobody knows is stage 4's `BAD_VALUE`), over HTTP and MCP. (2) shared: S2526's marks and refusals, `is_amount`, the currency column's rules, BC3a's upgrader (it writes no mark). (3) silent: an unmarked amount.
 - Not here: other marks for SQL (a percent of a total, a budget: BC14); `r_balances` or any table read as balances by itself.
 - Open questions: none.
+
+## Decisions
+- **The form: a list of an amount's type and its day** (agent), `"held": ["money:currency", "day:as_of"]`, or `units:` for the first. Each entry holds one column's name to its end, so a name may hold any character, `:` and `day:` too, and nothing is escaped. `money:<column>` alone means what it meant, to the letter, and the list is exactly these two in this order: one way to write it.
+- **Turned down**:
+  - *One text with both names* (`money:currency@as_of`, `balance:as_of:currency`): a name that holds the separator could be read two ways, or needs an escape that `money:<column>` never had; and any suffix changes what a column named `currency@as_of` means today.
+  - *An object* (`{"type": "money:currency", "day": "as_of"}`): as clear, but a second closed shape with its own keys and mistakes for one more name.
+  - *A type on the day's column* (`"as_of": "day-of:held"`): it could name one amount only, and two balances of one row share a day.
+  - *A key of the step beside `columns`* (`days: {held: as_of}`): the two could disagree.
+- **No second rule** (agent): `frames.typed` gives the column S2526's own marks (`day_column`, and `period` on the day's column), and the functions are as they were. `test_a_marked_balance_is_treated_as_the_ledger_steps_is` runs the same rows from both.
+- **A row with no amount and no day** (agent) is what a LEFT JOIN gives for an account with no balance. It is left out and told, as any amount not known, and its empty day is not a second day; else one such row would blank every total of a pivot of one day. The day a sum names is the day of its amounts, never that row's empty cell, or the next function would add over days. The `ledger` step never gives such a row, so nothing of its answers changes. An amount with no day is `SHAPE`.
+- **A day has a column of its own** (agent): not the amount's, nor its currency's (`SHAPE`), and never one of numbers (`BAD_ARG`, as S2526's for a currency): an answer would have two columns of one name.
+- **One text for every wrong type, and it is not cut** (agent): `BAD_VALUE`'s rule has all the words, the form of a balance and that an unmarked amount is added over all rows, 294 characters. An issue cuts each value at 120, for the recipe's texts; a text of ours that holds none of them is marked (`issues.Words`) and goes out whole.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Checks, each with its must-not-pass test (all in `tests/recipes/test_sql_balances.py`):
+  - two days never added → `test_a_marked_balance_is_never_added_over_two_days` (three functions, `check_only` too), `test_a_pivot_has_each_months_total_and_none_across_the_months`, `test_money_that_moved_is_not_shown_twice`, `test_the_mark_goes_with_the_amount`, `test_a_row_of_no_day_never_joins_two_days`, `test_a_months_name_is_only_a_key`;
+  - a mark is never passed over → `test_a_mark_that_names_no_column_is_an_error_at_its_place`, `test_what_is_no_day_is_an_error_at_its_row`, `test_an_amount_without_a_day_is_an_error`, `test_a_number_is_no_day`, `test_a_day_has_a_column_of_its_own`, `test_a_day_column_of_numbers_is_refused`;
+  - the form → `test_a_wrong_mark_is_a_located_bad_value_that_says_how`, `test_a_mark_of_a_wrong_shape_is_a_bad_value_too`, `test_any_name_can_be_the_day_or_the_currency`;
+  - an unmarked amount is as it was → `test_an_unmarked_amount_is_added_over_all_rows`, `test_a_type_that_was_right_means_what_it_meant`.
+- Tests first, at b72ab9ee: 55 of the first 59 cases failed; the 4 that passed are the ones that hold an unmarked amount as it was. Written with the code: the comparison with the `ledger` step and the month's name.
+- Self-mutation (`scripts/mutants.py`, 33 loosening mutants on the changed lines): 32 killed. The survivor let an issue repeat a recipe's text uncut; `test_codes.py::test_only_a_text_of_ours_goes_out_whole` kills it.
+- Contracts: `recipe.v3.schema.json` (a column's type may be a list of texts) and the catalog's words. The API's are unchanged: a frame's `day_column` was there. New regexes, dependencies, rows filed: none; BL-2537 is in progress.
+- **Stated limits** (B.4): an unmarked balance is added over days, on its author's word; a month's name or a year in another column is only a key; SQL over a step (BC16) starts unmarked. The JSON schema allows a list of up to 200 texts, and the checker says which two it takes.
+- Not run: CI, any test on Windows or macOS (pyright covers their types).

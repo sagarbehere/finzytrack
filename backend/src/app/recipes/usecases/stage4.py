@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from app.recipes.catalog.args import page_query
 from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.catalog.registry import Catalog
-from app.recipes.core.frames import TYPE_WORDS, column_type
+from app.recipes.core.frames import TYPE_WORDS, Stated, column_type
 from app.recipes.core.issues import Code, Each, Issue, Parts, issue, plainly
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
@@ -86,7 +86,7 @@ class _Stage4:
         columns = step.get("columns")
         if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
             for key, said in cast("dict[str, object]", columns).items():
-                if isinstance(said, str) and column_type(said) is None:
+                if _texts(said) and column_type(cast("Stated", said)) is None:
                     self.add(issue(Code.BAD_VALUE, (*at, "columns", key), rule=TYPE_WORDS))
 
     def function(self, name: str, step: dict[str, object], at: Parts) -> None:
@@ -206,3 +206,10 @@ def _takes(model: type[BaseModel], key: str) -> bool:
 
 def _has_kind(value: object) -> bool:
     return isinstance(value, dict) and "$kind" in cast("dict[str, object]", value)
+
+
+def _texts(value: object) -> bool:
+    """Whether `value` is of the shape a column's type has (another shape is stage 2's to say)."""
+    return isinstance(value, str) or (
+        isinstance(value, list) and all(isinstance(one, str) for one in cast("list[object]", value))
+    )

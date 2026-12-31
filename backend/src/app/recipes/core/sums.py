@@ -56,13 +56,17 @@ def group_by(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     for row in frame.rows:
         groups.setdefault(tuple(ident(row[at]) for at in apart), []).append(row)
     first = [*keys, *beside]
+
+    def of(rows: list[Row]) -> list[Cell]:
+        """What the group is of; the day is its amounts', which a row with no amount may not have."""
+        days = {one.day: one.the_day(rows) for one in added.values() if one.day in beside}
+        return [days.get(at, rows[0][at]) for at in first]
+
     return (
         Frame(
             "rows",
             tuple(frame.columns[at] for at in (*first, *added)),
-            tuple(
-                (*(rows[0][at] for at in first), *(one.sum(rows) for one in added.values())) for rows in groups.values()
-            ),
+            tuple((*of(rows), *(one.sum(rows) for one in added.values())) for rows in groups.values()),
         ),
         sum(one.unknown(frame.rows) for one in added.values()),
     )
@@ -86,6 +90,8 @@ def append_total(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     for rows in groups.values():
         cells: list[Cell] = [rows[0][at] if at in said else None for at in range(len(frame.columns))]
         cells[one.at] = one.sum(rows)
+        if one.day is not None:
+            cells[one.day] = one.the_day(rows)
         cells[label] = "Total" if word is None else str(word)
         totals.append((*cells, True))
     count = args.get("count")
@@ -121,7 +127,8 @@ def running_sum(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
         more: list[Cell] = []
         for one in added.values():
             of = one.at, ident(one.currency_of(row))
-            if days.setdefault(of, one.day_of(row)) != one.day_of(row):
+            day = one.day_of(row)
+            if day is not None and days.setdefault(of, day) != day:
                 raise two_days(one.column.name, one.key)
             so_far[of] = one.added((so_far.get(of), row[one.at]))
             more.append(so_far[of])

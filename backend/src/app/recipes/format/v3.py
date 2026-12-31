@@ -29,6 +29,7 @@ from pydantic import BaseModel, Discriminator, Field, JsonValue, Tag, model_vali
 from app.recipes.core.limits import (
     MAX_ACTIONS,
     MAX_COLUMNS,
+    MAX_ENTRIES,
     MAX_INPUTS,
     MAX_KEYS,
     MAX_NAME,
@@ -154,6 +155,13 @@ class Layout(BaseModel, extra="forbid", strict=True, frozen=True):
     rowHeight: Annotated[str, Field(pattern=LENGTH_PATTERN)] | None = None
 
 
+Columns = Annotated[
+    dict[str, Text | Annotated[list[Text], Field(max_length=MAX_ENTRIES)]], Field(max_length=MAX_COLUMNS)
+]
+"""Each column's type, or an amount's type and the column with its day (`["money:currency", "day:as_of"]`); which words
+are types is stage 4's (`app.recipes.core.frames.column_type`)."""
+
+
 class SqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     """One SELECT or WITH over the ledger's views; `inputs` the earlier steps it reads as `steps.<id>`."""
 
@@ -161,7 +169,7 @@ class SqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     kind: Literal["sql"]
     sql: Text
     inputs: Annotated[list[Text], Field(max_length=MAX_INPUTS)] | None = None
-    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
+    columns: Columns | None = None
 
 
 class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -170,7 +178,7 @@ class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     id: Id
     kind: Literal["bql"]
     bql: Text
-    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
+    columns: Columns | None = None
 
 
 class LedgerStep(BaseModel, extra="forbid", strict=True, frozen=True):

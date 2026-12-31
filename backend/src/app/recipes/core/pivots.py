@@ -135,7 +135,7 @@ def _value(frame: Frame, name: object) -> tuple[Amounts, bool]:
 
 
 def _one_day(value: Amounts, rows: Iterable[Row]) -> bool:
-    return len({value.day_of(row) for row in rows}) <= 1
+    return len(value.days(rows)) <= 1
 
 
 def _cell(value: Amounts, rows: Sequence[Row]) -> Cell:

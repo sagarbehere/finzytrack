@@ -126,9 +126,19 @@ class Amounts:
         """The exact sum of the amounts known, rows of one currency given; None when none is known. Balances of two
         days are refused (`NotAdditive`)."""
         rows = list(rows)
-        if len({self.day_of(row) for row in rows}) > 1:
-            raise two_days(self.column.name, self.key)
+        self.the_day(rows)
         return self.added([row[self.at] for row in rows])
+
+    def days(self, rows: Iterable[Row]) -> set[Cell]:
+        """The days its amounts in `rows` are of. A row with no day has no amount (`frames.typed`), so adds none."""
+        return {day for row in rows if (day := self.day_of(row)) is not None}
+
+    def the_day(self, rows: Iterable[Row]) -> Cell:
+        """The one day a sum of `rows` is of, None when none is known; two are refused."""
+        days = self.days(rows)
+        if len(days) > 1:
+            raise two_days(self.column.name, self.key)
+        return next(iter(days), None)
 
     def added(self, cells: Iterable[Cell]) -> Cell:
         known = [
@@ -182,9 +192,8 @@ def beside(frame: Frame, column: Column, key: Parts) -> tuple[int | None, int | 
             raise BadArg(key, rule)
         return None if name is None else places[name]
 
-    currency = place(column.currency_column)
-    if currency is not None and frame.columns[currency].type in NUMERIC:
-        raise BadArg(
-            key, f'"{said}" has its currency in "{short(frame.columns[currency].name, 24)}", which holds numbers'
-        )
-    return currency, place(column.day_column)
+    currency, day = place(column.currency_column), place(column.day_column)
+    for what, at in (("currency", currency), ("day", day)):
+        if at is not None and frame.columns[at].type in NUMERIC:
+            raise BadArg(key, f'"{said}" has its {what} in "{short(frame.columns[at].name, 24)}", which holds numbers')
+    return currency, day

@@ -49,6 +49,11 @@ SECTIONS: Final = (
     "pages",
     "theme_tokens",
 )
+DAYS: Final = (
+    "Balances of different days are never added; an amount from SQL is added over all rows, unless its step says it is"
+    ' a balance and which column has its day ("day:<day column>").'
+)
+"""What each function that sums says of balances (S2526, S2530)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -213,7 +218,7 @@ def _functions() -> tuple[Entry, ...]:
             "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
             "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
             "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
-            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise.",
+            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise. " + DAYS,
             "pivot",
             example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),
@@ -259,7 +264,7 @@ def _functions() -> tuple[Entry, ...]:
             "Rows with a total row.",
             "Adds a total row (`isTotal`) of `field` over all the rows for each currency, and for each value of "
             "`groupField` when given, with `label` in the column `labelField`; `count` then keeps the first rows, the "
-            "totals still of all. Balances of different days are never added.",
+            "totals still of all. " + DAYS,
             "rows: the input's columns, isTotal",
             example={"args": {"field": "amount", "labelField": "account"}},
         ),
@@ -267,7 +272,7 @@ def _functions() -> tuple[Entry, ...]:
             "groupBy",
             "Totals per group.",
             "One row per distinct `key` (a column or a list of them) and currency, each column of `sum` totalled "
-            "exactly. The other columns are left out. Balances of different days are never added.",
+            "exactly. The other columns are left out. " + DAYS,
             "rows: the keys, the sums' currency and day columns, the sums",
             example={"args": {"key": ["currency"], "sum": ["amount"]}},
         ),
@@ -275,7 +280,7 @@ def _functions() -> tuple[Entry, ...]:
             "runningSum",
             "Running totals.",
             "Adds a running total of each column of `fields` for each currency, in the order of `orderBy`, as "
-            "`cumulative<Field>`. Balances of different days are never added.",
+            "`cumulative<Field>`. " + DAYS,
             "rows: the input's columns, cumulative<Field> for each field",
             example={"args": {"fields": ["amount"], "orderBy": "date"}},
         ),
@@ -400,7 +405,11 @@ def _step_kinds() -> tuple[Entry, ...]:
             'One SELECT or WITH; parameters as ":name". `columns` may type its columns: "money:<currency column>" and'
             ' "units:<commodity column>" (decimal text, never a REAL), number, percent, text, date, bool (1 or 0),'
             ' account. An amount of a currency is always "money:<currency column>": a "number" has no currency, so a'
-            " function that sums it gives one sum, added over all rows, whatever currencies they are in.",
+            " function that sums it gives one sum, added over all rows, whatever currencies they are in. An amount is"
+            " added over all rows of its currency. If it is what is held on a day (a balance), name the column with"
+            ' that day, written YYYY-MM-DD: ["money:<currency column>", "day:<day column>"]. Balances of different'
+            " days are then never added. Use the day's own column in a pivot, for each day's total; by any other, such"
+            " as a month's name, a pivot has totals only when all its rows are of one day.",
         ),
         Entry("bql", "One BQL query.", 'SELECT, BALANCES, JOURNAL or PRINT; parameters as ":name".'),
         Entry(
