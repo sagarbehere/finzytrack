@@ -308,7 +308,7 @@ def test_an_add_is_proposed_with_no_target(rig: ProposeRig) -> None:
     added = dataclasses.replace(changed_entry(1, "rent", "rent"), change="added", old=None)
     rig.previews.answer = kept(added)
     answer = rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": new}}]})
-    assert rig.sent()[0]["adds"][0]["narration"] == "rent"
+    assert rig.sent()[0]["narration"] == "rent"  # S1073: txn.add's request (the single add's writer, below)
     assert answer["summary"] == "Add 1 transaction."
 
 
@@ -792,3 +792,146 @@ def test_no_log_line_carries_a_steps_text_or_a_target(rig: ProposeRig, caplog: p
     rig.post(CHANGES, {"steps": [step({"kind": "set", "field": "narration", "value": marker})]})
     assert marker not in caplog.text
     assert ref(1)["id"] not in caplog.text
+
+
+# -- the single add's writer (S1073, A-transactions TS19b; the owner's Q1 of 2026-12-30) -------------------------------
+
+ADDED_RENT = dataclasses.replace(changed_entry(1, "rent", "rent"), change="added", old=None)
+RENT: dict[str, Any] = {
+    "date": "2024-02-01",
+    "payee": "Landlord",
+    "narration": "rent",
+    "tags": ["home"],
+    "links": ["lease-1"],
+    "postings": [{"account": "Expenses:Food", "units": "5.00", "commodity": "USD"}, {"account": "Assets:Cash"}],
+}
+"""A new transaction `txn.add` takes (`txn_add`'s request: flag `*` or `!`, no metadata, cost or price)."""
+
+
+def add_step(**over: Any) -> dict[str, Any]:
+    return {"label": "New transaction", "action": {"kind": "add", "transaction": {**RENT, **over}}}
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_a_single_add_that_fits_is_planned_with_txn_add_and_its_exact_request(rig: ProposeRig) -> None:
+    """Q1 "Server picks the writer (Rec.)": a draft of exactly one new transaction that `txn.add` takes is planned with
+    the promoted `txn.add`, its request as `transactions.add` sends it (every key; a posting's `units` as `amount`,
+    a part left out as null), so the bytes are `transactions.add`'s. The binding stays this operation's."""
+    rig.previews.answer = kept(ADDED_RENT)
+    answer = rig.ok(CHANGES, {"steps": [add_step()], "reason": "the user asked"})
+    [(_key, _ledger, _generation, mutator, request)] = rig.previews.orders
+    assert mutator == "txn.add"
+    assert request == {
+        "date": "2024-02-01",
+        "flag": "*",
+        "payee": "Landlord",
+        "narration": "rent",
+        "tags": ["home"],
+        "links": ["lease-1"],
+        "postings": [
+            {"account": "Expenses:Food", "amount": "5.00", "commodity": "USD"},
+            {"account": "Assets:Cash", "amount": None, "commodity": None},
+        ],
+    }
+    [binding] = rig.previews.bindings
+    assert (binding.op, binding.reason, binding.summary) == (f"{CHANGES}@1", "the user asked", "Add 1 transaction.")
+    assert answer["summary"] == "Add 1 transaction."
+    assert answer["targets"] == []
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_no_payee_and_the_flag_are_sent_as_txn_add_takes_them(rig: ProposeRig) -> None:
+    rig.previews.answer = kept(ADDED_RENT)
+    new = {k: v for k, v in RENT.items() if k not in ("payee", "tags", "links")}
+    rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": {**new, "flag": "!"}}}]})
+    [(_k, _l, _g, mutator, request)] = rig.previews.orders
+    assert mutator == "txn.add"
+    assert (request["payee"], request["flag"], request["tags"], request["links"]) == (None, "!", [], [])
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_the_windows_draft_of_one_add_is_proposed_with_txn_adds_plan(rig: ProposeRig) -> None:
+    """The kept draft's proposed state names the `txn.add` plan, so TS18's settle covers it (a second save of the
+    same draft is refused by the plan's fate, never planned again)."""
+    rig.previews.answer = kept(ADDED_RENT)
+    draft_id = stage(rig, add_step())["draft_id"]
+    answer = rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    assert [m for _k, _l, _g, m, _r in rig.previews.orders] == ["txn.add"]
+    view = rig.store.view(Caller("window"), draft_id)
+    assert (getattr(view, "state", None), getattr(view, "plan_id", None)) == ("proposed", answer["plan_id"])
+
+
+NOT_TXN_ADD: list[tuple[str, list[dict[str, Any]]]] = [
+    ("metadata on the transaction", [add_step(meta=[{"key": "note", "type": "text", "value": "x"}])]),
+    (
+        "metadata on a posting",
+        [
+            add_step(
+                postings=[
+                    {"account": "Expenses:Food", "units": "5.00", "commodity": "USD"},
+                    {"account": "Assets:Cash", "meta": [{"key": "note", "type": "text", "value": "x"}]},
+                ]
+            )
+        ],
+    ),
+    (
+        "a cost",
+        [
+            add_step(
+                postings=[
+                    {
+                        "account": "Assets:Broker",
+                        "units": "1",
+                        "commodity": "VTI",
+                        "cost": {"form": "{}", "per": "5.00", "currency": "USD"},
+                    },
+                    {"account": "Assets:Cash"},
+                ]
+            )
+        ],
+    ),
+    (
+        "a price",
+        [
+            add_step(
+                postings=[
+                    {
+                        "account": "Expenses:Food",
+                        "units": "5.00",
+                        "commodity": "EUR",
+                        "price": {"form": "@", "number": "1.10", "currency": "USD"},
+                    },
+                    {"account": "Assets:Cash"},
+                ]
+            )
+        ],
+    ),
+    ("a flag txn.add does not take", [add_step(flag="#")]),
+    ("one posting", [add_step(postings=[{"account": "Expenses:Food", "units": "5.00", "commodity": "USD"}])]),
+    (
+        "two postings left out",
+        [add_step(postings=[{"account": "Expenses:Food"}, {"account": "Assets:Cash"}])],
+    ),
+    (
+        "units without a commodity",
+        [add_step(postings=[{"account": "Expenses:Food", "units": "5.00"}, {"account": "Assets:Cash"}])],
+    ),
+    (
+        "a commodity without units",
+        [add_step(postings=[{"account": "Expenses:Food", "commodity": "USD"}, {"account": "Assets:Cash"}])],
+    ),
+    ("two adds", [add_step(), add_step(narration="rent again")]),
+    ("an add and an edit", [add_step(), step({"kind": "set", "field": "narration", "value": "dinner"})]),
+    ("an add and a delete", [add_step(), step({"kind": "delete"}, 2)]),
+]
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+@pytest.mark.parametrize(("why", "steps"), NOT_TXN_ADD, ids=[w for w, _ in NOT_TXN_ADD])
+def test_s1073_must_not_pass_a_draft_txn_add_does_not_take_planned_with_txn_add(
+    rig: ProposeRig, why: str, steps: list[dict[str, Any]]
+) -> None:
+    """Each is planned with `txn.batch`, unchanged: the promotion guard still refuses it on a real ledger."""
+    rig.previews.answer = kept(ADDED_RENT)
+    rig.post(CHANGES, {"steps": steps})
+    assert [m for _k, _l, _g, m, _r in rig.previews.orders] == ["txn.batch"], why

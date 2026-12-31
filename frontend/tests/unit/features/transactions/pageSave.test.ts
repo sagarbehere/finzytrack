@@ -88,6 +88,8 @@ function sidecar(server: ListServer) {
     hidden: new Set<string>(),
     generation: 1,
     calls: [] as { op: string; body: Record<string, unknown> }[],
+    /** S1073: the promotion guard's facts `changes.save_guard` answers (a real ledger: no mark, txn.batch not promoted). */
+    guard: { test_copy: false, promoted: ['balance.add', 'data.undo', 'txn.add'] },
   }
   const meta = () => ({
     request_id: 'invented',
@@ -136,6 +138,7 @@ function sidecar(server: ListServer) {
     const op = url.pathname.split('/').pop() ?? ''
     // the version a save moves (`afterWrite` asks it; the tracker then reads the ledger's screens again)
     if (op === 'workspace.version') return ok({ ledger_version: version(s.generation) })
+    if (op === 'changes.save_guard') return ok(s.guard)
     if (op === 'transactions.drafts.get') {
       const d = s.draft
       return ok({
@@ -249,11 +252,12 @@ function sidecar(server: ListServer) {
   return { s, fetch: fetchFn as unknown as typeof globalThis.fetch }
 }
 
-async function page() {
+async function page(guard?: { test_copy: boolean; promoted: string[] }) {
   wsCount += 1
   WS = `00000000000000${wsCount.toString(16).padStart(2, '0')}`
   const server = createListServer({ count: 30, delay: 0, workspace: WS })
   const side = sidecar(server)
+  if (guard !== undefined) side.s.guard = guard
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -574,5 +578,50 @@ describe('[CAP-TXN-SAVE] BL-1165: the page’s save', () => {
     await new Promise((r) => setTimeout(r, 5200))
     await settle()
     expect(text(w)).toMatch(/Last save: 2 transactions at \d\d:\d\d/)
+  })
+})
+
+describe('[CAP-TXN-SAVE] S1073: R2-D11 and the Date cell on the page', () => {
+  const LINE = 'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
+
+  it('R2-D11: from the first edit of a ledger row, the bar says the line on a real ledger (the guard’s facts)', async () => {
+    const { w } = await page()
+    expect(text(w)).not.toContain(LINE)
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await until(() => text(w).includes(LINE))
+    expect(document.querySelector('[data-slot="notice"]')?.textContent).toBe(LINE)
+  })
+
+  it('must not pass: the line on a test copy, where every writer saves', async () => {
+    const { w } = await page({ test_copy: true, promoted: ['balance.add', 'data.undo', 'txn.add'] })
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await until(() => text(w).includes('Draft:'))
+    await settle()
+    expect(text(w)).not.toContain(LINE)
+  })
+
+  it('the Date cell edits with the date editor: typed, kept with Enter, one set date step', async () => {
+    const { side } = await page()
+    const dateCell = rowOf(3)?.querySelector<HTMLElement>('tr:first-of-type > td[aria-colindex="4"]') ?? null
+    dateCell?.click()
+    await settle()
+    key(document.activeElement, { key: 'Enter' })
+    await settle()
+    const box = document.querySelector<HTMLInputElement>('table input[aria-label="Date"]')
+    expect(box).not.toBeNull()
+    expect(document.querySelector('table button[aria-label="Choose a date for Date"]')).not.toBeNull()
+    if (box === null) return
+    box.value = '2026-12-24'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    key(box, { key: 'Enter' })
+    await until(() => stages(side).length > 0)
+    const [staged] = stages(side)
+    expect((staged?.body['append'] as { action: unknown }[])[0]?.action).toEqual({
+      kind: 'set',
+      field: 'date',
+      value: '2026-12-24',
+    })
   })
 })

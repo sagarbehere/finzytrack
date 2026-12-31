@@ -101,6 +101,9 @@ export const operations = {
   '/api/w/{ws}/ops/changes.propose_undo': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/changes.save_guard': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'trail' },
   },

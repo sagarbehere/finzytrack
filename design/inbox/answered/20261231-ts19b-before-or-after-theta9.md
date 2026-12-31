@@ -23,4 +23,5 @@ Not every part of TS19b touches the fold or the save machine. These do not: the 
 
 Review history of the mechanisms touched: the window save S0263 two rounds, S0264 four; the kept draft S1012 three (1 High), S1013 three (3 Highs); the draft model S1059 four rounds (3 Highs); the settle S1066 four rounds; TS19a S1067 two rounds (1 High). The server's writer choice is new.
 
-## Answer (owner, verbatim, with date)
+## Answer (the orchestrator's, verbatim, with date; within the owner's approved triage, so no owner decision)
+Decided by the orchestrator (2026-12-31): option 1, within the owner's approved triage; no owner decision needed. Its words: "I choose your option 1 (split; keeps the owner's plan, no owner question). S1073 = the part that touches neither the fold nor the save machine: BL-1164's promotion read with R2-D11's warning, the Date cell editor (BL-1155), and the server choosing txn.add for a draft holding exactly one new transaction that fits it (Full). The rest of TS19b (⌥N, steps on a new row with scope kind "new", unfinished adds, the "not shown" toast) becomes a later slice after Θ9a (BL-1178) and Θ9b (BL-1179)."

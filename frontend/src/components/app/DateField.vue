@@ -22,6 +22,7 @@
 // button. `edit` tells the page each text as typed (a form checks it live once its error shows, F2). Inside a form,
 // Enter reports the box and is left to the form, whose Enter submits it (F9a). No `maxlength`: a browser cuts a pasted
 // text silently (`2026-01-015` would become `2026-01-01`); a long text is refused like any text that is not a date.
+// S1073 (BL-1155): the grid's Date cell editor (`editors/DateCellEditor.vue`) starts the box with `focusBox`.
 import { parseDate, type DateValue } from '@internationalized/date'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import {
@@ -139,6 +140,19 @@ function read(): void {
   show(date)
   emit('commit', date)
 }
+/** S1073 (BL-1155, a cell's date editor): put `start` in the box as typed text (read like any typed text) and focus it,
+ * the whole text selected or the caret at its end. */
+function focusBox(start: string, selectAll: boolean): void {
+  text.value = start
+  const el = input.value
+  if (el === null) return
+  el.value = start
+  el.focus({ preventScroll: true })
+  if (selectAll) el.select()
+  else el.setSelectionRange(start.length, start.length)
+}
+defineExpose({ focusBox })
+
 /** The browser's `change` (on leaving the box with a changed text): read it, unless Enter already read this text. */
 function onChange(): void {
   if (text.value !== lastRead) read()

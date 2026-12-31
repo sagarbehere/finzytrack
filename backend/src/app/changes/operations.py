@@ -1,4 +1,4 @@
-"""`changes.apply`, `changes.get`, `changes.list`, `changes.set_aside_damaged` and `changes.mark_reviewed` (S0238;
+"""`changes.apply`, `changes.get`, `changes.list`, `changes.set_aside_damaged`, `changes.mark_reviewed` (S0238;
 `design/specs/shared-layer.md` §2.4 item 4, §3.1, §3.2; ADR-0073 decision 3; INV-13; BL-0013).
 
 - **`changes.apply {plan_id, preview_hash, acknowledged_error_keys}`** (the one `apply`, `x-ft-writes: ledger`): saves
@@ -106,6 +106,11 @@
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
   (the flagged changes not yet reviewed that were left; a change not saved, S0288, or undone by a person, S0301 and
   S0310, is never flagged). One-way (Q3 (a)).
+- **`changes.save_guard`** (S1073, A-transactions R2-D11, BL-1164; the owner's Q3 of 2026-12-30, "Add a small read
+  (Rec.)"; a query, the window's only, `agents=False`: an AI app learns a refused writer from its apply's
+  `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, which names it): `{test_copy, promoted}`, the facts the apply's promotion
+  guard reads for this workspace (`WorkspaceApplies.save_guard`: its test-copy mark, `writes.PROMOTED`, sorted), so
+  the Transactions bar can say before a save that edits to existing transactions cannot be saved here yet.
 
 Both stages take a required `request_id` (S0307 fix round 1, F9; owner, 2026-12-12: "Add request_id (Recommended)"):
 a repeat answers the first result from the kernel's answer book (`app.workspaces.answers`), never running again, and
@@ -132,7 +137,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Money, RequestId, Untrusted
-from app.ops.op import Op
+from app.ops.op import NoInput, Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.agent_keys import KEY_ID_PATTERN
@@ -152,6 +157,7 @@ __all__ = [
     "MAX_CLIENTS",
     "MAX_ROW_DELTAS",
     "OPERATIONS",
+    "SAVE_GUARD",
     "SET_ASIDE",
     "ActivityPage",
     "ActivityRow",
@@ -176,6 +182,7 @@ __all__ = [
     "RecordedError",
     "RecordedOld",
     "RecordedPosting",
+    "SaveGuardAnswer",
     "SetAside",
 ]
 
@@ -1063,4 +1070,31 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
     agents=False,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE, MARK_REVIEWED, PROPOSE_UNDO)
+
+class SaveGuardAnswer(BaseModel, frozen=True, extra="forbid"):
+    """The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`)."""
+
+    test_copy: bool = Field(description="Whether the workspace carries the test-copy mark (then any writer saves).")
+    promoted: list[str] = Field(description="The writers promoted for real ledgers (mutator ids), sorted.")
+
+
+def _save_guard(ctx: OpContext, _inp: NoInput) -> SaveGuardAnswer:
+    ctx.read()
+    g = ctx.ws.save_guard()
+    return SaveGuardAnswer(test_copy=g.test_copy, promoted=sorted(g.promoted))
+
+
+SAVE_GUARD: Final[Op[Any, Any]] = Op(
+    name="changes.save_guard",
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary="Whether this workspace is a test copy and which writers may save a real ledger (the window's only).",
+    input=NoInput,
+    output=SaveGuardAnswer,
+    errors=(),
+    run=_save_guard,
+    agents=False,  # an AI app's apply names a refused writer (UNPROMOTED_MUTATOR_ON_REAL_LEDGER)
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE, MARK_REVIEWED, PROPOSE_UNDO, SAVE_GUARD)

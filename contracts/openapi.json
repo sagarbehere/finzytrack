@@ -11855,6 +11855,22 @@
         "title": "Envelope[RunOutput]",
         "type": "object"
       },
+      "Envelope_SaveGuardAnswer_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SaveGuardAnswer"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SaveGuardAnswer]",
+        "type": "object"
+      },
       "Envelope_SessionInfo_": {
         "properties": {
           "data": {
@@ -23485,6 +23501,31 @@
         "title": "RunParam",
         "type": "object"
       },
+      "SaveGuardAnswer": {
+        "additionalProperties": false,
+        "description": "The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`).",
+        "properties": {
+          "promoted": {
+            "description": "The writers promoted for real ledgers (mutator ids), sorted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Promoted",
+            "type": "array"
+          },
+          "test_copy": {
+            "description": "Whether the workspace carries the test-copy mark (then any writer saves).",
+            "title": "Test Copy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "test_copy",
+          "promoted"
+        ],
+        "title": "SaveGuardAnswer",
+        "type": "object"
+      },
       "SchemaColumn": {
         "description": "One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the\nsign convention of an amount, null where it has none.",
         "properties": {
@@ -31931,6 +31972,47 @@
           }
         },
         "summary": "Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/changes.save_guard": {
+      "get": {
+        "operationId": "changes_save_guard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SaveGuardAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Whether this workspace is a test copy and which writers may save a real ledger (the window's only).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

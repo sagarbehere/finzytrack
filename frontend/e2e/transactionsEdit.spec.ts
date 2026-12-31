@@ -9,7 +9,8 @@
 // "Remove posting" removes a line (fix round 1, V2, V3). The propose is held back a moment by the test (`page.route`) so the
 // locked row can be tried; nothing else is stood in for. This spec writes the demo's kept draft (`ownRun`).
 // Stated limit: a save that lands cannot happen on the demo, so the focus and selection after a landed save and the
-// "Last save" line are checked over the real page against an invented sidecar (`pageSave.test.ts`).
+// "Last save" line are checked over the real page against an invented sidecar (`pageSave.test.ts`). S1073: the Date
+// cell's editor and R2-D11's line (the second test).
 import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
@@ -165,4 +166,57 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   await page.keyboard.press('Enter')
   await expect(bar).toHaveCount(0)
   await checkA11y(page)
+})
+
+// S1073 (A-transactions TS19b; BL-1155, BL-1164): the Date cell's editor by the keyboard alone (DateField in the cell:
+// typed ISO text, or Alt+↓'s calendar, a pick, then Enter), and R2-D11's line in the bar from the first edit of a
+// ledger row: the demo is not a test copy and `txn.batch` is not promoted, as `changes.save_guard` states.
+test('[INV-33] [CAP-TXN-INLINE-EDIT] [CAP-TXN-SAVE] the Date cell typed and picked; R2-D11’s line from the first edit', async ({
+  page,
+  problems,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const line = 'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
+  await expect(page.getByText(line)).toHaveCount(0)
+  await grid.locator('[tabindex="0"]').first().focus()
+  await toColumn(page, grid, 'Date')
+
+  // Enter opens the date editor with the cell's date selected; a typed date and Enter keep it: one step
+  await page.keyboard.press('Enter')
+  const box = grid.getByRole('textbox', { name: 'Date' })
+  await expect(box).toBeFocused()
+  await expect(grid.getByRole('button', { name: 'Choose a date for Date' })).toBeVisible()
+  await page.keyboard.type('2026-12-24')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  await expect(grid.getByText('2026-12-24').first()).toBeVisible()
+  await expect(bar.getByText(line)).toBeVisible()
+  await checkA11y(page)
+
+  // back up to it: Alt+↓ opens the calendar on that date, → moves a day, Enter picks, focus back in the box, Enter keeps
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Alt+ArrowDown')
+  const calendar = page.getByRole('dialog').filter({ hasText: 'December 2026' })
+  await expect(calendar).toBeVisible()
+  await checkA11y(page)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(calendar).toHaveCount(0)
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue('2026-12-25')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  await expect(grid.getByText('2026-12-25').first()).toBeVisible()
+  expect(problems).toEqual([])
+
+  // leave the demo's draft as it was: Discard…, Tab, Enter
+  await bar.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
 })

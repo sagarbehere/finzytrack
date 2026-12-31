@@ -224,7 +224,7 @@ export function transactionColumns(actions: ColumnActions): readonly TableColumn
       scope: 'block',
       hideable: false,
       width: { initial: 112, min: 96 },
-      editor: { kind: 'text', value: (b) => fieldsOf(b).date },
+      editor: { kind: 'date', value: (b) => fieldsOf(b).date }, // S1073 (BL-1155): DateField in the cell
       cell: shown('Date', 'date', (p) => fieldsOf(p.block).date),
       copyText: (b) => fieldsOf(b).date,
     },
