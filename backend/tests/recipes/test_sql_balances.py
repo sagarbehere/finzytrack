@@ -304,6 +304,23 @@ def test_a_wrong_mark_is_a_located_bad_value_that_says_how(rig: Rig, wrong: Any)
         assert "…" not in words
 
 
+@pytest.mark.parametrize("wrong", [None, 5, ""], ids=str)
+def test_a_wrong_entry_is_said_of_the_entry_and_never_of_the_list(rig: Rig, wrong: Any) -> None:
+    """Must not pass: "it should be text" of the list, which sends the author to an unmarked amount, then added."""
+    issues = checks(rig, board(card("c", query(columns={"held": ["money:currency", wrong]}))))
+    assert issues
+    for one in issues:
+        if one["path"] == "/widgets/0/steps/0/columns/held":
+            assert '["money:<currency column>", "day:<day column>"]' in said(one)
+        else:
+            assert one["path"] == "/widgets/0/steps/0/columns/held/1"
+
+
+def test_a_long_name_of_a_day_leaves_what_is_wrong_to_read(rig: Rig) -> None:
+    got = rig.run(board(card("c", query(columns={"held": ["money:currency", "day:" + "d" * 60]}))))["widgets"][0]
+    assert said(got["issues"][0]).endswith("to name its day.")
+
+
 @pytest.mark.parametrize("wrong", [5, None, {"money": "currency"}, ["money:currency", 5]], ids=str)
 def test_a_mark_of_a_wrong_shape_is_a_bad_value_too(rig: Rig, wrong: Any) -> None:
     doc = board(card("c", query(columns={"held": wrong})))

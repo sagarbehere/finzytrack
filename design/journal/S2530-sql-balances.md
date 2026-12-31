@@ -49,3 +49,17 @@
 - Contracts: `recipe.v3.schema.json` (a column's type may be a list of texts) and the catalog's words. The API's are unchanged: a frame's `day_column` was there. New regex: `day:(.+)`, by `fullmatch`, linear. Dependencies, rows filed: none; BL-2537 is in progress.
 - **Stated limits** (B.4): an unmarked balance is added over days, on its author's word; a month's name or a year in another column is only a key; SQL over a step (BC16) starts unmarked. The JSON schema allows a list of up to 200 texts, and the checker says which two it takes.
 - Not run: CI, any test on Windows or macOS (pyright covers their types).
+
+## Verifier
+- Round 1 (Full, the finance side with it), head 135b5600: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). 60,000 random frames through chains of one to four functions against its own fractions (0 errors), 600 cards of marked SQL against the `ledger` step through a run, 16 forms of a day, 35 wrong marks, the schema against the checker on 20,000 values, 40,000 unmarked cases against the base, 16 mutants (1 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | A list with a wrong entry was told "it should be text", which sends an author to an unmarked amount, then added without a word. The form is chosen first and its own mistakes told: `test_a_wrong_entry_is_said_of_the_entry_and_never_of_the_list`. |
+| F2 | Low | c | The cut of a long day's name had no test: `test_a_long_name_of_a_day_leaves_what_is_wrong_to_read`. |
+
+- Its question: a row with a day and no amount counts as a day, as for the `ledger` step's rows. Kept.
+
+## Decisions, fix round 1
+- F1 was wording, but it led to the outcome the owner's "A" is against, so it is fixed and not filed. (agent)
+- The recipe schema says `oneOf` where it said `anyOf`; it accepts and refuses the same, a text and a list being never both. (agent)

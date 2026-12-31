@@ -155,9 +155,16 @@ class Layout(BaseModel, extra="forbid", strict=True, frozen=True):
     rowHeight: Annotated[str, Field(pattern=LENGTH_PATTERN)] | None = None
 
 
-Columns = Annotated[
-    dict[str, Text | Annotated[list[Text], Field(max_length=MAX_ENTRIES)]], Field(max_length=MAX_COLUMNS)
+def _type_form(value: object) -> str:
+    return "a list" if isinstance(value, list) else "a text"
+
+
+# By its form (a tag, as `Step`'s): a list with a wrong entry is said to have one, and never that it should be a text
+ColumnType = Annotated[
+    Annotated[Text, Tag("a text")] | Annotated[list[Text], Field(max_length=MAX_ENTRIES), Tag("a list")],
+    Discriminator(_type_form),
 ]
+Columns = Annotated[dict[str, ColumnType], Field(max_length=MAX_COLUMNS)]
 """Each column's type, or an amount's type and the column with its day (`["money:currency", "day:as_of"]`); which words
 are types is stage 4's (`app.recipes.core.frames.column_type`)."""
 
