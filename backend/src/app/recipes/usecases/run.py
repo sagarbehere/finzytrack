@@ -18,7 +18,8 @@ stop, or the mirror cannot be read.
 document's order: a slow statement never keeps a card without one waiting. The generation, the ledger's facts and
 `today` are the caller's, one for the run. A step that fails fails what reads it, and nothing else. **Nothing is worked
 out from a part**: a function whose input was cut (`ROWS_CAPPED`) is an error; a cut frame is only shown. `empty` is a
-step that ran to its end and gave no row.
+step that ran to its end and gave no row. A `pivot` frame is never cut: a cell left out would read as one with nothing
+in it, so without room for all of it the card is an error. Memory and room count it as its plain rows and as its table.
 
 **Bounds** (`RunLimits`; IMP-0146). *The run's time* is read before each step and each card, and each query is given
 what is left of it. Once it is up, the cards already done are answered and each other one says so (`RUN_DEADLINE`); the
@@ -49,7 +50,7 @@ from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
 from app.domain.money import exact_sum, negated, plain
-from app.measures.ledger import MeasuredRows, NoReading
+from app.measures.ledger import MeasuredColumn, MeasuredRows, NoReading
 from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import MeasuredAccounts
@@ -59,7 +60,7 @@ from app.mirror.run_apart import NoAnswer, RunSql
 from app.mirror.schema_only import Passed
 from app.recipes.core import functions, plan
 from app.recipes.core.drawn import can_draw, lines
-from app.recipes.core.frames import Cell, Column, Frame, typed
+from app.recipes.core.frames import Cell, Column, Frame, Pivot, PivotLine, typed
 from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
 from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.core.params import MAX_SENT, Ledger, Option, Resolved, bind, period_of, resolve, written
@@ -79,6 +80,7 @@ __all__ = [
     "RunLimits",
     "Stopped",
     "WireCell",
+    "column_out",
     "run",
 ]
 
@@ -171,6 +173,8 @@ class CardRun:
     frame: Frame | None = None
     """What it draws, its rows in `rows`; None for an error, and with `check_only`."""
     rows: Sequence[Sequence[WireCell]] = ()
+    pivot: Obj | None = None
+    """A `pivot` frame's table, as the window gets it; `rows` holds the same as plain rows."""
     truncated: bool = False
     lines_negated: tuple[tuple[str, str], ...] | None = None
     """For a help text that asks for them, the amounts it draws with the sign turned, each with its currency."""
@@ -651,7 +655,7 @@ class _Steps:
             raise NoMirror(bad.read) from None
         if got is None:
             return None
-        frame = Frame("rows", tuple(Column(c.name, c.type, c.currency_column) for c in got.columns), got.rows)
+        frame = Frame("rows", tuple(map(_measured, got.columns)), got.rows)
         kept = self._kept(frame, place, cells=True, cut=got.cut)
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
@@ -674,31 +678,44 @@ class _Steps:
         args = arguments(step, place, values, period, issues.append)
         if args is None:
             return None
-        frame = functions.apply(step["fn"], cast("Frame", self.done[source]), args, place, issues.append)
-        if frame is None:
+        read = cast("Frame", self.done[source])
+        if read.pivot is not None:
+            rule = f'"{step["inputs"][0]}" gives a pivot, and a function reads rows'
+            issues.append(issue(Code.BAD_ARG, (*place, "inputs", 0), rule=rule))
             return None
-        kept = self._kept(frame, place, cells=False, cut=False)
+        said: list[Issue] = []
+        frame = functions.apply(step["fn"], read, args, place, said.append)
+        if frame is None:
+            issues += said
+            return None
+        kept = self._kept(frame, place, cells=step["fn"] in functions.SUMS, cut=False)
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
+            return None
+        self.notes[place] = said  # what its sums left out
         return kept
 
     def _kept(self, frame: Frame, place: Parts, *, cells: bool, cut: bool) -> Frame | None:
         """`frame` counted against the run's memory (its `cells` too, unless another frame holds them), cut to what is
-        left; None when it has rows and room for none."""
+        left; None when it has rows and room for none, and for a pivot without room for all of it (its table holds its
+        rows once more)."""
         kept = len(frame.rows)
         left = room = self._left(place)
         for n, row in enumerate(frame.rows):
             size = SLOT + sys.getsizeof(row) + (sum(map(sys.getsizeof, row)) if cells else 0)
+            size += 0 if frame.pivot is None else SLOT + sys.getsizeof(row)
             if size > left:
                 kept = n
                 break
             left -= size
+        if frame.pivot is not None and kept < len(frame.rows):
+            return None
         self._take(place, room - left)
         if kept == 0 and (frame.rows or (cells and cut)):  # a query cut before its first row has rows too
             return None
         if cut or kept < len(frame.rows):
             self.cut.add(place)
-        return Frame(frame.shape, frame.columns, frame.rows[:kept])
+        return Frame(frame.shape, frame.columns, frame.rows[:kept], frame.pivot)
 
 
 @dataclass(slots=True)
@@ -710,7 +727,8 @@ class _Wire:
     ends: list[int]
     """The bytes of the JSON of the rows up to each one."""
     head: int
-    """The bytes of its columns' JSON."""
+    """The bytes of its columns' JSON, and of a pivot's table."""
+    pivot: Obj | None = None
 
 
 @dataclass(slots=True)
@@ -771,7 +789,8 @@ class _Answer:
         turned = None if shown is None or not _asks_lines(help_) else self._negated(card["visualization"], shown, rows)
         total = len(issues) + unlisted
         own = tuple(ready.own.values())
-        return CardRun(i, card.get("id"), status, tuple(listed), total, own, help_, shown, rows, cut, turned)
+        table = None if shown is None or shown.pivot is None else self.wires[reads[-1]].pivot
+        return CardRun(i, card.get("id"), status, tuple(listed), total, own, help_, shown, rows, table, cut, turned)
 
     def failed(self, steps: _Steps, i: int, ready: _Ready, room: int) -> CardRun:
         """The card `i` whose answer our own code failed on; what it took of the room is given back."""
@@ -798,8 +817,9 @@ class _Answer:
         return turned
 
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:
-        """The frame's rows that fit, counted for this card; None when it has rows and room for none."""
-        wire = self.wires.get(place) or _Wire([], [], _head(frame.columns))
+        """The frame's rows that fit, counted for this card; None when it has rows and room for none, and for a pivot
+        without room for all of it."""
+        wire = self.wires.get(place) or _new_wire(frame)
         room = min(self.room, self.most) - wire.head
         end = wire.ends[-1] if wire.ends else 0
         # S2520 RT-2: written only until the room is used, since a number of a few bytes may be 300 as text. The room
@@ -811,7 +831,7 @@ class _Answer:
             end += len(json.dumps(wire.rows[-1], ensure_ascii=False).encode()) + 1
             wire.ends.append(end)
         fits = bisect_right(wire.ends, room)
-        if room < 0 or (frame.rows and fits == 0):
+        if room < 0 or (frame.rows and fits == 0) or (frame.pivot is not None and fits < len(frame.rows)):
             return None
         self.wires[place] = wire
         self.room -= wire.head + (wire.ends[fits - 1] if fits else 0)
@@ -823,8 +843,54 @@ def _bytes(value: object) -> int:
     return len(json.dumps(value, ensure_ascii=False, default=str).encode())
 
 
-def _head(columns: Sequence[Column]) -> int:
-    return _bytes([{"name": c.name, "type": c.type, "currency_column": c.currency_column} for c in columns])
+def _new_wire(frame: Frame) -> _Wire:
+    head = _bytes([column_out(one) for one in frame.columns])
+    if frame.pivot is None:
+        return _Wire([], [], head)
+    table = _pivot(frame.pivot)
+    return _Wire([], [], head + _bytes(table), table)
+
+
+def column_out(one: Column) -> dict[str, Any]:
+    """A column as the answer has it."""
+    return {
+        "name": one.name,
+        "type": one.type,
+        "currency_column": one.currency_column,
+        "day_column": one.day_column,
+        "additive": one.additive,
+    }
+
+
+def _pivot(found: Pivot) -> Obj:
+    def line(one: PivotLine) -> dict[str, Any]:
+        return {
+            "key": _written(one.key),
+            "currency": one.currency,
+            "cells": [{"column": at, "value": _written(cell)} for at, cell in one.cells],
+            "total": _written(one.total),
+        }
+
+    return {
+        "columns": [
+            {
+                "key": _written(one.key),
+                "label": _written(one.label),
+                "first_day": one.first_day,
+                "last_day": one.last_day,
+            }
+            for one in found.columns
+        ],
+        "rows": [line(one) for one in found.lines],
+        "totals": [line(one) for one in found.totals],
+        "row_totals": found.row_totals,
+        "column_totals": found.column_totals,
+    }
+
+
+def _measured(one: MeasuredColumn) -> Column:
+    adds = "yes" if one.additive else "never"
+    return Column(one.name, one.type, one.currency_column, one.day_column, adds)
 
 
 def _param_size(one: Resolved) -> int:

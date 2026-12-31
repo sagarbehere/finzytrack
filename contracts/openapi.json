@@ -7448,7 +7448,9 @@
           "RUN_DEADLINE",
           "INTERNAL",
           "NOT_THERE",
-          "OWN_STEP_WINS"
+          "OWN_STEP_WINS",
+          "NOT_ADDITIVE",
+          "UNKNOWN_LEFT_OUT"
         ],
         "title": "Code",
         "type": "string"
@@ -13402,6 +13404,10 @@
       },
       "FrameColumn": {
         "properties": {
+          "additive": {
+            "title": "Additive",
+            "type": "boolean"
+          },
           "currency_column": {
             "anyOf": [
               {
@@ -13413,6 +13419,18 @@
               }
             ],
             "title": "Currency Column"
+          },
+          "day_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Column"
           },
           "name": {
             "title": "Name",
@@ -13433,13 +13451,15 @@
         "required": [
           "name",
           "type",
-          "currency_column"
+          "currency_column",
+          "day_column",
+          "additive"
         ],
         "title": "FrameColumn",
         "type": "object"
       },
       "FrameOut": {
-        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s\ntable is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each\ntotal, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.",
         "properties": {
           "columns": {
             "items": {
@@ -13447,6 +13467,16 @@
             },
             "title": "Columns",
             "type": "array"
+          },
+          "pivot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PivotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rows": {
             "items": {
@@ -13473,7 +13503,8 @@
             "enum": [
               "rows",
               "row",
-              "scalar"
+              "scalar",
+              "pivot"
             ],
             "title": "Shape",
             "type": "string"
@@ -13486,6 +13517,7 @@
         "required": [
           "shape",
           "columns",
+          "pivot",
           "rows",
           "truncated"
         ],
@@ -18668,6 +18700,206 @@
         "maximum": 1000.0,
         "minimum": 1.0,
         "type": "integer"
+      },
+      "PivotCell": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "column",
+          "value"
+        ],
+        "title": "PivotCell",
+        "type": "object"
+      },
+      "PivotColumn": {
+        "properties": {
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "x-ft-untrusted-cells": true
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "x-ft-untrusted-cells": true
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "first_day",
+          "last_day"
+        ],
+        "title": "PivotColumn",
+        "type": "object"
+      },
+      "PivotLine": {
+        "description": "A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PivotCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "x-ft-untrusted-cells": true
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "key",
+          "currency",
+          "cells",
+          "total"
+        ],
+        "title": "PivotLine",
+        "type": "object"
+      },
+      "PivotOut": {
+        "description": "A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.",
+        "properties": {
+          "column_totals": {
+            "title": "Column Totals",
+            "type": "boolean"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PivotColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_totals": {
+            "title": "Row Totals",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PivotLine"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/PivotLine"
+            },
+            "title": "Totals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "totals",
+          "row_totals",
+          "column_totals"
+        ],
+        "title": "PivotOut",
+        "type": "object"
       },
       "PlanAlreadyConfirmedError": {
         "properties": {

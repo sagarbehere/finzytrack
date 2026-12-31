@@ -4176,7 +4176,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT" | "RUN_DEADLINE" | "INTERNAL" | "NOT_THERE" | "OWN_STEP_WINS";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT" | "RUN_DEADLINE" | "INTERNAL" | "NOT_THERE" | "OWN_STEP_WINS" | "NOT_ADDITIVE" | "UNKNOWN_LEFT_OUT";
         /** @enum {string} */
         ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
         /**
@@ -6197,8 +6197,14 @@ export interface components {
         };
         /** FrameColumn */
         FrameColumn: {
+            /** Additive */
+            additive: boolean;
             /** Currency Column */
             currency_column: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Day Column */
+            day_column: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Name */
@@ -6209,18 +6215,21 @@ export interface components {
         };
         /**
          * FrameOut
-         * @description What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.
+         * @description What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s
+         *     table is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each
+         *     total, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.
          */
         FrameOut: {
             /** Columns */
             columns: components["schemas"]["FrameColumn"][];
+            pivot: components["schemas"]["PivotOut"] | null;
             /** Rows */
             rows: (string | boolean | null)[][];
             /**
              * Shape
              * @enum {string}
              */
-            shape: "rows" | "row" | "scalar";
+            shape: "rows" | "row" | "scalar" | "pivot";
             /** Truncated */
             truncated: boolean;
         };
@@ -8186,6 +8195,60 @@ export interface components {
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
         PerHour: number;
+        /** PivotCell */
+        PivotCell: {
+            /** Column */
+            column: number;
+            /** Value */
+            value: string | boolean | null;
+        };
+        /** PivotColumn */
+        PivotColumn: {
+            /** First Day */
+            first_day: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Key */
+            key: string | boolean | null;
+            /** Label */
+            label: string | boolean | null;
+            /** Last Day */
+            last_day: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+        };
+        /**
+         * PivotLine
+         * @description A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.
+         */
+        PivotLine: {
+            /** Cells */
+            cells: components["schemas"]["PivotCell"][];
+            /** Currency */
+            currency: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Key */
+            key: string | boolean | null;
+            /** Total */
+            total: string | boolean | null;
+        };
+        /**
+         * PivotOut
+         * @description A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.
+         */
+        PivotOut: {
+            /** Column Totals */
+            column_totals: boolean;
+            /** Columns */
+            columns: components["schemas"]["PivotColumn"][];
+            /** Row Totals */
+            row_totals: boolean;
+            /** Rows */
+            rows: components["schemas"]["PivotLine"][];
+            /** Totals */
+            totals: components["schemas"]["PivotLine"][];
+        };
         /** PlanAlreadyConfirmedError */
         PlanAlreadyConfirmedError: {
             /**

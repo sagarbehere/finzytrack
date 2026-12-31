@@ -5,6 +5,12 @@ column. A cell is a text, a whole number, a decimal, a yes/no or nothing, never 
 as the ledger or the query wrote it, and its currency is the cell of `currency_column` in the same row. A column whose
 type nobody stated has the type None.
 
+**What may be added up** the step that made a column says (S2526; the owner, 2026-12-31: balances of different days,
+"Never add them"): `adds` is `yes` or why not, and an amount that is what is held on one day names the column with that
+day, `day_column`, as it names its currency's. A function that takes an amount out of its row keeps both beside it.
+
+A `pivot` frame (`app.recipes.core.pivots`) has its rows by columns in `pivot`, and the same as plain rows in `rows`.
+
 `typed` makes a query's rows a frame. **Nothing is guessed** (S2512's Brief, items 3 to 6; S2514's 24 to 26):
 
 - a column the step's `columns` types has each cell checked against that type and never converted to it, and one that
@@ -30,10 +36,27 @@ from typing import Final, Literal, cast
 from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 from app.recipes.core.params import is_date
 
-__all__ = ["NUMERIC", "TYPE_WORDS", "Cell", "Column", "ColumnType", "Frame", "column_type", "is_amount", "typed"]
+__all__ = [
+    "NUMERIC",
+    "TYPE_WORDS",
+    "Adds",
+    "Cell",
+    "Column",
+    "ColumnType",
+    "Frame",
+    "Pivot",
+    "PivotColumn",
+    "PivotLine",
+    "column_type",
+    "is_amount",
+    "typed",
+]
 
 type Cell = str | int | Decimal | bool | None
 type ColumnType = Literal["money", "units", "number", "percent", "text", "date", "bool", "account"]
+type Adds = Literal["yes", "never", "totalled", "unstated"]
+"""Whether amounts of a column may be added: `never`, a sum of them means nothing (a year, a count of accounts);
+`totalled`, some are totals of others already; `unstated`, nobody said what they are."""
 NUMERIC: Final = ("money", "units", "number", "percent")
 """The types whose cells compare as decimals."""
 _AMOUNT_OF: Final = re.compile(r"(money|units):(.+)", re.DOTALL)
@@ -52,13 +75,54 @@ class Column:
     name: str
     type: ColumnType | None
     currency_column: str | None = None
+    day_column: str | None = None
+    """For an amount held on one day (a balance), the column with that day: rows of two days are never added."""
+    adds: Adds = "yes"
+
+    @property
+    def additive(self) -> bool:
+        """Whether its cells may be added, those of one currency and one day."""
+        return self.adds == "yes" and self.type in ("money", "units", "number")
+
+
+@dataclass(frozen=True, slots=True)
+class PivotColumn:
+    key: Cell
+    label: Cell
+    """The key as it is shown (`formatColumn`)."""
+    first_day: str | None
+    last_day: str | None
+    """The days its rows are of, when the step it was made from says them."""
+
+
+@dataclass(frozen=True, slots=True)
+class PivotLine:
+    """One row of a pivot in one currency, or the line of the columns' totals of one currency (its key None)."""
+
+    key: Cell
+    currency: Cell
+    cells: tuple[tuple[int, Cell], ...]
+    """By the column's place, those there are: a cell with no row in it is not here, one not known is None."""
+    total: Cell
+
+
+@dataclass(frozen=True, slots=True)
+class Pivot:
+    columns: tuple[PivotColumn, ...]
+    lines: tuple[PivotLine, ...]
+    totals: tuple[PivotLine, ...]
+    """The columns' totals and the grand total, a line for each currency; none when neither can be given."""
+    row_totals: bool
+    column_totals: bool
+    """False when they would add what does not add up (balances of different days, percentages): then there are none."""
 
 
 @dataclass(frozen=True, slots=True)
 class Frame:
-    shape: Literal["rows", "row", "scalar"]
+    shape: Literal["rows", "row", "scalar", "pivot"]
     columns: tuple[Column, ...]
     rows: tuple[tuple[Cell, ...], ...]
+    pivot: Pivot | None = None
 
 
 def column_type(text: str) -> tuple[ColumnType, str | None] | None:
@@ -125,7 +189,7 @@ def _column(
     name: str, found: Sequence[object], stated: str | None, names: Sequence[str], rows: Sequence[tuple[object, ...]]
 ) -> tuple[Column, Sequence[Cell]]:
     if stated is None:
-        return Column(name, _said(found)), [_untyped(n, cell) for n, cell in enumerate(found, start=1)]
+        return Column(name, _said(found), adds="unstated"), [_untyped(n, cell) for n, cell in enumerate(found, start=1)]
     known = column_type(stated)
     if known is None:
         raise _Shape(None, TYPE_WORDS)

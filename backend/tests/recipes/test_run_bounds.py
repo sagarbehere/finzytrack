@@ -29,8 +29,11 @@ from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.usecases import run as run_module
 from app.recipes.usecases.check import MAX_DEPTH, check_value, issue_size
 from app.recipes.usecases.contained import Contained
-from app.recipes.usecases.run import ISSUES_PART, Asked, Ran, RunLimits, Stopped, run
-from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, sql
+from app.recipes.usecases.run import ISSUES_PART, Asked, CardRun, Ran, RunLimits, Stopped, run
+from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, many_cells, sql
+
+ONE_COLUMN = {"name": "x", "type": "number", "currency_column": None, "day_column": None, "additive": False}
+"""The column of `rows`, as the answer has it."""
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.inv("INV-10")]
 
@@ -305,7 +308,7 @@ def test_the_last_row_fits_exactly_or_not_at_all(path: Path) -> None:
     both = 50 * (2 * row + sys.getsizeof(1))  # the query's rows and cells, then the function's rows over those cells
     assert (kept(frames_bytes=both), kept(frames_bytes=both - 1)) == (50, 49)
     doc = board(card("a", output="s"), steps=[sql("s", rows(50))])
-    column = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    column = len(json.dumps([ONE_COLUMN]))
     frame = column + sum(len(json.dumps([c])) + 1 for c in cells)
     exact = bisect_left(range(4 * frame), 50, key=lambda n: kept(answer_bytes=n) if n >= frame else 0)
     assert kept(answer_bytes=exact - 2) == 49
@@ -388,7 +391,7 @@ def test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly(
     monkeypatch.setattr(run_module._Answer, "card", carded)  # pyright: ignore[reportPrivateUsage]
     doc = board(*(card(f"c{i}", output="s") for i in range(5)), steps=[sql("s", rows(200))])
     cards = ran(path, doc, RunLimits(answer_bytes=5000)).cards
-    head = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    head = len(json.dumps([ONE_COLUMN]))
     room = rooms[0]
     expected: list[int] = []
     for _ in cards:
@@ -473,3 +476,48 @@ def test_the_mirrors_memory_used_up_is_the_runs_and_never_a_cards(
 
     monkeypatch.setattr(RunSql, "query", none_left)
     assert rig.refused(board(card("a", sql("s", "SELECT 1 AS x"))))[1]["code"] == "MIRROR_UNAVAILABLE"
+
+
+# -- a pivot (S2526) ---------------------------------------------------------------------------------------------------
+
+
+def pivot_of(*cells: Any) -> dict[str, Any]:
+    return card("p", *many_cells(*cells), visualization={"type": "pivot"})
+
+
+def one(path: Path, doc: dict[str, Any], limits: RunLimits | None = None) -> CardRun:
+    (got,) = ran(path, doc, limits or RunLimits(), time.monotonic).cards
+    return got
+
+
+def test_a_pivot_is_whole_or_an_error_never_cut(path: Path) -> None:
+    """Must not pass: a table whose missing cells read as "nothing there"."""
+    doc = board(pivot_of(999))
+    whole = one(path, doc)
+    assert (whole.status, whole.truncated, len(whole.rows)) == ("ok", False, 999 + 100 + 10 + 1)
+    assert whole.pivot is not None
+    sent = len(json.dumps(whole.pivot, ensure_ascii=False).encode())
+    for limits in (RunLimits(answer_bytes=sent), RunLimits(frames_bytes=250_000)):
+        got = one(path, doc, limits)
+        assert (got.status, got.frame, got.rows, got.pivot) == ("error", None, (), None)
+        assert ["do not fit" in str(issue.args["rule"]) for issue in got.issues] == [True]
+
+
+def test_what_is_sent_of_a_pivot_is_counted(path: Path) -> None:
+    """The room taken is at least the bytes of what the window, or an AI app, gets."""
+    doc = board(pivot_of(500))
+    whole = one(path, doc)
+    needed = max(
+        len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode()) for part in (whole.pivot, whole.rows)
+    )
+    room = needed * 8 // 7  # an eighth is kept for the issues
+    assert one(path, doc, RunLimits(answer_bytes=room)).status == "error"
+    assert one(path, doc, RunLimits(answer_bytes=room * 4)).status == "ok"
+
+
+def test_ten_thousand_cells_that_share_no_row_or_column_stay_small(path: Path) -> None:
+    """As a grid they would be 100 million cells."""
+    start = time.monotonic()
+    got = one(path, board(pivot_of(10_000, "x", "x")))
+    assert (got.status, len(got.rows)) == ("ok", 30_001)
+    assert time.monotonic() - start < 10

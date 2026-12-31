@@ -20,6 +20,7 @@ read from a kind: `negate` turns every amount of the step, because its author wr
 - **Series.** `every` gives each period of the range (`app.measures.periods`): a flow over its days, a balance at the
   end of its last day, the running sums read once for all of them. With no first day the range starts at the first
   posting of the accounts counted.
+- **What adds up** its columns say (S2526): flows do; balances do for one day, which a series names in `period_to`.
 - **Rows** come by period, account, kind and currency (the ledger's operating currencies first, in their order, then by
   code), at most `limit` of them (`cut`). A row whose amounts are all zero is left out, unless `keep_zeros`: then each
   group with a posting of its own in the range has one, in every period.
@@ -91,6 +92,10 @@ class MeasuredColumn:
     name: str
     type: Literal["money", "text", "account", "date", "number"]
     currency_column: str | None = None
+    day_column: str | None = None
+    """For a balance in a series, the column with the day it is held on: balances of two days are never added."""
+    additive: bool = True
+    """False for a number whose sum means nothing: a year, a month, a count of accounts."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,17 +427,20 @@ def _columns(ask: Ask) -> tuple[MeasuredColumn, ...]:
             MeasuredColumn("period", "text"),
             MeasuredColumn("period_from", "date"),
             MeasuredColumn("period_to", "date"),
-            MeasuredColumn("period_year", "number"),
+            MeasuredColumn("period_year", "number", additive=False),
         ]
         if ask.every in ("month", "quarter"):
-            out.append(MeasuredColumn("period_month", "number"))
+            out.append(MeasuredColumn("period_month", "number", additive=False))
         if ask.every == "month":
             out.append(MeasuredColumn("period_month_name", "text"))
     out += [MeasuredColumn("account", "account")] if "account" in ask.by else []
     out += [MeasuredColumn("account_kind", "text")] if "account_kind" in ask.by else []
     out.append(MeasuredColumn("currency", "text"))
     for measure in ask.measures:
-        out.append(MeasuredColumn(measure, "money", "currency"))
-        if measure == "balance":
-            out += [MeasuredColumn("closed_included", "money", "currency"), MeasuredColumn("closed_accounts", "number")]
+        if measure == "flow":
+            out.append(MeasuredColumn("flow", "money", "currency"))
+            continue
+        day = None if ask.every is None else "period_to"  # without a series every row is of the one day
+        out += [MeasuredColumn(name, "money", "currency", day) for name in ("balance", "closed_included")]
+        out.append(MeasuredColumn("closed_accounts", "number", additive=False))  # one of two currencies is in two rows
     return tuple(out)

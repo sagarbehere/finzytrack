@@ -117,6 +117,16 @@ def fn(sid: str, name: str, *inputs: str, **args: Any) -> dict[str, Any]:
     return {"id": sid, "kind": "fn", "fn": name, "inputs": list(inputs), **({"args": args} if args else {})}
 
 
+def many_cells(rows: int, r: str = "x % 100", c: str = "x / 100") -> tuple[dict[str, Any], dict[str, Any]]:
+    """Steps that make a pivot of `rows` cells of 1; `r` and `c` say which row and column the row `x` is of."""
+    text = (
+        f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {rows})"  # noqa: S608 (ours)
+        f" SELECT 'r' || ({r}) AS r, 'c' || ({c}) AS c, 1 AS v FROM n"
+    )
+    args = {"rowField": "r", "columnField": "c", "valueField": "v"}
+    return sql("q", text, columns={"v": "number"}), fn("f", "pivot", "q", **args)
+
+
 CHART: dict[str, Any] = {"type": "chart", "chartType": "bar"}
 """A visualization that names no column, so a test's frame is judged by its steps alone."""
 
