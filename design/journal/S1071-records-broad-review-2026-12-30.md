@@ -34,5 +34,19 @@
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test: none added or changed (records only).
 - Self-mutation: not applicable (no check changed).
-- Population: (1) the merged findings: BR-1 to BR-75 from merged.md §5: 75 in, 75 dispositions in `BR-2026-12-30-broad-review.md`: slice now 2 (BR-8 S1070, BR-27 B), fixed here 2 (BR-26, BR-32) plus the records halves of BR-4 and BR-56, folded 1 (BR-35), held by open rows only 2 (BR-3 BL-1028, BR-64), on new rows BL-1169 to BL-1189 or widened rows (BL-0620, BL-1009, BL-1024, BL-1028, BL-1038, BL-1040, BL-1042, BL-1047, BL-1049, BL-1050, BL-1053, BL-1054, BL-1055, BL-1057, BL-1133, BL-1151, BL-2004, BL-2516), B's alone 14 (BR-13, BR-14, BR-27, BR-28, BR-36, BR-42, BR-43, BR-44, BR-45, BR-49, BR-54, BR-66, BR-67, BR-75), and B's parts of 9 more (BR-7, BR-11, BR-15, BR-16, BR-30, BR-37, BR-48, BR-69, BR-74). (2) New rows: 21 (BL-1169 to BL-1189); widened rows: 18. (3) The §1.1 snapshots: both compared by `diff` with §1 at their lands commits (equal).
+- Population: (1) the merged findings: BR-1 to BR-75 from merged.md §5: 75 in, 75 dispositions in `BR-2026-12-30-broad-review.md`: slice now 2 (BR-8 S1070, BR-27 B), fixed here 2 (BR-26, BR-32) plus the records halves of BR-4 and BR-56, folded 1 (BR-35), held by open rows only 2 (BR-3 BL-1028, BR-64), on new rows BL-1169 to BL-1189 or widened rows (BL-0620, BL-1009, BL-1024, BL-1028, BL-1038, BL-1040, BL-1042, BL-1047, BL-1049, BL-1050, BL-1053, BL-1054, BL-1055, BL-1057, BL-1133, BL-1151, BL-2004, BL-2516), B's alone 14 (BR-13, BR-14, BR-27, BR-28, BR-36, BR-42, BR-43, BR-44, BR-45, BR-49, BR-54, BR-66, BR-67, BR-75), and B's parts of 12 more (BR-6, BR-7, BR-11, BR-15, BR-16, BR-30, BR-37, BR-47, BR-48, BR-65, BR-69, BR-74). (2) New rows: 21 (BL-1169 to BL-1189); widened rows: 18. (3) The §1.1 snapshots: both compared by `diff` with §1 at their lands commits (equal).
 - New regexes: none.
+
+## Verifier
+- Round 1, head f6ecd52d: PASS WITH FINDINGS (0 High, 5 Low). All five fixed in the landing commit (docs only, no new round).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | d | `PhaseS-exit.md` named the dispatching commit on `main` as `next`'s head: now `next` at `b9a10d74` (run-next-ci, dispatched from main), "the one milestone-exit CI run". |
+| V-2 | Low | d | BL-1053's widening missed S2006's second copy of the declared-account check: it now names `accounts/check_edits.py` `_pad_rules`. |
+| V-3 | Low | d | "For B" lacked BR-47's and BR-65's lane parts, and BL-1009 claimed an agreement nothing records: both added, "to agree with B", the brief's population line recounted. |
+| V-4 | Low | d | OQ-1's random generation was attributed to the owner's words: the record, BL-1178 and A-transactions now say the orchestrator proposed it in answer to the owner's question, and the owner answered "C". |
+| V-5 | Low | d | BL-1177 named I8 as `import.commit` (that is I7): now `import.propose_commit`, as in A-import's plan. |
+
+## Retro
+- Build 75 min, fix 15 min, 1 verifier round, findings 0H/0M/5L. Cheaper gate: reading each cited fact back against its source (the run's head, the plan's slice names) before hand-off would have caught V-1 and V-5. Process checks: check_deferrals 0 catch / 0 false positive.

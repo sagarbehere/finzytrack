@@ -23,7 +23,7 @@ Counting rule as G2's: a finding with two classes counts under the more serious 
 | Theme | Findings | Rows | Size (agent days) | Lands before |
 |---|---|---|---|---|
 | Θ6 Engine: requests typed, one home per ledger concept | BR-9, BR-10, BR-37 (engine half), BR-38, BR-39, BR-40, BR-41 | Θ6a BL-1173 (with BL-1057), Θ6b BL-1174; BL-0620, BL-2004 widened; BR-41's `pads` half in S1070 | about 4.5 (4-5.5) | the next engine protocol step (TS5 by roadmap §5's order); the next `account_edit` slice; Import's `import.commit` (I7) |
-| Θ7 Backend: one mechanism per session family and per cross-cutting reader | BR-11, BR-12, BR-15, BR-16, BR-42, BR-46, BR-48, BR-50, BR-51, BR-52, BR-54 | Θ7a BL-1175, Θ7b BL-1176, Θ7c BL-1177; BL-2516, BL-1151, BL-1133 widened; Import's halves for B | about 9 (8-11); A about 4.5, B about 2.5, BR-16 joint 2-3 | BL-1098 (Budgets drafts, a third family); I8 and TS7 (BR-16); the email rules reader (BR-12) |
+| Θ7 Backend: one mechanism per session family and per cross-cutting reader | BR-11, BR-12, BR-15, BR-16, BR-42, BR-46, BR-48, BR-50, BR-51, BR-52, BR-54 | Θ7a BL-1175, Θ7b BL-1176, Θ7c BL-1177; BL-2516, BL-1151, BL-1133 widened; Import's halves for B | about 9 (8-11); A about 4.5, B about 2.5, BR-16 joint 2-3 | BL-1098 (Budgets drafts, a third family); I8 (`import.propose_commit`) and TS7 (BR-16); the email rules reader (BR-12) |
 | Θ8 One definition per small concept | BR-17, BR-30, BR-37 (backend half), BR-43, BR-44, BR-45, BR-49, BR-53, BR-66 | BL-1038 and BL-1040 widened; the rest B's | about 3.5 (3-4.5); A about 2, B about 1.75 | BR-30 before BC14/BC15; BR-17's agreement test now |
 | Θ9 The window draws what the server decides, round 2 | BR-18, BR-19, BR-20, BR-21, BR-22, BR-31, BR-55 to BR-60, BR-65 | Θ9a BL-1178 (OQ-1 C), Θ9b BL-1179, Θ9c BL-1180, Θ9d BL-1181; BL-1042, BL-1009, BL-1047 widened | about 10 (9-11.5) | Θ9a and Θ9b before the next draft slice after TS19a (TS19b, BL-1167); BR-19 before RC/UI4 and TS34; BR-21/BR-65 before the dashboards page reuses `PeriodControl`; BR-31 before K3a |
 | Θ10 Tests and gates independent of the machine | BR-5, BR-23, BR-24, BR-25, BR-33, BR-34, BR-61, BR-62, BR-63 | Θ10a BL-1182 (OQ-3 C), Θ10b BL-1183 (OQ-2 C), BL-1184 to BL-1188; BL-1050, BL-1049, BL-1054 widened | about 8.5 (7-12) | BL-1182 before lane/investments' first merge into `next`; BR-5 with BR-22 (BL-1179) |
@@ -35,7 +35,7 @@ Triage by PROCESS.md §4 item 4: integrity, security and wrong-number findings b
 1. **Slices at once (about 1.5 agent days):** i-1, BR-8 (the pad fills off the shared prepare path; one pad reader, with BR-41's `pads` half), on `next`: **S1070**, in flight. i-2, BR-27 (`transfer_halves` exact at 30 digits), on `lane/import` (B). Judged and not taken as slices at once: BL-1151 (BR-29; no data at risk, a resource bound reachable by an AI app, which IMP-0146 sends to the area's red team; still first among the rows, due before U4), BR-28 (class (a), suspected; every figure stays right).
 2. **Overdue rows and cheap guards (about 7 agent days), on `next` before new feature slices, in this order:** BR-3 (BL-1028), BR-1 (BL-1169), BR-4 (BL-1024's part brought forward), BR-2 (BL-1170), BR-29 (BL-1151), BR-7 (BL-1053), BR-6 (BL-1171), BR-26 (this slice, S1071; its check BL-1172).
 3. **The lane merges:** the ready lane heads can merge before BR-29 and BR-12 touch their files.
-4. **Themes (about 35.5 agent days):** on `next` after item 2, Θ9's draft half (Θ9a, Θ9b with BR-5) before TS19b; Θ6 before the next protocol step; Θ7's store half and BR-16's vocabulary (joint with B) before I8 and TS7; the rest by "Lands before". Θ10 by OQ-2 and OQ-3; Θ8 beside the slices that touch each concept.
+4. **Themes (about 35.5 agent days):** on `next` after item 2, Θ9's draft half (Θ9a, Θ9b with BR-5) before TS19b; Θ6 before the next protocol step; Θ7's store half and BR-16's vocabulary (joint with B) before I8 (`import.propose_commit`) and TS7; the rest by "Lands before". Θ10 by OQ-2 and OQ-3; Θ8 beside the slices that touch each concept.
 5. **The records batch (BL-1189, about 2.5) and B's dashboards rows (about 1.5).** Lows that are backlog only stay there.
 
 Totals: about 48 agent days (41.5-60): A's about 40, B's about 8 (6.5-9.5).
@@ -43,7 +43,7 @@ Totals: about 48 agent days (41.5-60): A's about 40, B's about 8 (6.5-9.5).
 ## The owner's answers (2026-12-31, in session)
 
 - **The triage plan:** "Yes": fix now BR-8 on `next` (S1070) and BR-27 on `lane/import` (B); the overdue rows and guards, about 7 agent days; Θ6-Θ10 each before the first slice that builds on it; B's share about 8 agent days.
-- **OQ-1 "C"** (asked first: "What's the chance that we keep finding endless edge cases for A?"): the fold (what a pending edit does to a row) stays in the window and in the server, kept equal by **step sequences the server's tests generate at random and the window's tests replay**; the refusals live only on the server: the posting editor asks the server when the user presses Enter. BL-1178 (Θ9a); A-transactions B.2.3 notes it.
+- **OQ-1 "C"**: the owner first asked "What's the chance that we keep finding endless edge cases for A?"; the orchestrator answered that the cases can be generated at random by the server and replayed by the window, with the refusals only on the server; the owner then answered "C". So: the fold (what a pending edit does to a row) stays in the window and in the server, kept equal by **step sequences the server's tests generate at random and the window's tests replay**; the refusals live only on the server: the posting editor asks the server when the user presses Enter. BL-1178 (Θ9a); A-transactions B.2.3 notes it.
 - **OQ-2 "C":** a fair machine share in `heavy_gate` (a run gets the cores the other runs leave; the busy limit a share of the cores, about 0.85 per core) and a pre-push that skips a part's suites when nothing it depends on changed since this checkout's last green run (screen ← contract ← server ← engine), with a test that the dependency list is complete; CI still runs everything. A loosening of a gate: IMP-0152; BL-1183.
 - **OQ-3 "C":** shared builders for the three most-built test worlds (workspace, write services, mirror) and a check that the helper count can only fall, about 1.5 agent days; the rest of BL-1049 stays later. BL-1182.
 - **OQ-4 "A":** no change to the privacy scan; the journal template says to cite a CI run by its link (IMP-0153; `design/journal/README.md`).
@@ -72,6 +72,8 @@ Totals: about 48 agent days (41.5-60): A's about 40, B's about 8 (6.5-9.5).
 - **BR-36:** `dashboards.run` ends on "client left" only from the window's route: name it in BC6c's row (an abandoned agent run ends at its deadline, or MCP cancellation sets `left`). `lane/dashboards` (S2520 may already cover it). S.
 - **BR-44, BR-45 (Θ8):** "plain decimal text" defined twice in `recipes/core/frames.py` (`is_amount`, `MAX_AMOUNT = 128`): `PLAIN_NOTATION` and the one digit cap; registry messages hard-code "60 seconds", "two dashboards", "64 MB", and the SQL child builds its own `QueryLimits()`: numbers from details, the parent's limits passed in argv. `lane/dashboards`. S and S-M.
 - **BR-69, BR-74, BR-75 (records):** B-core's "pool (default 4)" line; a `Literal` on `RecipeProblem.code` (the sub-code rule itself is A's, BL-1189); B-core's operation table gives two output shapes for `dashboards.run`. `lane/dashboards`. S.
+- **BR-47:** Import's modules with no product caller (the categorizer, the email core, `pair`/`transfer_halves`, the OFX flip) name their consuming row in their docstrings, in BL-1189's pass. `lane/import`. S.
+- **BR-65:** the recipe `PRESETS` onto BL-1009's one period resolver, to agree with A. `lane/dashboards`. S.
 - **BR-6:** B's capability rows for the import and dashboards operations (21 served operations in no row; `planned` rows naming served operations), so BL-1171's check can leave warning-only. Both lanes.
 - **BR-26 / OQ-5 B:** B keeps its own roadmap §1 rows current in its slice commits (`lane/import`, `lane/dashboards`, `lane/investments`); on `next` at S1071 `lane/import`'s row stops at S1520 and `lane/investments`' row names S3001 in flight; S1071 left both untouched.
 - **BR-1:** BL-1169 touches `tests/mirror/` and `tests/recipes/` (B's lane code, now on `next`): A claims them in COORDINATION.md first.
@@ -127,7 +129,7 @@ Totals: about 48 agent days (41.5-60): A's about 40, B's about 8 (6.5-9.5).
 | BR-44 | L | d | "Plain decimal text" defined twice in recipes | For B (Θ8) |
 | BR-45 | L | d | Registry messages hard-code limits; the SQL child builds its own limits | For B (Θ8) |
 | BR-46 | L | d | Two spawn policies for child processes | BL-1151 widened (Θ7, the same files) |
-| BR-47 | L | d | About 2,000 lines of product code with no product caller | BL-1189 (each module names its consuming row; the report); BL-1039 holds the submitters; Import's modules: For B in that row's docstring pass |
+| BR-47 | L | d | About 2,000 lines of product code with no product caller | BL-1189 (each module names its consuming row; the report); BL-1039 holds the submitters; Import's modules: For B |
 | BR-48 | L | d | Compatibility code for session formats no released build wrote | BL-1175 (Θ7a); Import's half: For B |
 | BR-49 | L | d | The `h:` key's description follows two rules | For B (Θ8) |
 | BR-50 | L | d | Trusted details listed per code in the MCP adapter | BL-1176 (Θ7b) |
@@ -145,7 +147,7 @@ Totals: about 48 agent days (41.5-60): A's about 40, B's about 8 (6.5-9.5).
 | BR-62 | L | d | 12 wait helpers and 33 module `DEADLINE`s, no one knob | BL-1188 (Θ10) |
 | BR-63 | L | d | `heavy_gate`'s `MAX_LOAD = 12` is absolute | BL-1183 (OQ-2 C) |
 | BR-64 | L | d | G2's still-open tooling rows unchanged | Held: BL-1029, BL-1032, BL-1056, BL-1060, BL-1026, BL-1027, BL-1030 |
-| BR-65 | L | d | Two period-preset vocabularies, no shared resolver | BL-1009 widened (Θ9; B's recipe side agreed) |
+| BR-65 | L | d | Two period-preset vocabularies, no shared resolver | BL-1009 widened (Θ9); B's presets: For B |
 | BR-66 | L | d | Debit/credit marker words differ | For B (Θ8) |
 | BR-67 | L | d | `statement.py` persists `"agent"` | For B (before I8) |
 | BR-68 | L | e | `engine/CLAUDE.md` says protocol v5; `engine-jobs.md` omits v7; stale docstrings | BL-1189 (records batch) |
