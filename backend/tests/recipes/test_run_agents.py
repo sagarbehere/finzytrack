@@ -18,8 +18,9 @@ from fastapi import FastAPI
 from app.mirror.query import QueryRunner
 from app.mirror.run_apart import RunSql
 from app.query.operations import AGENT_MAX_BYTES, AGENT_MAX_ROWS
-from app.recipes import run_operation
+from app.recipes import agent_answer, run_operation
 from app.recipes.agent_answer import AgentLimits
+from app.recipes.core.issues import Code, Issue, issue
 from app.recipes.usecases.run import RunLimits
 from tests.api.served_support import DEADLINE, ask_as_agent, served
 from tests.api.support import body, client, create_app
@@ -293,6 +294,63 @@ def test_issues_are_counted_and_never_a_reason_to_refuse(rig: Rig, check_only: b
         assert codes(got[-1]) == ["ROWS_CAPPED"]
 
 
+def test_the_ledgers_notices_are_listed_whatever_the_cards_say(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R2-1. Must not pass: `STALE` only counted, because every card's first issue took its turn before it."""
+    notices = [issue(Code.LEDGER_ERRORS, (), count=2), issue(Code.STALE, ())]
+
+    def of_the_ledger(*_: object) -> list[Issue]:
+        return notices
+
+    monkeypatch.setattr(run_operation, "_of_the_ledger", of_the_ledger)
+    wrong = {"type": "table", "columns": [{"key": LONG, "label": "x"}]}
+    titles = [LONG[:10], LONG[:10], LONG[:115], *[LONG] * 196]
+    cards = [
+        card(f"c{i}", sql("s", "SELECT 1 AS n"), title=title, visualization=wrong) for i, title in enumerate(titles)
+    ]
+    result = called(rig, board(*cards))
+    issues_bytes = 0
+    sent = result["structuredContent"]
+    for part in (sent, *sent["widgets"]):
+        issues_bytes += sum(
+            len(json.dumps(one, ensure_ascii=False, separators=(",", ":")).encode()) + 1 for one in part["issues"]
+        )
+    assert issues_bytes <= MIB // 4
+    assert len(json.dumps(sent, ensure_ascii=False, separators=(",", ":")).encode()) <= MIB
+    got = bare(data_of(result))
+    assert [one["code"] for one in got["issues"]] == ["LEDGER_ERRORS", "STALE"]
+    assert got["issues_total"] == 2
+    listed = [len(one["issues"]) for one in got["widgets"]]
+    assert 100 < sum(listed) < 199  # the cards' issues fill what is left of their part
+    assert {one["issues_total"] for one in got["widgets"]} == {1}
+
+
+def test_the_ledgers_notices_are_paid_from_the_issues_part(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R2-1. Must not pass: a cap moved by the notices' own bytes. Exact bytes, without the marks, at many budgets."""
+    asked: list[tuple[Any, Any]] = []
+    real = run_operation.shortened
+
+    def seen(out: Any, doc: Any, limits: AgentLimits) -> Any:
+        asked.append((out, doc))
+        return real(out, doc, limits)
+
+    monkeypatch.setattr(run_operation, "shortened", seen)
+    with_errors(rig, 2)
+    wrong = {"type": "table", "columns": [{"key": LONG, "label": "x"}]}
+    cards = [card(f"c{i}", sql("s", "SELECT 1 AS n"), title=LONG, visualization=wrong) for i in range(99)]
+    called(rig, board(*cards, card("last", sql("s", numbers(1000, "hex(zeroblob(99))")))))
+    ((out, doc),) = asked
+    monkeypatch.setattr(agent_answer, "MARK", 0)
+    for budget in range(200_000, 204_000, 50):
+        got = real(out, doc, AgentLimits(answer_bytes=budget))
+        assert len(got.model_dump_json().encode()) <= budget
+        listed = [one for one in (*got.issues, *(one for card in got.widgets[:-1] for one in card.issues))]
+        assert sum(len(one.model_dump_json().encode()) + 1 for one in listed) <= budget // 4
+        assert [one.code for one in got.issues] == [Code.LEDGER_ERRORS]
+        frame = got.widgets[-1].frame
+        assert frame is not None
+        assert 0 < len(frame.rows) < 1000  # it fills what is left
+
+
 def test_check_only_is_never_short_of_rows_it_does_not_send(rig: Rig) -> None:
     """Must not pass: a mistake or a cut that only the size of an answer makes."""
     doc = board(*(card(f"c{i}", sql(f"s{i}", numbers(1500))) for i in range(3)))
@@ -470,7 +528,10 @@ def test_the_dashboards_own_issues_are_counted_when_they_are_cut(rig: Rig, monke
     with_errors(rig, 1)
     steps = [sql(f"s{i}", "SELECT nope", columns={f"{'x' * 60}{n}": "nope" for n in range(5)}) for i in range(90)]
     got = ran(rig, board(card("a", sql("x", "SELECT 1 AS n")), steps=steps))
-    assert got["issues"][0]["code"] == "LEDGER_ERRORS"
+    first, *others = [one["code"] for one in got["issues"]]
+    assert first == "LEDGER_ERRORS"
+    assert len(others) > 100
+    assert "LEDGER_ERRORS" not in others
     assert got["issues_total"] > len(got["issues"])
 
 

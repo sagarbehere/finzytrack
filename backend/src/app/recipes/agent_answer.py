@@ -10,7 +10,7 @@ that JSON, escaped once more.) **Every part that is cut says so**, and by its ow
   `check_only` there are no rows to cut, so what the run said of its own cut stands;
 - a parameter's options: `cut`; a value is judged by the whole list, before this;
 - the issues of a card and of the dashboard: `issues_total`. Their size never refuses a run: a card may keep its count
-  alone.
+  alone. The ledger's own notices (`LEDGER`) are always listed.
 
 What says no such thing is never cut: the parameters, the help texts, the ids and the columns. When they leave less than
 half of the budget there is no answer (`AnswerTooLarge`); asking for fewer cards (`widgets`) helps.
@@ -52,6 +52,10 @@ MARK: Final = 14
 PART: Final = 4
 """One part in this many of the budget is the most that all issues take, and of the room left then the options."""
 
+LEDGER: Final = (Code.LEDGER_ERRORS, Code.STALE)
+"""What is said of the ledger the figures are of: at most one of each, always listed, before any other issue takes its
+turn (S2520 R2-1; the owner, 2026-12-31)."""
+
 
 class AnswerTooLarge(Exception):
     """What is never cut leaves the figures less than half of the budget."""
@@ -70,8 +74,11 @@ def shortened(out: RunOutput, doc: Mapping[str, Any], limits: AgentLimits) -> Ru
     fixed = _size(said)
     if fixed > limits.answer_bytes // 2:
         raise AnswerTooLarge
-    found = [out.issues, *(_uncapped(card) for card in out.widgets)]
-    issues, used = _turns(found, None, limits.answer_bytes // PART)
+    notices = [one for one in out.issues if one.code in LEDGER]
+    told = sum(_size(one) + 1 for one in notices)
+    found = [[one for one in out.issues if one.code not in LEDGER], *(_uncapped(card) for card in out.widgets)]
+    issues, used = _turns(found, None, limits.answer_bytes // PART - told)
+    used += told
     room = limits.answer_bytes - fixed - used
     room -= sum(_size(capped(card, limits.rows)) + 1 for card in bare if card.frame is not None)
     counts, used = _turns([one.options for one in out.option_lists], None, room // PART)
@@ -90,7 +97,9 @@ def shortened(out: RunOutput, doc: Mapping[str, Any], limits: AgentLimits) -> Ru
             if cut:
                 update |= {"issues": [capped(card, n), *own[:listed]], "issues_total": card.issues_total + 1}
         cards.append(card.model_copy(update=update))
-    return said.model_copy(update={"option_lists": lists, "widgets": cards, "issues": out.issues[: issues[0]]})
+    return said.model_copy(
+        update={"option_lists": lists, "widgets": cards, "issues": [*notices, *found[0][: issues[0]]]}
+    )
 
 
 def _uncapped(card: CardOut) -> list[RecipeIssue]:

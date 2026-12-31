@@ -74,11 +74,11 @@
 | V3 | Low | a | Long issues could refuse a run. They have a part of their own, and a card may keep its count alone: `test_issues_are_counted_and_never_a_reason_to_refuse`. |
 | V4 | Low | d | The size refusal spoke of a mistake in the recipe. It is `ANSWER_TOO_LARGE` now and asks for fewer `widgets`: `test_what_cannot_be_cut_is_refused_when_it_leaves_no_room`. |
 
-- Round 2, fresh, head `ae04b165`: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low); round 1's findings are closed. Attacks: 440 random documents (the window's answers equal to the base, the AI app's right). Mutants: 33, 26 killed. The workspaces and platform suites at that head: 5,022 passed, 13 skipped. Closed with tests and words; no product code changed after it.
+- Round 2, fresh, head `ae04b165`: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low); round 1's findings are closed. Attacks: 440 random documents (the window's answers equal to the base, the AI app's right). Mutants: 33, 26 killed. The workspaces and platform suites at that head: 5,022 passed, 13 skipped. R2-2 to R2-4 are closed with tests and words; R2-1 is fix round 2.
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
-| R2-1 | Low | a | Waits for the owner. `STALE` can be left off an AI app's list, and is then only counted (`issues_total: 2`): it takes its turn after the first issue of every card, so `LEDGER_ERRORS` with it and about 167 cards whose first issue is about 1.5 KB fill the issues' part first. |
+| R2-1 | Low | a | `STALE` could be left off an AI app's list, and was then only counted: it took its turn after the first issue of every card. The ledger's notices are taken first now (fix round 2, the owner's choice): `test_the_ledgers_notices_are_listed_whatever_the_cards_say`. |
 | R2-2 | Low | c | No test held a cut card's other issues: `test_a_card_that_is_cut_keeps_its_other_issues`. |
 | R2-3 | Low | d | Fewer cards cannot help when the parameters' values alone fill half of the MiB. Stated as a limit in B.7; the message stays. |
 | R2-4 | Low | c | No test held the exact room of cards on one step, nor that its rows are written once: `test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly`. |
@@ -118,3 +118,14 @@
 - The async-edge review list names `app.domain.errors.pointer` where it named the two copies it replaces.
 - Contracts: the error `ANSWER_TOO_LARGE`; words of `CardOut`. New regexes, population: none.
 - Rows filed: none.
+
+## The owner's choice before fix round 2
+- Options note: the owner was asked, with a simplify option (2026-12-31). Asked: "BC6c: an AI app might not be told that the ledger changed while its dashboard was running. The first fixes introduced this. It takes a ledger with errors, a change at that very moment, and about 167 or more cards with deliberately awkward text. The answer still says that a second notice was left out, but not which one. A. Always list the notices about the ledger first (recommended): a small change with a test and a short review. B. Leave it: land now, with this recorded as a known limit. It's very unlikely in real use. C. Simplify: give the dashboard's own notices a fixed share of the answer again, as before the fixes. This also closes the gap, but undoes part of the fairer sharing." Answer: "A,A,A" (three questions were asked together; the second A is this one's).
+
+## Decisions, fix round 2
+- **Only the two notices of the ledger go first** (the owner's A): known by their codes, which nothing but `_of_the_ledger` gives, and at most one of each. Their bytes come out of the issues' own quarter, so no cap moves; every other issue takes its turn as before. The window's answer is not touched.
+
+## Hand-off, fix round 2
+- Test first, on 75423b1f's code: `test_the_ledgers_notices_are_listed_whatever_the_cards_say` (the verifier's 199 cards) failed with `["LEDGER_ERRORS"]`. It also holds the issues' quarter and the MiB; `test_the_ledgers_notices_are_paid_from_the_issues_part` holds both to the byte at 80 budgets.
+- Self-mutation, on the changed lines, the unmutated code first: 8 mutants, 6 killed at first. One survivor (the dashboard's other issues dropped) got a stronger test and is killed. The other is equivalent: with `STALE` left among the other issues it is the first of them once `LEDGER_ERRORS` is taken out, so it has the very first turn and the same place in the list.
+- Contracts, new regexes, population: none. Rows filed: none.
