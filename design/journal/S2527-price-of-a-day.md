@@ -56,7 +56,7 @@
   - a row that is no price → `test_a_row_that_is_no_price_is_not_the_builds`;
   - the lookup only in `app/domain/prices` → `tests/architecture/test_one_price_lookup.py` (its limits in its docstring);
   - `surface.toml`'s helpers are the code's → `test_the_spec_lists_the_helpers_the_code_has`, `test_mirror_surface.py::test_helper_fields`.
-- Self-mutation: 45 loosening mutants (22 on the choices of `app.domain.prices` or its exactness, 23 on the reader, the function, the runner and `today`'s way), all killed; one more changed nothing (a slip in the plan) and was replaced.
+- Self-mutation: 45 loosening mutants (21 on the choices of `app.domain.prices` or its exactness, 24 on the reader, the function, the runner and `today`'s way), all killed; one more changed nothing (a slip in the plan) and was replaced.
 - Population: Beancount's answers on three synthetic ledgers, 1,205 of 1,205 compared: 1,085 the same, 70 both directions on one day, 44 inverted twice, 6 a 0 in a pair of both directions (4 the written 0, 2 the day it takes from the inverse). Of the `price` family 24 of 26, 9 of them declared; the 2 left out are the plugin's, which the corpus's `plugin` ledger and the real mirror cover. A second oracle, the rule's sentence read line by line, on 25 drawn ledgers.
 - New regexes: in the architecture test alone, over our own source.
 - Contracts: none changed. Dependencies: none.
