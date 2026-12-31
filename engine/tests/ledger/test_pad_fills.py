@@ -12,6 +12,7 @@ account and date. Expected values are Beancount's rule worked by hand from the l
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ from beancount import loader
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import pads
 from ledger_engine.ledger.core import source_edit as se
-from tests.ledger.balance_add_support import amt, prepare, req, write
+from tests.ledger.balance_add_support import MAIN, amt, prepare, req, write
 from tests.ledger.contract_support import ok, refused
 
 pytestmark = [pytest.mark.inv("INV-22")]
@@ -355,3 +356,69 @@ def test_an_older_pad_claiming_a_blank_line_inside_the_plan_is_not_the_plans(tmp
 def test_the_plans_entries_begin_on_their_dated_lines(text: str, lines: set[int], expected: set[int]) -> None:
     got = pads.entry_heads({"/L/main": text}, frozenset(("/L/main", n) for n in lines))
     assert got == {("/L/main", n) for n in expected}
+
+
+# ---- S1070 verifier round 2 (V2-1, V2-2, V2-3) -------------------------------------------------------------------
+
+
+def test_a_shared_place_the_plan_did_not_write_does_not_refuse_a_told_watched_fill() -> None:
+    """V2-1: an older pad of another account claims the watched check's line (Beancount's own `int` line, as a
+    `filename:` line in another file would give). The plan wrote neither, and the check is told (one balance at its
+    place in USD), so the watched fill is listed, never refused."""
+    entries = _loaded(
+        "2019-01-01 open Assets:Cash\n2019-01-01 open Assets:Bank\n2019-01-01 open Equity:Opening\n"
+        "2020-01-02 pad Assets:Cash Equity:Opening\n"  # 4
+        "2020-01-05 balance Assets:Cash  100.00 USD\n"  # 5: the watched account's check
+        "2019-12-01 pad Assets:Bank Equity:Opening\n"  # 6: claims line 5 below
+        "2019-12-05 balance Assets:Bank  10.00 USD\n"
+    )
+    moved = [
+        e._replace(meta={**e.meta, "lineno": 5}) if isinstance(e, port.Pad) and e.account == "Assets:Bank" else e
+        for e in entries
+    ]
+    got = pads.plan_fills(moved, frozenset(), frozenset({"Assets:Cash"}))
+    assert [(f.account, f.amount, f.check_account) for f in got] == [("Assets:Cash", "100.00", "Assets:Cash")]
+
+
+def test_the_plans_lines_are_counted_as_beancount_counts_them(tmp_path: Path) -> None:
+    """V2-2: a narration holding a Unicode line separator (U+2028) and a comment holding a form feed, above the plan's
+    append. Beancount counts lines by line feeds only, so the plan's own pad and check are still the plan's."""
+    odd = MAIN.replace('"pay"', '"pay\u2028slip"') + "; page\x0cbreak\n"
+    got = fills(tmp_path, odd, amounts=[amt("130.00")], pad_from=PAD)
+    assert [(f.account, f.amount, f.new_pad, f.new_check) for f in got] == [("Assets:Bank", "30.00", True, True)]
+
+
+_PLAN = (
+    "2019-01-01 open Assets:Cash\n2019-01-01 open Equity:Opening\n"
+    "2020-01-04 pad Assets:Cash Equity:Opening\n"  # line 3: the plan's pad
+    "2020-01-05 balance Assets:Cash  50.00 USD\n"  # line 4: the plan's check
+)
+
+
+def _reshaped(change: Callable[[port.Transaction], port.Transaction]) -> list[port.Directive]:
+    return [change(e) if isinstance(e, port.Transaction) and e.flag == "P" else e for e in _loaded(_PLAN)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda e: e._replace(postings=[e.postings[1], e.postings[0]]), id="reordered"),
+        pytest.param(
+            lambda e: e._replace(postings=[e.postings[1]._replace(account="Equity:Opening"), *e.postings]),
+            id="prepended",
+        ),
+        pytest.param(lambda e: e._replace(postings=[*e.postings, e.postings[0]]), id="appended"),
+        pytest.param(lambda e: e._replace(postings=[e.postings[0]]), id="one posting"),
+    ],
+)
+def test_a_padding_a_plugin_reshaped_is_refused_where_the_plan_needs_it(
+    change: Callable[[port.Transaction], port.Transaction],
+) -> None:
+    """V2-3: a plugin that reorders, adds to or cuts Beancount's padding of the plan's own pad and check: what the pad
+    fills is not what Beancount stated, so the fill is unknown and refused, never dropped or understated."""
+    entries = _reshaped(change)
+    with pytest.raises(pads.FillsUnknown):
+        pads.plan_fills(entries, frozenset({("<string>", 3), ("<string>", 4)}), frozenset())
+    with pytest.raises(pads.FillsUnknown):  # the pad's account watched, whatever posting comes first
+        pads.plan_fills(entries, frozenset(), frozenset({"Assets:Cash"}))
+    assert pads.plan_fills(entries, frozenset(), frozenset()) == ()  # not the plan's: not read

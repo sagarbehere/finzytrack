@@ -110,17 +110,21 @@ def test_a_transaction_the_ledger_flags_p_itself_is_no_padding() -> None:
     assert read('2020-01-06 P "by hand"\n  Assets:Cash  1.00 USD\n  Income:X\n') == ()
 
 
-def test_a_p_transaction_claiming_a_pads_place_with_other_accounts_is_no_padding() -> None:
-    """A user's `P` transaction given the pad's line by a `lineno:` key still differs in what the pad states (its
-    accounts), so it is no padding; Beancount's own padding beside it is."""
+def test_a_p_transaction_claiming_a_pads_place_with_other_accounts_is_not_beancounts_shape() -> None:
+    """A user's `P` transaction given the pad's line by a `lineno:` key differs in what the pad states (its accounts):
+    it is read by place only (`exact` False, as v0.2.2 paired it), never as Beancount's statement; Beancount's own
+    padding beside it is."""
     got = read(
         "2020-01-04 pad Assets:Cash Equity:Opening\n"  # line 6
         "2020-01-05 balance Assets:Cash  10.00 USD\n"
         '2020-01-04 P "by hand"\n  lineno: 6\n  Assets:Bank  1.00 USD\n  Income:X\n'
     )
-    assert [(told(p), (p.transaction.narration or "").startswith("(Padding")) for p in got] == [
-        ((D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5)), True)
+    assert sorted((p.transaction.narration.startswith("(Padding"), p.exact) for p in got) == [
+        (False, False),
+        (True, True),
     ]
+    (own,) = [p for p in got if p.exact]
+    assert told(own) == (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
 
 
 def test_two_pads_at_one_place_are_told_apart_by_their_day_and_accounts() -> None:
@@ -221,9 +225,9 @@ def test_two_pads_of_one_day_and_source_at_one_place_differing_only_in_account_a
     ]
 
 
-def test_a_posting_a_plugin_adds_after_beancounts_two_is_not_read() -> None:
-    """Verifier V4: a plugin that appends a posting to Beancount's padding transaction leaves Beancount's two first
-    (the pad's account, then its source): the padding is still read (v0.2.2 paired it by place too)."""
+def test_a_posting_a_plugin_adds_keeps_the_padding_paired_by_place() -> None:
+    """Verifier V4: a plugin that appends a posting to Beancount's padding transaction: the padding is still paired
+    by place (v0.2.2 paired it so too)."""
     entries, _, _ = loader.load_string(
         OPENS + "2020-01-04 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  50.00 USD\n"
     )
@@ -235,3 +239,18 @@ def test_a_posting_a_plugin_adds_after_beancounts_two_is_not_read() -> None:
 
     (p,) = padding.read([third(e) for e in entries])
     assert told(p) == (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
+    assert not p.exact  # not Beancount's shape: a fill the plan needs from it is refused (V2-3)
+
+
+def test_a_padding_whose_postings_a_plugin_reordered_is_still_paired_by_place() -> None:
+    """Verifier round 2, V2-3: read by place as v0.2.2 did (the mirror's pairing), never as Beancount's statement."""
+    entries, _, _ = loader.load_string(
+        OPENS + "2020-01-04 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  50.00 USD\n"
+    )
+    swapped = [
+        e._replace(postings=list(reversed(e.postings))) if isinstance(e, port.Transaction) and e.flag == "P" else e
+        for e in entries
+    ]
+    (p,) = padding.read(swapped)
+    assert told(p) == (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
+    assert not p.exact

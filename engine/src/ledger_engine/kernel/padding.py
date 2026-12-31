@@ -15,10 +15,13 @@ worked out from Beancount's rule (which pad is active, which check fails).
   several that differ (two checks share one place: a user's `lineno:` or `filename:` line, a plugin's checks): it is
   not told, and `check` is None. A reader that needs it refuses (`ledger.core.pads.FillsUnknown`); it is never guessed.
 
-Beancount's two postings are read where it puts them, first and second; a posting a plugin appends after them is not
-read (fix round 1, verifier V4: v0.2.2 paired such a padding by place, and so does this). A transaction flagged `P`
-with fewer than two postings, or whose place no `pad` holds with its date and accounts, is no padding; so is
-Beancount's padding whose postings a plugin reordered (stated limit, mirror README "Pad pairing").
+**Beancount's shape** (`Padding.exact`): exactly two postings, first the pad's account, then its source, and a `pad`
+at the transaction's place with its date, account and source. A transaction flagged `P` at a pad's place in any other
+shape (a plugin reordered, added or removed a posting, or changed what the pad states; a user's own `P` transaction
+whose `lineno:` line claims a pad's place) is read too, with every pad at that place and the checks at its first
+posting's place in that posting's commodity, but not as Beancount's statement: the mirror pairs it by place as v0.2.2
+did, and a fill the plan needs from it is unknown (`ledger.core.pads.FillsUnknown`; verifier round 2, V2-3). A
+transaction flagged `P` at no pad's place is no padding.
 
 Its readers: the mirror's `balance_assertions.pad_date` (`mirror.core.rows.pad_pairing`) and the write contract's
 fills (`ledger.core.pads.plan_fills`). The padding flag is read nowhere else
@@ -48,6 +51,8 @@ class Padding:
     transaction: port.Transaction
     pads: tuple[port.Pad, ...]
     checks: tuple[port.Balance, ...]
+    exact: bool
+    """Beancount's shape (the module's docstring); False: read by place only."""
 
     @property
     def into(self) -> port.Posting:
@@ -83,19 +88,18 @@ def read(entries: Iterable[port.Directive]) -> tuple[Padding, ...]:
             checks.setdefault((at, e.amount.currency), []).append(e)
     out: list[Padding] = []
     for e in loaded:
-        if not isinstance(e, port.Transaction) or e.flag != PADDING or len(e.postings) < 2:
+        if not isinstance(e, port.Transaction) or e.flag != PADDING or not e.postings:
             continue
-        into, source = e.postings[0], e.postings[1]  # Beancount's two; a plugin's later ones are not read
         at = place.key(e.meta)
-        its = tuple(
-            p
-            for p in ([] if at is None else pads.get(at, []))
-            if (p.date, p.account, p.source_account) == (e.date, into.account, source.account)
-        )
-        if not its:
+        placed = tuple([] if at is None else pads.get(at, []))
+        if not placed:
             continue  # no pad's: a transaction the ledger flags `P` itself
+        into = e.postings[0]
+        stated = len(e.postings) == 2 and tuple(
+            p for p in placed if (p.date, p.account, p.source_account) == (e.date, into.account, e.postings[1].account)
+        )
         spot = place.key(into.meta)
         currency = None if into.units is None else into.units.currency
         found = () if spot is None or currency is None else tuple(checks.get((spot, currency), ()))
-        out.append(Padding(e, its, found))
+        out.append(Padding(e, stated or placed, found, bool(stated)))
     return tuple(out)

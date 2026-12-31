@@ -30,7 +30,9 @@ name (`fills_unknown`), never a fault and never a guess. The plan's own pads and
 (`entry_heads`); the plan writes none whose place a metadata line overrides (`balance.add` writes no metadata;
 `balance.edit` and `balance.delete` refuse a target whose line a `lineno:` key claims, `target_not_editable`). An
 older entry whose `filename:` or `lineno:` line claims such a line is seen, not guessed: two loaded pads or checks at
-one of the plan's places make every fill there unknown (fix round 1, red team RT1-3). A claim of a line inside the
+one of the plan's places make every fill there unknown (fix round 1, red team RT1-3). So does a padding a plugin
+reshaped (`padding.Padding.exact` False: reordered, added or removed postings; verifier round 2, V2-3): what it fills
+is not what Beancount stated, so it is never dropped or understated. A claim of a line inside the
 plan's entry (a metadata line) is no entry's start and is not read as the plan's.
 
 **Asked for only by the producers that read them** (S1070, broad review BR-8): `semantic_diff.Produced.watch`
@@ -123,16 +125,20 @@ def plan_fills(
     shared = {at for at, n in claims.items() if n > 1}
     out: list[Fill] = []
     for p in padding.read(loaded):
-        into, source = p.into, p.transaction.postings[1]
+        into = p.into
         pad_places = {_place(q.meta) for q in p.pads}
         check_places = {_place(c.meta) for c in p.checks}
         new_pad = bool(pad_places & inserted)
         new_check = bool(check_places & inserted)
-        if not (new_pad or new_check or into.account in watch):
+        accounts = {q.account for q in p.pads} | {x.account for x in p.transaction.postings}
+        if not (new_pad or new_check or accounts & watch):
             continue
         check = p.check
-        if check is None or (pad_places | check_places) & shared:
-            msg = "which check a pad fills is not told: two entries share its place, or no check stands there"
+        if not p.exact or check is None or (pad_places | check_places) & shared:
+            msg = (
+                "which check a pad fills is not told: two entries share its place, no check stands there, or the"
+                " padding is not in Beancount's shape"
+            )
             raise FillsUnknown(msg)
         units = into.units
         if units is None:
@@ -142,7 +148,7 @@ def plan_fills(
             Fill(
                 p.transaction.date,
                 into.account,
-                source.account,
+                p.transaction.postings[1].account,
                 str(values.number(units.number)),
                 str(units.currency),
                 check.account,

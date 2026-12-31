@@ -207,6 +207,17 @@
 | RT1-2 | Low | c | Same as V1 (the pad's date, source, account, m2-m4). Covered by V1's cases. |
 | RT1-3 | Low | b (pre-existing: false advice) | An older pad or check whose `filename:` line names a real ledger file at the plan's line counted as the plan's. The engine has no other link than metadata between a loaded entry and a line, so "the plan's" is now where an entry the plan wrote begins (`pads.entry_heads`), and two pads or checks claiming such a line make the fill unknown (`PAD_FILLS_UNKNOWN`), never guessed; `::test_an_older_entry_whose_filename_line_claims_the_plans_line_is_refused` (pad, check), `::test_an_older_pad_claiming_a_blank_line_inside_the_plan_is_not_the_plans`, `::test_the_plans_entries_begin_on_their_dated_lines`. |
 
+- Round 2, head 3841c999: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low; scratch `s1070-verify2/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | c | No test that a shared place the plan did not write leaves a told watched fill listed (mutant MF survived). `test_pad_fills.py::test_a_shared_place_the_plan_did_not_write_does_not_refuse_a_told_watched_fill`; MF killed. |
+| V2-2 | Low | c | No test of line counting with a U+2028 and a form feed above the plan (mutant MI, `splitlines`, survived). `::test_the_plans_lines_are_counted_as_beancount_counts_them`; MI killed. |
+| V2-3 | Low | a | A padding a plugin reshaped (reordered, added or removed postings) of the plan's own pad and check was dropped (no fill, no refusal). Fix round 2: read by place with `Padding.exact` False; the mirror pairs it as v0.2.2 did, and a fill the plan needs from it is refused `PAD_FILLS_UNKNOWN`. |
+| V2-4 | Low | d | `contract.test.ts`' comment named one case of `PAD_FILLS_UNKNOWN`. Now all three. |
+
+Options note: owner, 2026-12-31, in session, on V2-3 (the orchestrator's options: 1 "Land S1070 without this fix (stated limit + backlog row)", Cheapest, the remove option; 2 "Keep the fix (refuse by name), run one short review on it, then land", Cleanest and the simplify option, Recommended; 3 "Land the fix without the review"). Owner: "2".
+
 ## Decisions, fix round 1
 Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 item 3; S1070's mechanisms had no round before).
 - **V4: Beancount's two postings, plugin's extras ignored** (agent): matching the pad by place and date alone keeps
@@ -228,3 +239,19 @@ Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 it
   `M2-check-date-only`, `M3-pad-no-date`, `M4-pad-no-source`, `M5-pad-no-account`; V2's `P4-watched-unknown-skipped`,
   `P5-new-check-unknown-skipped`; `V3-new-pad-first-only`; `V4-exactly-two-postings`; RT1-3's `RT3-shared-ignored`,
   `RT3-heads-every-line`, `RT3-heads-any-first-char`). No survivor. The backend changed only in words: no mutant.
+## Decisions, fix round 2
+- **A reshaped padding is read by place, never as Beancount's statement** (agent, V2-3; owner's pick "2" above):
+  `kernel.padding` reads every `P` transaction at a pad's place; one with exactly two postings matching a pad's date,
+  account and source is Beancount's shape (`exact`), any other is paired by place for the mirror (v0.2.2's answer)
+  and refused by name wherever a balance change needs its fill (its pad or check is the plan's, or any of its
+  postings' or pads' accounts is watched). Round 1's stated limit (a reordered padding unpaired) is gone.
+
+## Hand-off, fix round 2
+- **Fails on the round's base 3841c999** (a `git archive` tree with the changed tests copied in, `PYTHONPATH` to it,
+  `ledger_engine.__file__` in it): 7 failed (the four reshaped cases of
+  `test_pad_fills.py::test_a_padding_a_plugin_reshaped_is_refused_where_the_plan_needs_it`, and `test_padding.py`'s
+  reordered, appended and claiming-`P` cases). V2-1's and V2-2's cases pass there by design (their power: MF, MI).
+- **Self-mutation** (plans `s1070/mut/engine-r2.toml`, `engine-r2b.toml`, through `heavy_gate.py`): 6 tried, 6 killed
+  (`MF-claims-any-place`, `MI-heads-splitlines`, `V23-shape-ignored`, `V23-reshaped-dropped`,
+  `V23-any-two-postings-exact`, and `V23-watch-first-posting-only`, which survived the first run and is killed by the
+  watched case added to the reshaped test).
