@@ -119,7 +119,7 @@ def test_a_p_transaction_claiming_a_pads_place_with_other_accounts_is_not_beanco
         "2020-01-05 balance Assets:Cash  10.00 USD\n"
         '2020-01-04 P "by hand"\n  lineno: 6\n  Assets:Bank  1.00 USD\n  Income:X\n'
     )
-    assert sorted((p.transaction.narration.startswith("(Padding"), p.exact) for p in got) == [
+    assert sorted(((p.transaction.narration or "").startswith("(Padding"), p.exact) for p in got) == [
         (False, False),
         (True, True),
     ]

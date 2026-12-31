@@ -399,17 +399,26 @@ def _reshaped(change: Callable[[port.Transaction], port.Transaction]) -> list[po
     return [change(e) if isinstance(e, port.Transaction) and e.flag == "P" else e for e in _loaded(_PLAN)]
 
 
+def _reordered(e: port.Transaction) -> port.Transaction:
+    return e._replace(postings=[e.postings[1], e.postings[0]])
+
+
+def _prepended(e: port.Transaction) -> port.Transaction:
+    return e._replace(postings=[e.postings[1]._replace(account="Equity:Opening"), *e.postings])
+
+
+def _appended(e: port.Transaction) -> port.Transaction:
+    return e._replace(postings=[*e.postings, e.postings[0]])
+
+
+def _one_posting(e: port.Transaction) -> port.Transaction:
+    return e._replace(postings=[e.postings[0]])
+
+
 @pytest.mark.parametrize(
     "change",
-    [
-        pytest.param(lambda e: e._replace(postings=[e.postings[1], e.postings[0]]), id="reordered"),
-        pytest.param(
-            lambda e: e._replace(postings=[e.postings[1]._replace(account="Equity:Opening"), *e.postings]),
-            id="prepended",
-        ),
-        pytest.param(lambda e: e._replace(postings=[*e.postings, e.postings[0]]), id="appended"),
-        pytest.param(lambda e: e._replace(postings=[e.postings[0]]), id="one posting"),
-    ],
+    [_reordered, _prepended, _appended, _one_posting],
+    ids=["reordered", "prepended", "appended", "one posting"],
 )
 def test_a_padding_a_plugin_reshaped_is_refused_where_the_plan_needs_it(
     change: Callable[[port.Transaction], port.Transaction],
