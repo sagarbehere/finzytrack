@@ -69,11 +69,17 @@ MANIFEST = "corpora/MANIFEST.tsv"
 # amounts; a loosening approved by the owner, 2026-12-07, choosing "Exempt this one file": "Add this fixture's path to
 # the guard's named list of synthetic files (SYNTHETIC_ASSETS in scripts/check_staged.py). That is a loosening of the
 # guard, so it needs your words, as IMP-0058 did." (IMP-0112.)
+# The draft fold vectors (S1074, BL-1178): invented rows and edits with the server's fold of each, one JSON line per case,
+# written by backend/scripts/gen_draft_fold_vectors.py (scripts/check_generated.py holds it to its generator); a
+# loosening approved by the owner, 2026-12-31, choosing "A": "Add this one exact file
+# (corpora/vectors/draft_fold/draft_fold.json) to the guard's list of known test files; any other name stays refused,
+# and the file must still read as test data" (IMP-0156).
 SYNTHETIC_ASSETS = (
     "corpora/ledgers/inv21/goldens.json",
     "corpora/ledgers/oracle/nasty-cases.json",
     "corpora/workspaces/legacy/goldens.json",
     "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json",
+    "corpora/vectors/draft_fold/draft_fold.json",
 )
 
 # Design mock-ups whose invented example rows the statement sniff cannot tell from a statement: exact paths, exempt

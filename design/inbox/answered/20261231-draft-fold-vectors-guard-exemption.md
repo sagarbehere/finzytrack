@@ -20,3 +20,4 @@ Reformatting the file so the guard no longer sees dates and amounts on one line 
 Option 1: the same kind of file and exemption you approved in IMP-0112, one exact path, every other check still on; option 2 buys nothing for privacy (the content is invented either way) and couples the suites. The mechanism it serves (the random cases) is new in S1074, no review rounds yet; the guard's exemption list has had five owner-approved entries and no escape.
 
 ## Answer (owner, verbatim, with date)
+2026-12-31, in session (relayed by the orchestrator), choosing option A, offered as "Add this one exact file (corpora/vectors/draft_fold/draft_fold.json) to the guard's list of known test files; any other name stays refused, and the file must still read as test data": "A". Recorded as IMP-0156.

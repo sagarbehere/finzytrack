@@ -90,6 +90,13 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_per_unit_vectors.py", "--stdout"],
         ["scripts/oracle/gen_per_unit_vectors.py", "engine/uv.lock"],
     ),
+    # The draft fold vectors (S1074, BL-1178; the owner's OQ-1 "C"): random rows and acts with the server's own fold of
+    # them, which the window's draft and view must equal (frontend/tests/unit/features/transactions/draft/
+    # foldVectors.test.ts). The fold, the draft family, the step model and the list's block are all in the app.
+    "corpora/vectors/draft_fold/draft_fold.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_draft_fold_vectors.py", "--stdout"],
+        ["backend/scripts/gen_draft_fold_vectors.py", "backend/src/app/", "backend/pyproject.toml", "backend/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],
