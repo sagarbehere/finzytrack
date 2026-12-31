@@ -83,6 +83,8 @@
 | R2-3 | Low | d | Fewer cards cannot help when the parameters' values alone fill half of the MiB. Stated as a limit in B.7; the message stays. |
 | R2-4 | Low | c | No test held the exact room of cards on one step, nor that its rows are written once: `test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly`. |
 
+- Round 3, fresh, head `3de9b7fa` (fix round 2 alone): PASS, no finding. 600 random outputs against its own model: both notices always listed, every cap held; answers without a notice byte-equal to `75423b1f`; 5 mutants, all killed.
+
 ## Security red team
 - Run 1, head 77366bd1: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). Attacks: 55 statements at the gate, 10,902 fuzzed documents, 25 rounds of leaving clients.
 
@@ -129,3 +131,6 @@
 - Test first, on 75423b1f's code: `test_the_ledgers_notices_are_listed_whatever_the_cards_say` (the verifier's 199 cards) failed with `["LEDGER_ERRORS"]`. It also holds the issues' quarter and the MiB; `test_the_ledgers_notices_are_paid_from_the_issues_part` holds both to the byte at 80 budgets.
 - Self-mutation, on the changed lines, the unmutated code first: 8 mutants, 6 killed at first. One survivor (the dashboard's other issues dropped) got a stronger test and is killed. The other is equivalent: with `STALE` left among the other issues it is the first of them once `LEDGER_ERRORS` is taken out, so it has the very first turn and the same place in the list.
 - Contracts, new regexes, population: none. Rows filed: none.
+
+## Retro
+- Build 60 min, fix 55 min, 3 verifier rounds, 1 red team, findings 0H/4M/10L. Cheaper gate: a random comparison of the AI app's answer with the window's, `check_only` too, in the slice's own tests would have found V1 and V2. Process checks: check_fix_rounds 1 catch / 0 false positive (a heading before the options note)
