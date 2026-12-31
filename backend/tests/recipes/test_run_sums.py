@@ -159,9 +159,11 @@ def test_balances_of_different_days_stop_their_card_alone(books: Rig) -> None:
         card("months", fn("f", "groupBy", "held", key="period", sum=["balance", "closed_included"])),
         card("count", fn("f", "groupBy", "held", key="period", sum=["closed_accounts"])),
         card("year", fn("f", "groupBy", "held", key="period", sum=["period_year"])),
+        card("month", fn("f", "groupBy", "held", key="period", sum=["period_month"])),
+        card("closed", fn("f", "groupBy", "held", key="account", sum=["closed_included"])),
         steps=[HELD],
     )
-    *wrong, months, count, year = books.run(doc)["widgets"]
+    *wrong, months, count, year, month, closed = books.run(doc)["widgets"]
     for one in wrong:
         assert (one["status"], one["frame"], codes(one)) == ("error", None, ["NOT_ADDITIVE"])
         why = '"balance" is what is held on one day, and these rows are of different days'
@@ -174,7 +176,7 @@ def test_balances_of_different_days_stop_their_card_alone(books: Rig) -> None:
     assert months["frame"]["columns"][3] == {
         "name": "balance", "type": "money", "currency_column": "currency", "day_column": "period_to", "additive": True,
     }  # fmt: skip
-    assert codes(count) == codes(year) == ["NOT_ADDITIVE"]
+    assert [codes(one) for one in (count, year, month, closed)] == [["NOT_ADDITIVE"]] * 4
 
 
 def test_balances_of_the_one_day_of_a_step_add_up(books: Rig) -> None:

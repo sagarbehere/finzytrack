@@ -180,6 +180,7 @@ def test_what_is_known_is_added_and_the_rest_is_told() -> None:
         ("USD", "10", True),
         (None, None, True),
     ]
+    made("appendTotal", GAPS, unknown=3, field="amount", count=1)  # of all the rows, as the total is
     running = made("runningSum", GAPS, unknown=3, fields=["amount"])
     assert [row[-1] for row in running.rows] == [None, "10", "10", None]
 
@@ -212,6 +213,8 @@ def test_a_column_adds_up_by_its_type_alone(fn: str, column: Column, code: str) 
     """Must not pass: `amount` taken for money by its name, or its cells by their look."""
     frame = money(("A", "2026-01", "USD", "10"), columns=(*MONEY[:3], column))
     assert refused(fn, frame, **SUMMING[fn]) == (code, AT[fn])
+    if column.type is None:  # it says what to do, not that it "holds None values"
+        assert 'add it to "columns"' in tried(fn, frame, **SUMMING[fn])[1][0][2]["rule"]
     assert refused(fn, replace(frame, rows=()), **SUMMING[fn]) == (code, AT[fn])  # with no row it says the same
 
 
@@ -297,6 +300,10 @@ def test_rows_are_never_put_together_by_an_amount() -> None:
     assert refused("groupBy", TWO, key=["account", "amount"], sum=["amount"]) == ("BAD_ARG", "/key/1")
     assert refused("groupBy", TWO, key="amount", sum=["amount"]) == ("BAD_ARG", "/key")
     assert refused("appendTotal", TWO, field="amount", groupField="amount") == ("BAD_ARG", "/groupField")
+    shares = Frame(
+        "rows", (Column("n", "units", "fund"), Column("fund", "text"), Column("v", "number")), (("1", "X", 1),)
+    )
+    assert refused("groupBy", shares, key="n", sum=["v"]) == ("BAD_ARG", "/key")
 
 
 def test_a_number_is_a_key_or_a_sum_never_both() -> None:

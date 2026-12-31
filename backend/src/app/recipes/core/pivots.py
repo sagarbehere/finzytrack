@@ -40,7 +40,6 @@ from app.recipes.core.fields import (
     ident,
     key_of,
     short,
-    two_days,
 )
 from app.recipes.core.frames import Cell, Column, Frame, Pivot, PivotColumn, PivotLine
 from app.recipes.core.sums import given_or
@@ -80,9 +79,9 @@ def pivot(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
         line = lines.setdefault((ident(row[of_line]), ident(code)), _Line(row[of_line], code))
         for one in (line, by_currency.setdefault(ident(code), _Line(None, code))):
             one.cells.setdefault(at, []).append(row)
-    for line in lines.values():
-        for rows in line.cells.values():
-            _one_cell(value, rows, adds=adds)
+    most = max((len(rows) for line in lines.values() for rows in line.cells.values()), default=0)
+    if most > 1 and not adds:
+        raise NotAdditive(value.key, f'"{short(value.column.name)}" does not add up, and one cell has {most} rows')
     row_totals = adds and all(_one_day(value, line.rows) for line in lines.values())
     column_totals = adds and all(_one_day(value, rows) for one in by_currency.values() for rows in one.cells.values())
     grand = adds and all(_one_day(value, one.rows) for one in by_currency.values())
@@ -112,8 +111,7 @@ def pivot(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     )
     table = Pivot(shown, tuple(done), tuple(totals), row_totals, column_totals)
     heads, rows = _plain(table, frame, (of_line, of_column), value, grand=grand)
-    merged = any(len(rows) > 1 for line in lines.values() for rows in line.cells.values())
-    unknown = value.unknown(frame.rows) if row_totals or column_totals or merged else 0
+    unknown = value.unknown(frame.rows) if row_totals or column_totals or most > 1 else 0
     return Frame("pivot", heads, rows, table), unknown
 
 
@@ -129,20 +127,12 @@ def _value(frame: Frame, name: object) -> tuple[Amounts, bool]:
         return Amounts(at, column, key, currency, None), False
 
 
-def _one_cell(value: Amounts, rows: Sequence[Row], *, adds: bool) -> None:
-    """Refuses the rows of one cell that are not one figure."""
-    if len(rows) > 1 and not adds:
-        name = short(value.column.name)
-        raise NotAdditive(value.key, f'"{name}" does not add up, and one cell has {len(rows)} rows')
-    if not _one_day(value, rows):
-        raise two_days(value.column.name, value.key)
-
-
 def _one_day(value: Amounts, rows: Iterable[Row]) -> bool:
     return len({value.day_of(row) for row in rows}) <= 1
 
 
 def _cell(value: Amounts, rows: Sequence[Row]) -> Cell:
+    """One cell's figure: its rows added, which refuses balances of two days."""
     return rows[0][value.at] if len(rows) == 1 else value.sum(rows)
 
 

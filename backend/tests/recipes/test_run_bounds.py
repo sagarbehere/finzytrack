@@ -503,6 +503,34 @@ def test_a_pivot_is_whole_or_an_error_never_cut(path: Path) -> None:
         assert ["do not fit" in str(issue.args["rule"]) for issue in got.issues] == [True]
 
 
+def test_a_pivot_is_whole_or_an_error_at_any_room(path: Path) -> None:
+    doc = board(pivot_of(300))
+    whole = one(path, doc)
+    sent = len(json.dumps([whole.pivot, whole.rows], ensure_ascii=False).encode())
+    seen = [one(path, doc, RunLimits(answer_bytes=sent * n // 16)) for n in range(8, 32, 2)]
+    assert {(got.status, len(got.rows)) for got in seen} == {("error", 0), ("ok", len(whole.rows))}
+
+
+def test_a_pivot_takes_the_memory_of_its_rows_and_its_table(path: Path) -> None:
+    query, made = many_cells(300)
+    doc = board(card("p", query, made, visualization={"type": "pivot"}))
+    got = one(path, doc)
+    source = one(path, board(card("q", query)))
+    assert got.frame is not None
+    assert source.frame is not None
+
+    def cells(rows: Any) -> int:
+        return sum(sys.getsizeof(cell) for row in rows for cell in row)
+
+    def places(rows: Any) -> int:
+        return sum(SLOT + sys.getsizeof(row) for row in rows)
+
+    read, pivoted = source.frame.rows, got.frame.rows
+    needed = places(read) + cells(read) + 2 * places(pivoted) + cells(pivoted)
+    assert one(path, doc, RunLimits(frames_bytes=needed)).status == "ok"
+    assert one(path, doc, RunLimits(frames_bytes=needed - 1)).status == "error"
+
+
 def test_what_is_sent_of_a_pivot_is_counted(path: Path) -> None:
     """The room taken is at least the bytes of what the window, or an AI app, gets."""
     doc = board(pivot_of(500))

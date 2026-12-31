@@ -208,6 +208,26 @@ def test_an_amount_not_known_is_a_cell_with_no_figure_and_is_told() -> None:
     assert totals(table(alone, unknown=1, **HELD)) == [("USD", {"2026-01": "1", "2026-02": "2"}, None)]
 
 
+def test_an_amount_left_out_of_a_cell_is_told_where_no_total_stands() -> None:
+    """A row and a column of two days each, so no axis has totals; one cell still adds two amounts of one day."""
+    frame = held(
+        ("X", "2026-01", "USD", "1"),
+        ("X", "2026-01", "USD", None),
+        ("X", "2026-02", "EUR", "2"),
+        ("Y", "2026-02", "USD", "3"),
+        ("Y", "2026-01", "USD", "4"),
+    )
+    kinds = ("a", "a", "b", "a", "b")
+    frame = replace(
+        frame,
+        columns=(*frame.columns, Column("kind", "text")),
+        rows=tuple((*row, kind) for row, kind in zip(frame.rows, kinds, strict=True)),
+    )
+    found = table(frame, unknown=1, columnField="kind", valueField="balance")
+    assert (found.row_totals, found.column_totals, found.totals) == (False, False, ())
+    assert lines(found)[0] == ("X", "USD", {"a": "1"}, None)
+
+
 def test_nothing_is_said_left_out_when_nothing_was_added() -> None:
     shares = Frame("rows", USED, (("Food", "2026-01", None), ("Air", "2026-02", Decimal(1))))
     assert table(shares, valueField="used").totals == ()
