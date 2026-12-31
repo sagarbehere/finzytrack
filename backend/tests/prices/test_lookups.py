@@ -193,6 +193,41 @@ def test_the_count_of_rows_left_out_is_carried() -> None:
     assert (shares.unread, fund.unread, now.unread) == (1, 2, 2)
 
 
+@pytest.mark.cap("CAP-PRICE-UPDATE")
+@pytest.mark.inv("INV-07")
+def test_every_look_up_hands_the_users_day_to_the_reader() -> None:
+    """Round 2, V2-F2: tomorrow is read and the day after is not, by each look-up."""
+    tomorrow, after = ("13-12-2026", "1.3"), ("14-12-2026", "1.4")
+    http = FakeHttp(
+        {
+            latest_request("VOO").url: ok(chart(regularMarketTime=at("2026-12-13T09:30"))),
+            latest_request("VTI").url: ok(chart(symbol="VTI", regularMarketTime=at("2026-12-14T09:30"))),
+            SEARCH: schemes(1),
+            f"{MF}/1000/latest": navs(1000, tomorrow, after),
+        }
+    )
+    share, fund = lookups.latest(http, "VOO", TODAY), lookups.latest(http, "amfi:1000", TODAY)
+    assert isinstance(share, Quote)
+    assert isinstance(fund, Quote)
+    assert (share.price.day, share.unread) == (date(2026, 12, 13), 0)
+    assert lookups.latest(http, "VTI", TODAY) == Refused("later", "Yahoo Finance")
+    assert (str(fund.price.number), fund.unread) == ("1.3", 1)
+    found = lookups.suggest_schemes(http, "lotus", TODAY)
+    assert isinstance(found, lookups.Suggestions)
+    assert [str(scheme.nav.number) for scheme in found.schemes if scheme.nav] == ["1.3"]
+
+
+@pytest.mark.cap("CAP-INV-AMFI-FINDER")
+def test_answers_that_cannot_be_read_do_not_stop_the_search() -> None:
+    """Round 2, V2-F2: a service that answers is not down, whatever it answers."""
+    answers: dict[str, HttpAnswer | HttpWhy] = {f"{MF}/{1000 + i}/latest": raw("<html>") for i in range(20)}
+    http = FakeHttp({SEARCH: schemes(20), **answers})
+    found = lookups.suggest_schemes(http, "lotus", TODAY)
+    assert isinstance(found, lookups.Suggestions)
+    assert {scheme.refused for scheme in found.schemes} == {Refused("changed", "mfapi.in")}
+    assert len(http.asked) == 21
+
+
 @pytest.mark.cap("CAP-INV-AMFI-FINDER")
 def test_a_search_that_fails_or_finds_nothing() -> None:
     assert lookups.suggest_schemes(FakeHttp({SEARCH: "unreachable"}), "lotus", TODAY) == Refused(

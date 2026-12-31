@@ -153,8 +153,10 @@ def test_a_currency_not_stated_or_not_known_is_refused(stated: object) -> None:
         ("2026-12-11T08:00", "Asia/Tokyo", FRIDAY),  # 23:00 on the 10th in UTC
         ("2026-12-11T15:30", "Asia/Kolkata", FRIDAY),
         ("2026-12-11T12:00", "UTC", FRIDAY),
+        ("2026-12-11T23:59", NEW_YORK, FRIDAY),
+        ("2026-12-11T00:00", NEW_YORK, FRIDAY),
     ],
-    ids=["new-york-evening", "tokyo-morning", "kolkata", "utc"],
+    ids=["new-york-evening", "tokyo-morning", "kolkata", "utc", "last-minute", "first-minute"],
 )
 def test_the_day_is_the_exchanges(wall: str, zone: str, day: date) -> None:
     read = quote(ok(chart(exchangeTimezoneName=zone, regularMarketTime=at(wall, zone))))
@@ -317,6 +319,22 @@ def test_a_bad_bar_beside_a_good_one_out_of_range_is_no_price() -> None:
     assert yahoo.read_history("VOO", FIRST, TODAY, ok(chart(bars))) == refused("no_price")
 
 
+def test_every_bar_left_out_is_counted_and_a_day_with_no_close_is_not() -> None:
+    """Round 2, V2-F2."""
+    bars = [GOOD, (at("2026-12-08T09:30"), 0), (at("2026-12-09T09:30"), None), (at("2026-12-11T09:30"), 0)]
+    assert past(ok(chart(bars))).unread == 2
+
+
+@pytest.mark.inv("INV-07")
+def test_the_floor_of_1900() -> None:
+    """Round 2, V2-F2: the first instant of 1900 is read, the one before it is not."""
+    floor = at("1900-01-01T00:00", "UTC")
+    read = past(ok(chart([(floor, 1.5), GOOD], exchangeTimezoneName="UTC")), date(1899, 1, 1))
+    assert (read.closes[0].day, read.unread) == (date(1900, 1, 1), 0)
+    read = past(ok(chart([(floor - 1, 1.5), GOOD], exchangeTimezoneName="UTC")), date(1899, 1, 1))
+    assert (len(read.closes), read.unread) == (1, 1)
+
+
 def test_a_close_for_tomorrow_is_read_and_not_asked_for() -> None:
     read = past(ok(chart([GOOD, (at("2026-12-13T09:30"), 412.3)])))
     assert ([close.day.day for close in read.closes], read.unread) == ([10], 0)
@@ -397,7 +415,7 @@ def test_events_of_another_shape_are_never_read_as_no_splits(events: object) -> 
     assert yahoo.read_history("VOO", FIRST, TODAY, ok(with_events(events))) == refused("changed")
 
 
-@pytest.mark.parametrize("events", [None, {}, {"splits": {}}, {"dividends": {"1": {}}}])
+@pytest.mark.parametrize("events", [None, {}, {"splits": {}}, {"dividends": {"1": {}}}, {"capitalGains": {"1": {}}}])
 def test_an_answer_with_no_splits(events: object) -> None:
     read = past(ok(with_events(events)))
     assert (len(read.closes), read.restated, read.splits) == (1, (), ())
@@ -409,6 +427,12 @@ def with_events(events: object) -> dict[str, object]:
     assert isinstance(inner, dict)
     inner["result"][0]["events"] = events
     return answer
+
+
+def test_a_split_dated_tomorrow_is_read() -> None:
+    """Round 2, V2-F2: the same day of slack as a price's."""
+    read = past(ok(chart([GOOD], [split("2026-12-13")])))
+    assert ([s.day for s in read.splits], len(read.closes), len(read.restated)) == ([date(2026, 12, 13)], 0, 1)
 
 
 def test_a_split_dated_after_tomorrow_refuses_the_history() -> None:

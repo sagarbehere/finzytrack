@@ -117,6 +117,15 @@ Nothing here was checked against the live services. Once, by a person, before P6
 | V-F8 | Low | e | The look-ups dropped the count of rows left out. Carried for both sources: `test_the_count_of_rows_left_out_is_carried` |
 | V-F9 | Low | d | The old name `prices/registry` in B.5 and ARCHITECTURE: now `prices/core` |
 
+- Round 2, fresh, head `18d1ef4d`: PASS WITH FINDINGS (0 High). 18,000 well-formed answers read as at `7eb24824`; about 205,000 look-ups over mutated answers with no exception; 52 mutants, 35 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1 | Medium | a | V-F1 is not fully closed: four failures stop the search while a slower scheme's good answer is still under way, so schemes never asked are refused as "mfapi.in is not working now". A second fix on one mechanism: **waits for the owner**; nothing changed |
+| V2-F2 | Low | c | Tests for the survivors that matter, each killing its mutant: `test_every_look_up_hands_the_users_day_to_the_reader`, `test_answers_that_cannot_be_read_do_not_stop_the_search`, `test_every_bar_left_out_is_counted_and_a_day_with_no_close_is_not`, `test_the_floor_of_1900`, `test_a_split_dated_tomorrow_is_read`, and cases added to two others |
+| V2-F3 | Low | a | `SSLKEYLOGFILE` naming a missing folder makes every look-up fail as "Could not reach"; a usable path gets an empty file (no key is written). BL-3017, before P6; ARCHITECTURE says it exactly |
+| V2-F4 | Low | a | Two refusals name a cause that is not the real one. BL-3018, before P6 |
+
 ## Security red team
 - Round 1, head `7eb24824`: PASS WITH FINDINGS (0 High). About 35 hostile server shapes and 30,000 mutated answers, on loopback only.
 
