@@ -18,7 +18,7 @@ import pytest
 
 from app.recipes.usecases.contained import Contained
 from tests.recipes.contained_support import but, cards_of, good, own_of, read, served
-from tests.recipes.run_support import Rig
+from tests.recipes.ledger_support import rig as ledger_rig
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.op("dashboards.run")]
 
@@ -35,7 +35,9 @@ def deep(n: int) -> Any:
 
 JUNK: tuple[Any, ...] = (
     None, True, 0, -5, 1.5, 10**30, "", "x", "{{nope}}", "<b>x</b>", "\ud800", "x" * 3000, [], {}, [None], [[]],
-    {"$gen": 1},    {"x": {"y": "z"}}, ["x"] * 300, {str(i): i for i in range(150)}, deep(70), deep(300),
+    {"$gen": 1},
+    "9999-12-31", "0001-01-01", "month", "balance", "Assets:Bank", ["balance"], ["period"], ["Nobody:Knows"],
+    {"x": {"y": "z"}}, ["x"] * 300, {str(i): i for i in range(150)}, deep(70), deep(300),
 )  # fmt: skip
 
 
@@ -73,7 +75,7 @@ def cases() -> list[tuple[int, tuple[str | int, ...], int]]:
 
 @pytest.mark.parametrize("shard", range(SHARDS))
 def test_a_card_broken_anywhere_in_its_text_changes_no_other(tmp_path: Path, shard: int) -> None:
-    rig = Rig(tmp_path)
+    rig = ledger_rig(tmp_path)
     doc = good()
     rig.write(doc)
     whole, kept = rig.run("board"), served(rig)
@@ -95,7 +97,7 @@ def test_a_card_broken_anywhere_in_its_text_changes_no_other(tmp_path: Path, sha
 
 
 def test_the_document_answered_holds_only_parts_of_the_right_shape(tmp_path: Path) -> None:
-    rig = Rig(tmp_path)
+    rig = ledger_rig(tmp_path)
     doc = good()
     doc["widgets"][1]["title"] = 5
     rig.write(doc)
@@ -165,7 +167,7 @@ def watched() -> Iterator[Any]:
 def test_an_exception_anywhere_in_a_cards_work_changes_no_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, watched: Any, i: int
 ) -> None:
-    rig = Rig(tmp_path)
+    rig = ledger_rig(tmp_path)
     doc = good()
     whole = rig.run(doc)
     rng = random.Random(i)

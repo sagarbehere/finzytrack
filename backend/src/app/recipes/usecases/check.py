@@ -41,7 +41,8 @@ down the rest"). A widget, a shared step and a dashboard parameter are parts; th
   number too large to read, a count limit, and an exception nobody expected (`Contained`; `INTERNAL`, and the check is
   not kept). Such a part is set aside: no later stage reads it, but a step's id and a parameter's name stay known.
 - `Checked.document` holds the version 3 document whenever its frame has the right shape. A part in `broken` (set aside,
-  or of the wrong shape) stands in it as its id or name alone, so nothing of a wrong shape is ever run or drawn.
+  or of the wrong shape) stands in it as its id or name alone, so nothing of a wrong shape is ever run or drawn; and
+  without it when a part of the right shape has the same one: that one keeps it, wherever it stands.
 - The first `PART_ISSUES` errors and warnings of each part are kept beside the list (`Checked.parts`), so a part with
   thousands leaves the others theirs.
 """
@@ -418,9 +419,10 @@ def _check(
     unread |= dict.fromkeys(each.failed)
     seen = _with(doc, {at: _stub(at, known, card=False) for at in unread}) if unread else doc
     wrong = _shape(seen, listing.add, each, unread)
+    misshapen = {*unread, *(wrong or ())}
     cat = catalog()
     theme_tokens = frozenset(e.name for e in cat.section("theme_tokens"))
-    references(seen, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES, each=each)
+    references(seen, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES, each=each, broken=misshapen)
     stage4(seen, listing.add, cat, each)
     if links is not None:
         dashboard_links(seen, listing.add, links, each)
@@ -482,9 +484,18 @@ def _stub(at: Parts, doc: object, *, card: bool = True) -> dict[str, str] | None
     return {key: said} if isinstance(said, str) and _SURROGATE.search(said) is None else {}
 
 
+def _name(at: Parts, part: object) -> str | None:
+    """The id of the part at `at`, or a parameter's name."""
+    said = _get(part, ["name" if at[0] == "params" else "id"])
+    return said if isinstance(said, str) else None
+
+
 def _view(doc: dict[str, Any], broken: Iterable[Parts], known: object) -> dict[str, Any]:
-    """`doc` with the id or name alone of each `broken` part, as `known`, the document as it came, has it."""
-    stubs = {at: _stub(at, known) for at in broken}
+    """`doc` with the id or name alone of each `broken` part, as `known`, the document as it came, has it; and none
+    when a part of the right shape has the same: that one keeps it, wherever it stands."""
+    broken = frozenset(broken)
+    held = {(at[0], _name(at, part)) for at, part in _parts(doc) if at not in broken}
+    stubs = {at: {} if (at[0], _name(at, _get(known, at))) in held else _stub(at, known) for at in broken}
     return _with(doc, stubs) if stubs else doc
 
 

@@ -11,6 +11,21 @@ from tests.recipes.run_support import K, Rig, board, card, fn, sql
 
 SPENT = "SELECT account, amount, currency FROM r_postings WHERE account_kind = 'Expenses' ORDER BY posting_id"
 FLOW = {"measure": "flow", "by": ["account"], "accounts": {"kind": ["Expenses"]}}
+SERIES = {
+    "measure": ["balance", "flow"],
+    "by": ["period", "account", "currency"],
+    "account_level": 1,
+    "every": "week",
+    "from": "2026-01-01",
+    "to": "2026-12-31",
+    "as_of": "2026-12-31",
+    "accounts": {"kind": ["Assets"], "under": ["Assets"], "not_under": ["Assets:Cash"], "include_closed": False},
+    "future": "include",
+    "sign": "negated",
+    "zeros": "keep",
+}
+"""Every key of a `ledger` step but one, over more periods than are read by the index."""
+OWN = {"measure": "balance", "accounts": {"under": ["Assets:Bank:Checking"], "self_only": True}, "future": "exclude"}
 MENU = {"type": "select", "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}], "default": "a"}
 
 
@@ -20,7 +35,7 @@ YEARS = {"name": "y", "type": "select", "options": {"$gen": "yearRange", "count"
 
 
 def good() -> dict[str, Any]:
-    """Seven cards of every kind a run has: SQL, a function, a `ledger` step, a shared step, parameters, a period, help
+    """Ten cards of every kind a run has: SQL, a function, a `ledger` step, a shared step, parameters, a period, help
     that asks for lines, a menu, links and options. Any of them may be the one that breaks."""
     table = {
         "type": "table",
@@ -66,6 +81,8 @@ def good() -> dict[str, Any]:
                 YEARS,
             ],
         ),
+        card("series", {"id": "s", "kind": "ledger", "ledger": SERIES}, area="3 / 1 / 4 / 3"),
+        card("own", {"id": "s", "kind": "ledger", "ledger": OWN}, area="3 / 3 / 4 / 5", helpText="{{lines.negated}}"),
         card("wrong", sql("s", "SELECT nope FROM r_postings"), area="2 / 5 / 3 / 7"),
         card("asks", sql("s", "SELECT :unset AS n"), area="2 / 7 / 3 / 9"),
     ]

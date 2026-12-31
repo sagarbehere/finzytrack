@@ -25,6 +25,7 @@ from app.recipes.usecases import check, run, stage6, store, themes
 from app.recipes.usecases.contained import Part
 from app.recipes.usecases.run import RunLimits
 from tests.recipes.contained_support import but, cards_of, ran_as_agent, read, served
+from tests.recipes.ledger_support import rig as ledger_rig
 from tests.recipes.run_support import Rig, board, card, codes, fn, sql
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.op("dashboards.run")]
@@ -136,6 +137,53 @@ def test_thousands_of_mistakes_in_one_card_hide_no_other_cards(rig: Rig) -> None
     assert [one["status"] for one in got] == ["error"] * 6 + ["ok", "error"]
     assert got[-1]["issues"][0]["args"] == {"reason": "no such column: nope"}
     assert (codes(got[-1]), got[-1]["issues_total"], got[0]["issues_total"]) == (["SQL_ERROR"], 1, 200)
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_a_broken_part_never_takes_the_id_of_a_right_one(rig: Rig, first: bool) -> None:
+    """The owner's rule for a card, a shared step and a parameter: the right one keeps it, wherever it stands."""
+
+    def pair(right: dict[str, Any]) -> list[dict[str, Any]]:
+        wrong = {**right, "zzz": 1}
+        return [wrong, right] if first else [right, wrong]
+
+    step, param = sql("all", "SELECT 7 AS n"), {"name": "p", "type": "number", "default": 5}
+    good = [
+        card("good", sql("s", "SELECT :p AS n")),
+        card("reads", output="all"),
+        card("last", fn("f", "firstRow", "all")),
+    ]
+    alone = rig.run(board(*good, steps=[step], params=[param]))
+    doc = board(*pair(good[0]), *good[1:], steps=pair(step), params=pair(param))
+    got = rig.run(doc, params={"p": 5}, widget_params={"good": {}})
+    bad = 0 if first else 1
+    assert but(cards_of(got), bad) == cards_of(alone)
+    mine = got["widgets"][bad]
+    assert (mine["id"], mine["status"], set(codes(mine))) == (None, "error", {"DUPLICATE_ID", "UNKNOWN_KEY"})
+    assert [(one["name"], one["value"]) for one in got["params"]] == [("p", 5)]
+    assert [one["status"] for one in rig.run(doc, widgets=["good"])["widgets"]] == ["ok"]
+    rig.write(doc)
+    now = served(rig)
+    known: list[dict[str, Any]] = [
+        {"widget": "good", "params": ["p"]},
+        {"widget": "reads", "params": []},
+        {"widget": "last", "params": []},
+    ]
+    assert now["param_deps"] == known
+    assert [one is None for one in now["document"]["widgets"][:2]] == [first, not first]
+
+
+def test_a_broken_shared_step_never_takes_the_id_of_a_cards_own(rig: Rig) -> None:
+    broken = {**sql("s", "SELECT 9 AS n"), "zzz": 1}
+    got = rig.run(board(ok(), card("reads", output="s"), steps=[broken]))["widgets"]
+    assert [one["status"] for one in got] == ["ok", "error"]
+
+
+def test_a_reference_two_right_steps_answer_is_an_error_of_its_cards(rig: Rig) -> None:
+    """Which of them is meant nobody can say, and a figure is never a guess."""
+    two = [sql("all", "SELECT 7 AS n"), sql("all", "SELECT 8 AS n")]
+    got = rig.run(board(card("reads", output="all"), ok(), steps=two))["widgets"]
+    assert [one["status"] for one in got] == ["error", "ok"]
 
 
 def test_of_two_cards_with_one_id_the_first_keeps_it(rig: Rig) -> None:
@@ -263,6 +311,22 @@ def test_a_number_nobody_can_read_is_its_cards(rig: Rig, number: str) -> None:
         "/widgets/1/params/0/default",
         "it holds a number too large to read",
     )
+
+
+def test_no_memory_for_one_cards_balances_is_no_mirror_that_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A series is worked out while the mirror is read, and the read takes a `MemoryError` for its own (S2522)."""
+    rig = ledger_rig(tmp_path)
+    rig.container.log.failures_expected = True
+
+    def full(*_: Any) -> Any:
+        raise MemoryError
+
+    monkeypatch.setattr("app.measures.ledger._Rows._held_by", full)
+    figures = {"id": "s", "kind": "ledger", "ledger": {"measure": "balance"}}
+    got = rig.run(board(card("bad", figures), ok()))["widgets"]
+    assert [(one["status"], codes(one)) for one in got] == [("error", ["INTERNAL"]), ("ok", [])]
 
 
 def test_the_log_names_each_kind_of_part() -> None:

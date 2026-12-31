@@ -88,6 +88,22 @@
 | V8 | Low | d | The catalog did not say that a run refuses four keys: `test_the_catalog_says_which_keys_of_a_ledger_spec_a_run_refuses`. |
 | V9 | Low | c | Twelve surviving mutants, each with a test in `test_ledger_edges.py`. |
 
+- Round 2, fresh, head `2e255ef4`: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low), no wrong amount in 7.24 million rows of 48 random ledgers against the reviewer's own model.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V10 | Medium | e | An `as_of` of 9999-12-31 with `exclude` and both measures was a 500: a day was added to the last date. No sum passes the end now: `test_the_calendars_two_ends_are_days_as_others`. |
+| V11 | Low | e | A balance series held a row for each account, commodity and date at once. It reads row by row and holds one period's: `test_a_series_holds_one_period_and_looks_at_the_stop_while_it_reads`. |
+| V12 | Low | b | A hidden column of a tree table counted as shown for the negated lines: `test_a_column_that_is_not_shown_gives_no_lines`. |
+| V13 | Low | c | Three survivors, each with a test: `test_an_entry_on_the_balances_own_day_is_left_out_once`, `test_a_running_sum_that_is_no_amount_is_no_mirror`, `test_postings_out_of_date_order_are_no_mirror`. |
+
+- Round 3, fresh, head `80c09a9d`: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low), both test gaps. 11,000 random steps equal to 2e255ef4 and to an independent model (12.28 million rows). Mutants: 22, 16 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V14 | Low | c | No test had the stop or the deadline fall inside the one pass: `test_a_stop_or_the_deadline_inside_the_one_pass_ends_the_run`. |
+| V15 | Low | c | No test held the early stop: `test_a_series_stops_reading_once_no_period_is_wanted` (three places), `test_a_balance_series_whose_rows_are_full_is_read_no_further`, `test_a_flow_series_whose_rows_are_full_goes_through_no_more_periods`. |
+
 ## Finance red team
 - Head 7987f583: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low). 22 random ledgers, about 6,430 steps, over a million rows equal to an independent model.
 
@@ -113,3 +129,35 @@
 - The Windows shards: `tests/recipes` is expected at 21.3 minutes of its 25 (16.8 by S2523, and 4.5 for the ledger step's files: 135 s of 647 s on Linux, `test_bounds.py` left out, which Windows skips); `tests/measures` is under a second, in `rest`.
 - Contracts: the catalog's words on four keys. New regexes: none. Rows filed: none.
 - **Stated limits**: "1 closed accounts" and "1 scheduled lines" for one; a balance series is one read that a stop waits for.
+
+## The owner's choice on V10 and V11
+- Options note: the owner was asked, with a simplify option (2026-12-31). Asked: "A. Read the ledger in small pieces (recommended). The new way stays, but only the latest balance of each period is held in memory. That keeps daily charts fast and should bring memory down to a few MB. The help text is fixed too. It then needs another short review. B. Leave both as known limits. It lands sooner. Everyday ledgers are fine, but a very large one could use over 1 GB for a chart. C. Go back to the old, simpler way. It uses almost no memory, but long daily charts are slow again, and five of them hit the 60-second limit." Answer: "A".
+- On V10, the owner the same day: "one broke dashboard or widget should never take down the rest. see that this is so". The step's own fault is fixed here; that no fault of one card reaches another is S2524's.
+
+## Decisions, fix round 2
+- **The read gives, the measure takes** (agent): `held_over` hands each period's last sums to the measure as it reads, so nothing of an earlier or later period is held. The rows come in the order the build wrote them, the load's, so SQLite sorts nothing; a row out of that order is refused (`not_a_mirror`), never a wrong last.
+- **One rule for the two reads** (agent): up to 12 periods by the index, more by the one pass. A year of months is the longest common series of few periods.
+- **It stops when the rows are full**, unless closed accounts must still be counted.
+- **No date of the step passes the calendar's end** (V10): the days after a day are asked for only when the range goes past it. The periods and the reads had no other such sum; the two ends are tested for each length of period and each measure.
+- Measured by hand, before and after, on invented ledgers in the reviewer's shape (120 accounts and 54,000 transactions; 600 accounts, 30 commodities and 250,000), every account counted in one row; more memory than at the start:
+
+| Series | 54,000, before | after | 250,000, before | after |
+|---|---|---|---|---|
+| by year | 1.6 s, 157 MB | 0.4 s, 1 MB | 13 s, 1,074 MB | 7.9 s, 42 MB |
+| by month | 2.0 s, 183 MB | 1.1 s, 1 MB | 40 s, 1,289 MB | 27 s, 24 MB |
+| by day, 988 days | 3.4 s, 64 MB | 3.1 s, 1 MB | 92 s, 289 MB | 81 s, 22 MB |
+| longest without a look at the stop | 1.6 s | 0.06 s | 11.8 s | 0.9 s |
+
+- **Stated limit**: what is left on the large ledger is the exact sums themselves, 18,000 for each period, so a day series there meets the run's 60 s, as before.
+
+## Hand-off, fix round 2
+- Tests first, on 2e255ef4's code: V10's one case (`exclude` with both measures) and V12's test failed. V11's tests give the read a consumer, which the old one has no place for, so they fail for that; its memory and time before are in the table above. V13's three and the two mutants of round 1 hold what was right: an entry on `as_of` itself, an amount that is none, postings out of date order; `test_a_card_that_failed_later_still_says_what_its_step_counted`, `test_lines_the_answer_has_no_room_for_are_not_given`.
+- Self-mutation, on the changed lines, the unmutated code first: 27 mutants, 21 killed at first. Three survivors got a test and are killed: a currency that did not move forgotten, a cut at a period's end not said, a read that failed taken for no figure. Three are equivalent: a period given again what did not change (twice), and every series read by the one pass, which is only slower.
+- Two tests of round 1 were lost while this round's were written and are back (`test_a_series_has_every_posting_of_a_day_its_last_day_too`, `test_rows_that_just_fit_are_not_cut`), compared by name with 2e255ef4.
+- Contracts, new regexes, rows filed: none. The run's error handling is not touched (S2524).
+- **Stated limits**: B.7 "What a balance series reads"; a flow's postings are still fetched at once (`dated_amounts`), and one index read of a very large ledger looks at no stop for up to 0.9 s.
+
+## Retro
+- A test that failed once and passed on its rerun, first sighting: `tests/api/test_client_left.py::test_a_watch_that_fails_says_nothing_of_the_client_and_is_not_logged`, in the eleven suites at 2e255ef4 (load 5 to 8): asyncio's debug mode warned of a step of 0.546 s, and the test allows no warning. Three passes alone.
+- Fix after round 3, tests only: five mutants of V14 and V15, the unmutated code first, 5 killed.
+- Build 80 min, fix 155 min, 3 verifier rounds, 1 red team, findings 0H/5M/13L. Cheaper gate: feeding a step every wrong value and the calendar's two ends in the slice's own tests would have found V1 and V10. Process checks: check_generated 1 catch / 0 false positive (contracts of a half-staged commit), concept_counters 1 catch / 0 false positive (a list of root names in the catalog)

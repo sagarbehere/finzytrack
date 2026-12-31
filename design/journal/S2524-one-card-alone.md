@@ -11,7 +11,7 @@
 | 1 | Which part a mistake is in | Its place in the document: `/widgets/i`, `/steps/i` and `/params/i` are parts; every other place is the dashboard's own frame |
 | 2 | Which cards read a broken part | The plan (`reads`, `param_deps`), as today |
 | 3 | What a card of a wrong shape meant | Nothing. It is set aside whole, answered as an error under its `id` when that is a text, else under none |
-| 4 | Which of two cards with one id is the wrong one | Nothing: the first in the file has the id, as today |
+| 4 | Which of two parts with one id is the wrong one | Its shape alone: the right one keeps the id. Both right: the first card has it, as today; of two shared steps or parameters none is chosen, and their readers are errors |
 | 5 | Which card passes a limit all cards share | The card that asks the most is set aside, the later of two alike, until the others fit. A limit the dashboard's own parts pass alone stays the dashboard's |
 | 6 | Which card is slow | Nothing. Cards that run no SQL go first (their steps are our own code); SQL cards follow in the file's order |
 | 7 | Whose fault an unexpected exception is | The part whose boundary caught it. One raised outside every boundary is the whole call's, as today |
@@ -71,3 +71,12 @@
 - Windows: `test_contained.py` and `test_contained_named.py` have a shard of their own, `recipes-contained`.
 - Not run here: Windows and macOS (pyright alone covers their types), CI, an acceptance flow (no screen changed).
 - Mended from the gates' own finds: `contract.test.ts` listed the removed error code (vue-tsc); a `float` without its "not money" reason (the money check).
+
+## The merge of S2522 (63b20189) and what it changed
+- Conflict: the roadmap's lane row alone. S2522 stands as landed, S2524 as in flight.
+- **What git could not see**: a balance series is now worked out inside the mirror's read (`held_over` calls back for each period). The read takes any `MemoryError` for SQLite's, so one in a card's own arithmetic had become "no mirror", which ends the whole run. `_Rows._balances` gives it another name; `test_no_memory_for_one_cards_balances_is_no_mirror_that_cannot_be_read`.
+- A stop raised inside `held_over` still ends the run, and the time running out there is that card's `RUN_DEADLINE`. S2522's test expected it for the whole answer: it now asks for the card's (`test_a_stop_inside_the_one_pass_ends_the_run_and_the_deadline_the_card`). `RunDeadline` is gone from `run.py`; the test names the private `_TimeUp`.
+- Unchanged and held by S2522's own tests: the measured accounts read once for a run, the notes of a card that failed later, the room for negated lines.
+- **A broken part never takes a right one's id** (the coordinator, from the owner's rule): cards, shared steps and parameters, `test_a_broken_part_never_takes_the_id_of_a_right_one`, `test_a_broken_shared_step_never_takes_the_id_of_a_cards_own`. Of two right shared steps or parameters none is taken: a figure of the first would be a guess (`test_a_reference_two_right_steps_answer_is_an_error_of_its_cards`).
+- The general tests now run over S2522's book with ten cards, two more `ledger` cards among them: a series by week over a year with every key but `self_only`, and one with that; days at the calendar's ends, periods and account names joined the values a place is broken with.
+- Mutants on the new lines: 4, all killed.

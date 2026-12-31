@@ -42,7 +42,7 @@ them.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Final, cast
@@ -174,8 +174,10 @@ class _Checker:
         theme_tokens: frozenset[str] = frozenset(),
         colour_places: frozenset[tuple[str, ...]] = frozenset(),
         each: Each = plainly,
+        broken: Container[Parts] = (),
     ) -> None:
         self.each = each
+        self.broken = broken
         self.doc = doc
         self.sink = add
         self.theme_tokens = theme_tokens
@@ -195,18 +197,31 @@ class _Checker:
         else:
             work()
 
+    def holders(self, entries: Json, at: Parts, key: str) -> dict[str, int]:
+        """Which entry of a list has each id or name (`key`): of several, the first, but one of the dashboard's `broken`
+        parts only when all are (S2524)."""
+        out: dict[str, int] = {}
+
+        def note(i: int, entry: Mapping[str, Json]) -> None:
+            said = _str(entry.get(key))
+            if said is not None and (
+                said not in out or ((*at, out[said]) in self.broken and (*at, i) not in self.broken)
+            ):
+                out[said] = i
+
+        for i, entry in _dicts(entries):
+            self.item((*at, i), partial(note, i, entry))
+        return out
+
     # -- parameters ----------------------------------------------------------------------------------------------------
 
     def param_names(self, params: Json, at: Parts, widget: str | None) -> frozenset[str]:
-        seen: set[str] = set()
+        held = self.holders(params, at, "name")
         for i, param in _dicts(params):
             name = _str(param.get("name"))
-            if name is None:
-                continue
-            if name in seen:
+            if name is not None and held.get(name) != i:
                 self.add(issue(Code.DUPLICATE_ID, (*at, i, "name"), id=name), widget=widget)
-            seen.add(name)
-        return frozenset(seen)
+        return frozenset(held)
 
     def check_params(
         self, params: Json, at: Parts, scope: _Scope, widget: str | None, dashboard_params: frozenset[str] | None
@@ -253,26 +268,26 @@ class _Checker:
     # -- steps ---------------------------------------------------------------------------------------------------------
 
     def step_ids(self, steps: Json, at: Parts, taken: frozenset[str], widget: str | None) -> list[tuple[int, str]]:
-        seen: set[str] = set()
+        held = self.holders(steps, at, "id")
         ids: list[tuple[int, str]] = []
         for i, step in _dicts(steps):
             sid = _str(step.get("id"))
             if sid is None:
                 continue
-            if sid in seen or sid in taken:
+            if held.get(sid) != i or sid in taken:
                 self.add(issue(Code.DUPLICATE_ID, (*at, i, "id"), id=sid), widget=widget, step=sid)
-            seen.add(sid)
             ids.append((i, sid))
         return ids
 
     def check_steps(self, steps: Json, at: Parts, scope: _Scope, widget: str | None) -> None:
+        held = self.holders(steps, at, "id")
         graph: dict[str, list[str]] = {}
         where: dict[str, int] = {}
 
         def check(i: int, step: Mapping[str, Json]) -> None:
             sid = _str(step.get("id"))
             reads = self.check_step(step, (*at, i), scope, widget)
-            if sid is not None and sid not in graph:
+            if sid is not None and held.get(sid) == i:
                 graph[sid] = reads
                 where[sid] = i
 
@@ -576,11 +591,12 @@ def references(
     theme_tokens: frozenset[str],
     colour_places: frozenset[tuple[str, ...]],
     each: Each = plainly,
+    broken: Container[Parts] = (),
 ) -> None:
     """Stage 3's issues for a parsed version 3 document within the count limits, each given to `add` (the module's
     docstring); `theme_tokens` are the catalog's theme colour names, `colour_places` the places of a chart's options
     that hold a colour, as the allow-list states them (`app.recipes.format.options.COLOUR_PLACES`)."""
-    check = _Checker(doc, add, theme_tokens, colour_places, each)
+    check = _Checker(doc, add, theme_tokens, colour_places, each, broken)
     dash_params = check.param_names(doc.get("params"), ("params",), None)
     dash_period = check.check_period(doc.get("period"), ("period",), _Scope(frozenset(), dash_params, False), None)
     shared = check.step_ids(doc.get("steps"), ("steps",), frozenset(), None)
@@ -592,21 +608,21 @@ def references(
     hint = _obj(doc.get("metadataHint"))
     if hint is not None:
         check.no_tokens(hint.get("text"), ("metadataHint", "text"), None)
-    seen: set[str] = set()
+    # a card's own step may have the id of a broken shared one: the mistake is the broken one's
+    sound = frozenset(sid for i, sid in shared if ("steps", i) not in broken)
     widgets = doc.get("widgets")
+    held = check.holders(widgets, ("widgets",), "id")
 
     def check_widget(i: int, widget: Mapping[str, Json]) -> None:
         title = _str(widget.get("title"))
         wid = _str(widget.get("id"))
-        if wid is not None:
-            if wid in seen:
-                check.add(issue(Code.DUPLICATE_ID, ("widgets", i, "id"), id=wid), widget=title)
-            seen.add(wid)
+        if wid is not None and held.get(wid) != i:
+            check.add(issue(Code.DUPLICATE_ID, ("widgets", i, "id"), id=wid), widget=title)
         at: Parts = ("widgets", i)
         own_params = check.param_names(widget.get("params"), (*at, "params"), title)
         params = _Scope(frozenset(), own_params, False, dash_params=dash_params)
         has_period = check.check_period(widget.get("period"), (*at, "period"), params, title) or dash_period
-        own = check.step_ids(widget.get("steps"), (*at, "steps"), shared_ids, title)
+        own = check.step_ids(widget.get("steps"), (*at, "steps"), sound, title)
         scope = _Scope(frozenset(sid for _, sid in own), own_params, has_period, shared_ids, dash_params)
         check.check_params(widget.get("params"), (*at, "params"), scope, title, dash_params)
         check.check_steps(widget.get("steps"), (*at, "steps"), scope, title)
