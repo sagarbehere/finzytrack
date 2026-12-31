@@ -146,6 +146,7 @@ class ErrorCode(StrEnum):
     SESSION_STALE = "SESSION_STALE"
     IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
     SEVERAL_CATEGORIES = "SEVERAL_CATEGORIES"
+    DRAFT_FIELD_READ_ONLY = "DRAFT_FIELD_READ_ONLY"
     SIGN_CONTRADICTS_BALANCE = "SIGN_CONTRADICTS_BALANCE"
     SOURCE_COMPLETE = "SOURCE_COMPLETE"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
@@ -191,6 +192,7 @@ class ErrorCode(StrEnum):
     RECIPE_INVALID = "RECIPE_INVALID"
     WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
     PARAM_UNKNOWN = "PARAM_UNKNOWN"
+    ANSWER_TOO_LARGE = "ANSWER_TOO_LARGE"
     RUN_DEADLINE = "RUN_DEADLINE"
     RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
@@ -387,6 +389,14 @@ class ImportLinesDetails:
 
     draft_ids: tuple[str, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftFieldReadOnlyDetails:
+    """A line read from a statement, and what the call asked of it that only a line added by hand takes (S1526)."""
+
+    draft_id: str
+    field: Literal["date", "anchor_account", "amount", "currency", "remove"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -652,11 +662,12 @@ class CurrencyNeededDetails:
 
 @dataclass(frozen=True, slots=True)
 class CurrencyUnknownDetails:
-    """A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
-    lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
-    rule or the file). The code itself is not here: it may be any text."""
+    """A currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+    lists (S1520; owner, 2026-12-30): the account (null when the code is of a line or posting without one, or of a
+    posting beside a line's own; S1526), and where the code was stated (the call, the parsing rule or the file). The
+    code itself is not here: it may be any text."""
 
-    account: str
+    account: str | None
     stated_in: Literal["request", "rule", "file"]
 
 
@@ -1783,6 +1794,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any query ran
             next_step="Correct the mistakes in the details, then run it again.",
             details=RecipeInvalidDetails,
+            see="dashboards_validate",  # B-core B.11 (S2520)
         ),
         ErrorSpec(
             ErrorCode.WIDGET_UNKNOWN,
@@ -1800,6 +1812,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard, or the card named, has no parameter of that name.",
             data_safe=True,  # a read: nothing is written
             next_step="Read the dashboard to see its parameters.",
+            details=None,
+        ),
+        ErrorSpec(  # S2520 V4: an AI app's `dashboards.run`; no mistake of the recipe's
+            ErrorCode.ANSWER_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard's help texts and values are too long for one answer to an AI app.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for fewer cards at a time: name them in `widgets`.",
             details=None,
         ),
         ErrorSpec(
@@ -1903,9 +1924,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_KIND,
             ErrorClass.INVALID,
             retryable=False,
-            message="A statement's account must be an Assets or Liabilities account.",
+            message="A statement or a line of an import is for an Assets or Liabilities account.",
             data_safe=True,  # nothing was read into an import
-            next_step="Choose the bank or card account this statement is for.",
+            next_step="Choose the bank, card or cash account it is for.",
             details=AnchorWrongKindDetails,
             see="accounts_list",
         ),
@@ -1914,7 +1935,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_NOT_OPEN,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account is not open on every date of the statement's lines.",
+            message="This account is not open on every date it is used on here.",
             data_safe=True,  # nothing was read into an import
             next_step="Choose another account, or change this account's open or close date first.",
             details=AnchorNotOpenDetails,
@@ -1925,11 +1946,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_CURRENCY,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account does not take the statement's currency.",
+            message="This account does not take this currency.",
             data_safe=True,  # nothing was read into an import
             next_step=(
                 "Check the code where it is stated, the parsing rule's default_currency included: a space around it or "
-                "a small letter makes it another code. If it is right, choose the account this statement is for, or "
+                "a small letter makes it another code. If it is right, choose another account, or "
                 "add the currency to this account's open first."
             ),
             details=AnchorWrongCurrencyDetails,
@@ -1940,9 +1961,12 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.CURRENCY_NEEDED,
             ErrorClass.INVALID,
             retryable=False,
-            message="Finzytrack cannot tell the statement's currency.",
+            message="The currency is not stated, and Finzytrack does not guess it.",
             data_safe=True,  # nothing was read into an import
-            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            next_step=(
+                "Name the currency and send it again. For a CSV, XLS or XLSX file you can add default_currency to its "
+                "parsing rule instead."
+            ),
             details=CurrencyNeededDetails,
         ),
         # S1520 (BL-1564; owner, 2026-12-30): the account's `open` lists no currency, so the books or ISO 4217 decide
@@ -1951,8 +1975,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.INVALID,
             retryable=False,
             message=(
-                "Your ledger does not have the statement's currency code, and it is not one of the ISO 4217 codes "
-                "Finzytrack knows."
+                "Your ledger does not have this currency code, and it is not one of the ISO 4217 codes Finzytrack "
+                "knows."
             ),
             data_safe=True,  # nothing was read into an import
             next_step=(
@@ -2055,8 +2079,21 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="Some of these lines are split over several categories, so nothing was changed.",
             data_safe=True,  # nothing was changed
-            next_step="Send the change again without these lines.",
+            next_step="Send the change again without these lines, or name the posting of each with postings.",
             details=ImportLinesDetails,
+        ),
+        # S1526 (S1515, item 1): what a statement says of a line is never edited; the way out is said
+        ErrorSpec(
+            ErrorCode.DRAFT_FIELD_READ_ONLY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message=(
+                "This line was read from a statement, so its date, account, amount and currency stay as they were "
+                "read, and it cannot be removed. Nothing was changed."
+            ),
+            data_safe=True,  # nothing was changed
+            next_step="If the line is wrong, leave it out and add one by hand.",
+            details=DraftFieldReadOnlyDetails,
         ),
         # S1518 (T13, JA-9; owner, 2026-12-29: "Ask what the statement says (recommended)"): judged by what is stated,
         # never by the account's type. No save answers these two, so neither states an outcome (S1052)

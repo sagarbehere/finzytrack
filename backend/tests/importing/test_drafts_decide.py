@@ -14,12 +14,15 @@ deciding a line; another caller's import; a decision lost to a fold or read past
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.domain.match import ID_SCAN
+from app.domain.match import ID_SCAN, Item, find
 from app.domain.text import UntrustedText
 from app.importing.core.session import fold_draft, shown_status
 from app.importing.matching import candidates
@@ -29,7 +32,7 @@ from app.platform import sessions
 from app.platform.callers import Caller, caller_json
 from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body
-from tests.importing.drafts_support import FOOD, UPDATE, Import, add, decide
+from tests.importing.drafts_support import FOOD, UPDATE, Import, add, bare, decide
 from tests.importing.ofx_files import card, trn, v1
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, META, ofx, write
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
@@ -204,17 +207,13 @@ def _match(*payees: str) -> dict[str, Any]:
         "strongest": "nearby",
         "total": len(payees),
         "total_exact": True,
-        "candidates": [{"payee": p} for p in payees],
+        "kinds": ["possible_duplicate"],
+        "candidates": [{"payee": p, "evidence": "nearby"} for p in payees],
     }
 
 
 def _line(match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
-    return {
-        "draft_id": "d",
-        "source_id": "s",
-        "other": [{"account": None}],
-        "status": {"needs": [*needs], "match": match},
-    }
+    return bare(None, {"needs": [*needs], "match": match})
 
 
 def _decided(draft: dict[str, Any], decision: str) -> dict[str, Any]:
@@ -223,6 +222,17 @@ def _decided(draft: dict[str, Any], decision: str) -> dict[str, Any]:
 
 def _then(draft: dict[str, Any], match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
     return fold_draft(draft, {"set": {"status": {"needs": [*needs], "match": match}}})
+
+
+@pytest.mark.parametrize("before", ["with", "without"])
+def test_kinds_alone_open_no_decision(before: str) -> None:
+    """S1523: they follow from the candidates, which the mark stands for. Must not pass: a decision opened because this
+    build keeps them and the one before did not, or the other way round."""
+    kept = _match("a", "b")
+    bare = {k: v for k, v in kept.items() if k != "kinds"}
+    first, then = (kept, bare) if before == "with" else (bare, kept)
+    held = _then(_decided(_line(first), "leave_out"), then)
+    assert shown_status(held)["decision"] == "leave_out"
 
 
 @pytest.mark.parametrize(
@@ -262,6 +272,12 @@ def test_a_line_opened_again_stays_open_when_the_same_candidates_come_back() -> 
 def _bank(day: str, payee: str, amount: str = "-12.50", key: str | None = None) -> T:
     meta = {} if key is None else {"import-key": key}
     return T(day, payee, "", (P("Assets:Bank:Checking", amount, meta=meta), P("Expenses:Food", amount[1:])))
+
+
+def _half(i: int) -> T:
+    """The bakery's amount and day, as the other half of a transfer another statement wrote."""
+    legs = (P("Assets:Bank:Checking", "-12.50"), P(FOOD, "12.50", meta={"import-key": f"v1:ofx:S-{i}"}))
+    return T("2026-03-04", f"MOVE {i}", "", legs)
 
 
 def _on(tmp: Path, before: list[T], after: list[T]) -> tuple[SessionRig, Import]:
@@ -306,6 +322,88 @@ def test_a_replaced_candidate_past_the_five_listed_opens_the_decision_again(tmp_
     assert status(imp)["match"] == match
     assert match["total"] == 6
     assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+def test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_decision_again(tmp_path: Path) -> None:
+    """BL-1557 (S1517 R3): the sixth's other leg gains another statement's key, so it is the other half of a transfer.
+    Must not pass: the decision made when it was only near."""
+
+    def crowd(meta: dict[str, Any]) -> list[T]:
+        sixth = (P("Assets:Bank:Checking", "-12.50"), P(FOOD, "12.50", meta=meta))
+        return [*(_half(i) for i in range(5)), T("2026-03-06", "SIXTH", "", sixth)]
+
+    rig, imp = _on(tmp_path, crowd({}), crowd({"import-key": "v1:ofx:S-9"}))
+    decide(imp, 0, "leave_out")
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == ([], "leave_out", None)
+    match = status(imp)["match"]
+    assert (match["total"], [c["evidence"] for c in match["candidates"]]) == (6, ["transfer"] * 5)
+    rig.swap(GEN2)
+    add(imp, "b.ofx", HAT)
+    now = status(imp)["match"]
+    assert (now["candidates"], now["total"]) == (match["candidates"], 6)  # nothing listed tells it
+    assert (match["kinds"], now["kinds"]) == (["transfer_half", "possible_duplicate"], ["transfer_half"])
+    assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+def test_a_candidate_past_the_five_listed_whose_id_the_bank_now_repeats_opens_the_decision_again(
+    tmp_path: Path,
+) -> None:
+    """S1521 RT-L1: another entry gives the sixth's id with `~dup1`, so "same id" says less than it did. Must not pass:
+    the decision made on the id alone."""
+    listed = [_half(i) for i in range(5)]
+    sixth = _bank("2026-03-06", "SIXTH", key="v1:ofx:F-1")
+    rig, imp = _on(
+        tmp_path, [*listed, sixth], [*listed, sixth, _bank("2026-03-10", "OTHER", "-44.00", "v1:ofx:F-1~dup1")]
+    )
+    decide(imp, 0, "leave_out")
+    match = status(imp)["match"]
+    assert (match["total"], [c["evidence"] for c in match["candidates"]]) == (6, ["transfer"] * 5)
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert status(imp)["match"] == match  # nothing listed tells it
+    assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        pytest.param({"payee": "OTHER"}, id="payee"),
+        pytest.param({"day": "2026-03-07"}, id="date"),
+        pytest.param({"amount": "-45.00"}, id="amount"),
+    ],
+)
+def test_an_unlisted_candidate_that_changes_in_place_opens_the_decision_again(
+    tmp_path: Path, then: dict[str, str]
+) -> None:
+    """S1521 R2-2. The same entry by its id: another payee or date changes its content, another amount changes neither
+    (it shares the line's bank id, so any amount is a candidate). Must not pass: the decision left standing."""
+
+    def ledger(day: str = "2026-03-06", payee: str = "SIXTH", amount: str = "-44.00") -> list[T]:
+        return [*(_half(i) for i in range(5)), replace(_bank(day, payee, amount, "v1:ofx:F-1"), id="t-6")]
+
+    rig, imp = _on(tmp_path, ledger(), ledger(**then))
+    decide(imp, 0, "keep")
+    match = status(imp)["match"]
+    assert (match["total"], {c["evidence"] for c in match["candidates"]}) == (6, {"transfer"})
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert status(imp)["match"] == match  # nothing listed tells it, nor the kinds
+    assert said(imp) == (["category", "review"], None, "keep")
+
+
+def test_another_legs_key_opens_nothing_where_the_matcher_does_not_read_it(tmp_path: Path) -> None:
+    """S1521 V1, RT-L4: an entry with a key of its own is no transfer's other half, whatever its other leg gains."""
+
+    def entry(meta: dict[str, Any]) -> list[T]:
+        own = P("Assets:Bank:Checking", "-12.50", meta={"import-key": "v1:ofx:OWN-1"})
+        return [T("2026-03-04", "MOVE", "", (own, P(FOOD, "12.50", meta=meta)))]
+
+    rig, imp = _on(tmp_path, entry({}), entry({"import-key": "v1:ofx:S-9"}))
+    decide(imp, 0, "leave_out")
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == ([], "leave_out", None)
 
 
 def test_a_decision_among_more_candidates_than_are_read_is_opened_by_the_next_file(
@@ -474,14 +572,18 @@ def test_a_repeat_decides_nothing_again(imp: Import) -> None:
     assert body(imp.rig.post(UPDATE, payload))["error"]["code"] == "REQUEST_ID_REUSED"
 
 
-def test_a_ledger_candidates_mark_tells_its_ids_apart() -> None:
-    """Fresh round R4. Must not pass: an entry that gains, loses or changes a bank's id and keeps its mark."""
+def test_a_lines_mark_tells_a_ledger_candidates_ids_apart() -> None:
+    """S1517's fresh round R4, and S1521 fix round 1: read through the matcher, whose answer the mark holds. Must not
+    pass: an entry that gains, loses or changes an id the line shares and leaves the line's mark."""
+    line = Item(date(2026, 1, 2), Decimal("-12.50"), "USD", "Shop", ("v1:ofx:F-1", "v1:upi:R-1"))
 
     def mark(meta: str | None) -> int:
         row = MatchRow("t1", "h1", "2026-01-02", None, UntrustedText("Shop"), "-12.50", meta, None, False)
         ((_, found),) = candidates([row], "Assets:Bank", "USD")
-        return found.mark
+        (listing,) = find([line], [found])
+        assert listing is not None
+        return listing.mark
 
-    metas = (None, '{"import-key": "v1:ofx:F-1"}', '{"import-key": "v1:ofx:F-2"}')
-    assert len({mark(m) for m in metas}) == len(metas)
-    assert mark(metas[1]) == mark(metas[1])
+    shared = ("v1:ofx:F-1", "v1:upi:R-1", "v1:ofx:F-1 v1:upi:R-1")
+    assert mark(None) not in {mark(f'{{"import-key": "{ids}"}}') for ids in shared}
+    assert mark('{"import-key": "v1:ofx:F-2"}') == mark(None)  # an id the line does not have says nothing of it

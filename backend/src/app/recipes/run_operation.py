@@ -1,7 +1,7 @@
 """`dashboards.run` (B-core B.7, B.11; B-boards B.8 items 14, 15, 19 (a), 21, 23; S2514, BC6a part 3): the figures of a
 dashboard's cards, or exactly why a card has none.
 
-Scope `ledger`, the window's alone (`agents=False`) until BC6c, which owns AI apps' limits and marks. It takes a
+Scope `ledger`. It takes a
 dashboard's `id` or a `document` not saved yet, all its cards or the `widgets` named, and values for its parameters and
 for a card's own; `check_only` runs the same and answers issues and no frames (F19). The dashboard is checked by the one
 checker (a stored one through the workspace's cache, so a changed parameter checks nothing again), then run on the one
@@ -9,6 +9,12 @@ generation the call pinned (`app.recipes.usecases.run`, which states what may ru
 once in a workspace (`RUN_BUSY`, refused before anything starts; `app.workspaces.run_places`), and the run's time counts
 from its arrival, the wait for a place and the check included. The check and the run both stop when the client leaves
 (S2517, BC6b: a window that wants another run drops this one), the workspace's open ends or the app quits.
+
+**For an AI app** (S2520, BC6c; T5, T6): the same run, its answer shortened (`app.recipes.agent_answer`) and every text
+of the recipe and the ledger marked by its field; one at a time together with `query.sql` (`Op.agent_heap_group`). It
+has no notice band and no envelope, so the dashboard's issues begin with what a figure cannot say (BL-2521):
+`LEDGER_ERRORS`, the count of the ledger's load errors, and `STALE` when the published ledger is, after the run, no
+longer the one that was read: that fact alone, so a mirror that cannot be read then says nothing of it.
 
 **The answer.** `option_lists` holds each list once and a parameter names its own by its place, since many parameters
 may offer one long list (S2513). A frame's cells are texts, yes/no or null: every number is decimal text, exact at any
@@ -18,6 +24,7 @@ size (INV-06). A card's texts, cells, accounts and options come from the recipe 
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self
 
@@ -29,10 +36,12 @@ from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Untrusted
 from app.ops.op import Op
+from app.platform.callers import is_ai_caller
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, RecipeInvalidDetails, RecipeProblem, error
+from app.recipes.agent_answer import AgentLimits, AnswerTooLarge, shortened
 from app.recipes.core.dashboard_links import dashboard_links
 from app.recipes.core.frames import ColumnType
-from app.recipes.core.issues import Issue
+from app.recipes.core.issues import Code, Issue, issue
 from app.recipes.core.limits import MAX_NAME, MAX_PARAMS, MAX_WIDGETS
 from app.recipes.core.params import INT64, MAX_SENT, MAX_TEXT, Option, Resolved, written
 from app.recipes.operations import DashboardId, RecipeIssue, issue_out, own_target, store_of
@@ -49,6 +58,7 @@ from app.recipes.usecases.run import (
     run,
 )
 from app.recipes.usecases.store import Unknown
+from app.workspaces.containers import PinnedRead
 from app.workspaces.run_places import NoPlace
 
 __all__ = ["OPERATIONS", "RUN", "RunInput", "RunOutput"]
@@ -141,7 +151,8 @@ class HelpOut(BaseModel, frozen=True):
 
 
 class CardOut(BaseModel, frozen=True):
-    """One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`."""
+    """One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,
+    `error` has at least one error in `issues` (for an AI app at least in `issues_total`)."""
 
     id: Untrusted
     status: Literal["ok", "empty", "error"]
@@ -170,7 +181,10 @@ class RunOutput(BaseModel, frozen=True):
     params: list[RunParam]
     widgets: list[CardOut]
     issues: list[RecipeIssue]
-    """The dashboard's own errors and warnings: a parameter's, a shared step's."""
+    """The dashboard's own errors and warnings: a parameter's, a shared step's; for an AI app first the ledger's
+    (`LEDGER_ERRORS`, `STALE`)."""
+    issues_total: int
+    """How many there are; an AI app's list may be shorter."""
 
 
 def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
@@ -189,6 +203,8 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
     except RecipeInvalid as found:
         problems = tuple(_problem(one) for one in found.issues)
         raise error(ErrorCode.RECIPE_INVALID, RecipeInvalidDetails(problems, found.total)) from None
+    except AnswerTooLarge:
+        raise error(ErrorCode.ANSWER_TOO_LARGE) from None
     except RunDeadline:
         raise error(ErrorCode.RUN_DEADLINE) from None
     except NoMirror as found:
@@ -212,7 +228,21 @@ def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, chil
     today = ctx.ws.civil_today()
     ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, time.monotonic)
     kinds = [KindRoots(kind=kind, accounts=list(ledger.roots[kind])) for kind in KINDS]
-    return _output(ran, today.isoformat(), kinds)
+    if not is_ai_caller(ctx.caller):
+        return _output(ran, today.isoformat(), kinds, ())
+    return shortened(_output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read)), checked.document, AgentLimits())
+
+
+def _of_the_ledger(ctx: OpContext, read: PinnedRead) -> list[Issue]:
+    """What the figures cannot say of the ledger they are of (BL-2521; the module's docstring)."""
+    errors = read.reader.ledger_errors(1)
+    if isinstance(errors, MirrorUnavailable):
+        raise unavailable(errors)
+    found = [issue(Code.LEDGER_ERRORS, (), count=errors.total)] if errors.total else []
+    now = ctx.ws.pinned()
+    if not isinstance(now, MirrorUnavailable) and now.info.ledger_version != read.info.ledger_version:
+        found.append(issue(Code.STALE, ()))
+    return found
 
 
 def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren) -> tuple[Checked, list[Issue]]:
@@ -314,12 +344,20 @@ def _card(card: CardRun, lists: _Lists) -> CardOut:
     )
 
 
-def _output(ran: Ran, today: str, kinds: list[KindRoots]) -> RunOutput:
+def _output(ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue]) -> RunOutput:
     lists = _Lists()
     params = [_param(one, lists) for one in ran.params]
     cards = [_card(one, lists) for one in ran.cards]
-    issues = [issue_out(one) for one in ran.issues]
-    return RunOutput(today=today, kinds=kinds, option_lists=lists.out, params=params, widgets=cards, issues=issues)
+    issues = [issue_out(one) for one in (*ledger, *ran.issues)]
+    return RunOutput(
+        today=today,
+        kinds=kinds,
+        option_lists=lists.out,
+        params=params,
+        widgets=cards,
+        issues=issues,
+        issues_total=len(issues),
+    )
 
 
 def _problem(one: Issue) -> RecipeProblem:
@@ -344,7 +382,8 @@ RUN: Final = Op(
     scope="ledger",
     summary=(
         "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives"
-        " the mistakes alone."
+        " the mistakes alone. An AI app gets at most 1000 rows in all (`truncated`): name fewer `widgets` for more of"
+        " each."
     ),
     input=RunInput,
     output=RunOutput,
@@ -356,12 +395,16 @@ RUN: Final = Op(
         ErrorCode.RECIPE_INVALID,
         ErrorCode.WIDGET_UNKNOWN,
         ErrorCode.PARAM_UNKNOWN,
+        ErrorCode.ANSWER_TOO_LARGE,
         ErrorCode.RUN_DEADLINE,
         ErrorCode.RUN_BUSY,
     ),
     run=run_dashboard,
-    agents=False,
     transport="post",
+    agents_at_once=1,
+    agent_heap_group="sql",
+    use_for=("dashboards.figures",),
+    not_for=("query.custom", "accounts.balance"),
     stops_when_left=True,
 )
 

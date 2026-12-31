@@ -48,10 +48,14 @@ set-aside moves records out of the activity list), `idempotentHint` from the kin
 **The bound** (§4.2, T7): at most `AGENT_CALLS` tool calls of agents run at once; another is `BUSY` (retryable) with
 nothing started. Inside it, an operation may declare its own bound (`Op.agents_at_once`; S0311, BL-0395: `query.sql`
 runs one agent call at a time, so several agents' queries cannot fill SQLite's process-wide heap together, which the
-window's reads share), counted and freed with the same slot. The window's calls never count, so the shared worker pool
+window's reads share), counted and freed with the same slot; operations that name one group (`Op.agent_heap_group`,
+S2520: `query.sql` and `dashboards.run`) are counted together. The window's calls never count, so the shared worker pool
 (anyio's, 40 threads) keeps room for the window. The count lives on this object, made once per app
 (`app.api.create_app`), and is touched on the event loop only. A call whose client left keeps its slot until its run
 ends (the run is never abandoned: its worker thread cannot be stopped), so the bound counts work, not connections.
+**A read that declares `stops_when_left` is told** (S2520, B-core BC6c): `handle`'s `left` says that nobody can get the
+answer any more, and reaches the run through the dispatcher, which hands it to such a query alone (S2517). It ends its
+own work; the call is shielded as every other, and its slot is freed at its end. A write never learns of it.
 
 **One answer encoded at a time** (BL-0384): wrapping an answer's texts is Python work, one step per text (about 25 ms
 of the GIL for 10,000 rows of 32 cells, in pieces); four such encodings at once kept the event loop waiting for the
@@ -244,7 +248,8 @@ class McpServer:
     limit: int = AGENT_CALLS
     in_flight: int = 0
     running: dict[str, int] = field(init=False, default_factory=dict[str, int])
-    """S0311: the agent calls running now, by operation, for an operation's own bound (`Op.agents_at_once`)."""
+    """S0311: the agent calls running now, for an operation's own bound (`Op.agents_at_once`), by `Op.agent_slots`: its
+    group (S2520), else its name."""
     tools: Mapping[str, Tool] = field(init=False)
     listed: bytes = field(init=False)
     """Every tool offered to AI apps: a "Read and change" key's listing, and the public catalogue of a keyless call."""
@@ -265,35 +270,43 @@ class McpServer:
         self.busy_apply = tool_error(error(ErrorCode.BUSY), "not_saved")
 
     async def handle(
-        self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str, *, key: KeyEntry | None
+        self,
+        body: bytes,
+        caller: Caller,
+        dispatcher: Dispatcher,
+        version: str,
+        *,
+        key: KeyEntry | None,
+        left: Callable[[], bool] = lambda: False,
     ) -> bytes | None:
         """One JSON-RPC message's answer (the module's docstring); None: a notification, nothing to answer. `key`: the
-        call's admitted key, None when it has none (S0331). Only the awaits and the in-flight count run on the event
+        call's admitted key, None when it has none (S0331); `left`: whether nobody can get the answer any more (S2520).
+        Only the awaits and the in-flight count run on the event
         loop; the rest runs on the edge's worker pool."""
         prepared: _Prepared = await dispatcher.offload(partial(self._prepare, body, caller, dispatcher, version, key))
         if not isinstance(prepared, _Call):
             return prepared
-        name, at_once = prepared.tool.op.name, prepared.tool.op.agents_at_once
-        running = self.running.get(name, 0)
+        slots, at_once = prepared.tool.op.agent_slots, prepared.tool.op.agents_at_once
+        running = self.running.get(slots, 0)
         if self.in_flight >= self.limit or (at_once is not None and running >= at_once):
             return prepared.head + (self.busy_apply if saves(prepared.tool) else self.busy) + b"}"
         self.in_flight += 1
-        self.running[name] = running + 1
+        self.running[slots] = running + 1
         # S0232 round 1 (V-F3): the run is a task of its own, shielded from the request's cancellation (a client that
         # leaves), and only its end frees the slot, so the bound counts work, never connections
-        work = asyncio.ensure_future(self._run(prepared, caller, dispatcher))
-        work.add_done_callback(partial(self._release, name))
+        work = asyncio.ensure_future(self._run(prepared, caller, dispatcher, left))
+        work.add_done_callback(partial(self._release, slots))
         return await asyncio.shield(work)
 
-    def _release(self, name: str, work: asyncio.Future[bytes]) -> None:
-        """A run's end: its slots freed (the server's and its operation's); its outcome read, so one nobody awaits any
-        more is never reported unread."""
+    def _release(self, slots: str, work: asyncio.Future[bytes]) -> None:
+        """A run's end: its slots freed (the server's and its operation's or group's); its outcome read, so one nobody
+        awaits any more is never reported unread."""
         self.in_flight -= 1
-        left = self.running[name] - 1
-        if left:
-            self.running[name] = left
+        rest = self.running[slots] - 1
+        if rest:
+            self.running[slots] = rest
         else:
-            del self.running[name]
+            del self.running[slots]
         if not work.cancelled():
             work.exception()
 
@@ -356,7 +369,7 @@ class McpServer:
             # S1052 round 1 (L-1): a `changes_apply` call refused here ran nothing, so nothing was saved
             return tool_error(e, "not_saved" if named is not None and saves(named) else None)
 
-    async def _run(self, call: _Call, caller: Caller, dispatcher: Dispatcher) -> bytes:
+    async def _run(self, call: _Call, caller: Caller, dispatcher: Dispatcher, left: Callable[[], bool]) -> bytes:
         """The call's whole JSON-RPC answer, every byte of it written on a worker thread (a large answer's copy
         included: BL-0384)."""
 
@@ -368,7 +381,8 @@ class McpServer:
             if self.fresh and reads_ledger(call.tool.op):
                 # S0248 (§4.5): the ledger on disk checked first, joined with a check in flight that has not started
                 await dispatcher.call(FRESHNESS_CHECK, call.ws, {}, caller, encode=_nothing)
-            answered = await dispatcher.call(call.tool.op.name, call.ws, call.arguments, caller, encode=encode)
+            name = call.tool.op.name
+            answered = await dispatcher.call(name, call.ws, call.arguments, caller, encode=encode, left=left)
         except DomainError as e:
             outcome = outcome_of(e) if saves(call.tool) else None  # S1052: only an apply's refusal tells one
             refused: bytes = await dispatcher.offload(partial(_answer_of, call.head, e, outcome))

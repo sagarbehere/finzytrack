@@ -34,6 +34,7 @@ from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
+from app.domain import balances
 from app.domain.money import plain
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import Holding, Off, PostingRow, Step, TransactionRow, TxnFilter, Written
@@ -435,7 +436,7 @@ def totals_of(ctx: OpContext, inp: TransactionFilters) -> TransactionTotals:
         by_root=[RootTotal(root=r, commodity=c, total=plain(t)) for r, c, t in totals.by_root(every)],
         account=None
         if in_account is None
-        else [CommodityTotal(commodity=c, total=plain(t)) for c, t in totals.per_commodity(in_account)],
+        else [CommodityTotal(commodity=c, total=plain(t)) for c, t in balances.per_commodity(in_account)],
         transactions=count,
         unbalanced=unbalanced,
     )

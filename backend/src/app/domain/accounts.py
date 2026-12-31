@@ -21,7 +21,7 @@ KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities", "Equity", "Inc
 """The five kinds in the balance sheet's order: the order the totals and a change's net effect list them in."""
 PERIOD_KINDS: Final[tuple[AccountKind, ...]] = ("Income", "Expenses")
 """The kinds whose figure on the Accounts tree is a total over a period, not a balance at a date (A-accounts Finance
-meaning 2, `app.accounts.balances`, S0324): what was earned or spent from one day to another."""
+meaning 2, `app.domain.balances`, S0324): what was earned or spent from one day to another."""
 STATEMENT_KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities")
 """The kinds a bank or card statement's own account has (A-import F8, CAP-IMP-ANCHOR-CHECK, S1500): an import's anchor
 is one of these, by the mirror's kind, never by the account's name."""

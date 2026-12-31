@@ -108,7 +108,7 @@
     paging adapter's held pages (a new field). Silent: nothing else reads it.
 - Dependencies added: none.
 - Open questions: none for the owner. Decisions below (the band's Review target before U2-6; the Tab order).
-- Base: edc0be499710c691e18a1864e38391c27ef2214e.
+- Base: `edc0be499710c691e18a1864e38391c27ef2214e`.
 
 ## Decisions
 - **The cause of "not marked" is never named** (agent; S0254 verifier F4, B.5, IMP-0078): "Could not mark this change

@@ -152,4 +152,4 @@ Built: `core.statement.not_compared`, called by `operations._read_tabular` while
 - 2 verifier rounds, 1 red-team run, 1 fix round; findings 1H/2M/16L. Cheaper gate: the brief should have asked "has this fact been met before, and what was the answer there?": S1518's "no sum, no verdict" was in the file being edited, and the first build wrote a second mechanism beside it.
 
 ## Landing
-- Verified heads: 081006de (fresh round, 0 High, 0 Medium); f3e777a5 closes its six Low findings with words, contracts, rows and tests. For the screen's slice (I10) to confirm with the owner: whether "not checked" stays after the unread lines are left out (Part A says it does; an agent's reading).
+- Verified heads: 081006de (fresh round, 0 High, 0 Medium); f3e777a5 closes its six Low findings with words, contracts, rows and tests. After the unread lines are left out, the screen still says the balances were not checked (Part A). The owner was asked (2026-12-30): "when you leave out the lines Finzytrack couldn't read, should the import screen still say the balances weren't checked?" Answer: "yes, keep saying the balances weren't checked". I10 builds it so.

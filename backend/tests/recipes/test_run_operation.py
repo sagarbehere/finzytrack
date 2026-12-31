@@ -15,11 +15,10 @@ from app.mirror.apart import SqlChildren
 from app.mirror.run_apart import RunSql
 from app.recipes.usecases import stage6
 from app.recipes.usecases.run import RunLimits
-from tests.api.support import body, create_app
-from tests.mcp.support import Agent, error_of
+from tests.api.support import body
 from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
 from tests.mirror.support import publish, unpublish
-from tests.recipes.run_support import GEN2, ROWS, V1, V2, K, Rig, board, card, codes, fn, make, sql
+from tests.recipes.run_support import GEN2, ROWS, V1, V2, Rig, board, card, codes, fn, make, sql
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.op("dashboards.run")]
 
@@ -136,15 +135,6 @@ def test_check_only_with_no_room_for_a_row_is_an_error(rig: Rig, monkeypatch: py
     monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(frames_bytes=60))
     doc = board(card("a", sql("x", "SELECT account FROM r_postings")))
     assert [rig.run(doc, check_only=c)["widgets"][0]["status"] for c in (True, False)] == ["error", "error"]
-
-
-@pytest.mark.error_code("OPERATION_UNKNOWN")
-def test_an_ai_app_has_no_such_tool(rig: Rig) -> None:
-    agent = Agent(create_app(lambda: rig.container, routers=()))
-    names = [tool["name"] for tool in agent.result("tools/list")["tools"]]
-    assert "dashboards_validate" in names
-    assert "dashboards_run" not in names
-    assert error_of(agent.call("dashboards_run", {"workspace": K, "id": "board"}))["code"] == "OPERATION_UNKNOWN"
 
 
 def test_every_figure_is_of_one_generation(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
