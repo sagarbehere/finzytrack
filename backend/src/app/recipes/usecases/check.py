@@ -428,10 +428,9 @@ def _check(
     if wrong is None:
         return _done(listing, doc, text)
     asked = {at: judged.params if isinstance(judged, Passed) else None for at, judged in gate.items()}
-    broken = {*unread, *wrong, *each.failed}
-    deps = param_deps(_view(doc, broken, known), asked, broken, each)
-    broken |= each.failed
-    return _done(listing, doc, text, _view(doc, broken, known), deps, gate, frozenset(broken))
+    broken = frozenset({*unread, *wrong, *each.failed})
+    view = _view(doc, broken, known)
+    return _done(listing, doc, text, view, param_deps(view, asked, broken, each), gate, broken)
 
 
 # -- the parts of a document (S2524) -----------------------------------------------------------------------------------

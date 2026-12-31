@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
@@ -89,6 +89,7 @@ __all__ = [
     "facts_of",
     "not_shown_words",
     "opens",
+    "parsed",
     "why_unreadable",
 ]
 
@@ -290,6 +291,23 @@ def _format(value: object) -> int | None:
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
+def parsed(text: str) -> object:
+    """A dashboard's text parsed for its id, titles and parameters alone, or None when it is not JSON. A number nobody
+    can hold (an exponent past a Decimal's, S2514 RT2-M1; more digits than Python reads) is null: it may stand in one
+    card, and the checker says so there (S2524)."""
+
+    def number(kind: Callable[[str], object], said: str) -> object:
+        try:
+            return kind(said)
+        except (ValueError, ArithmeticError):
+            return None
+
+    try:  # never money (INV-06)
+        return json.loads(text, parse_float=partial(number, Decimal), parse_int=partial(number, int))
+    except (ValueError, RecursionError):
+        return None
+
+
 def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable:
     """A file's facts from its bytes (`not_utf8` when they are not UTF-8); its bytes and parse are let go after. `title`
     is the key its title stands under."""
@@ -297,10 +315,7 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return "not_utf8"
-    try:
-        value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
-    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
-        value = None
+    value = parsed(text)
     found = _field(value, "id")
     shape = canonical(data)
     return Facts(

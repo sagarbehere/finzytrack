@@ -764,11 +764,8 @@ class _Answer:
         return CardRun(i, card.get("id"), status, tuple(listed), total, own, help_, shown, rows, cut, turned)
 
     def failed(self, steps: _Steps, i: int, ready: _Ready, room: int) -> CardRun:
-        """The card `i` whose answer our own code failed on: what it took of the room is given back, and what it wrote
-        of a shared frame is written again for the next card."""
+        """The card `i` whose answer our own code failed on; what it took of the room is given back."""
         self.room = room
-        if ready.reads:
-            self.wires.pop(ready.reads[-1], None)
         said = named(_internal(("widgets", i)), steps.doc)
         own = tuple(ready.own.values())
         return CardRun(i, steps.doc["widgets"][i].get("id"), "error", (said,), 1, own, ready.help)

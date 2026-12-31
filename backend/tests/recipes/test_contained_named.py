@@ -15,6 +15,7 @@ from typing import Any, get_args, override
 import pytest
 
 from app.mirror import run_apart
+from app.mirror.files import MirrorUnavailable
 from app.platform.observability.events import RECIPE_PART_FAILED
 from app.recipes import agent_answer, run_operation
 from app.recipes.adapters import folder
@@ -83,8 +84,13 @@ def test_the_checks_alone_keep_the_others_too(rig: Rig, name: str) -> None:
     assert [one["status"] for one in got] == ["ok", "error"]
     answer = rig.post("dashboards.validate", {"document": doc}).json()["data"]
     assert all(one["path"].startswith("/widgets/1") for one in answer["issues"] if one["severity"] == "error")
-    assert json.loads(answer["document"])["widgets"][0] == ok()
+    document = json.loads(answer["document"])["widgets"]
+    assert document == [ok(), None if name != "SQL that is wrong" else BAD[name][0]]  # a wrong statement has its shape
     rig.write(doc)
+    named = isinstance(BAD[name][0], dict) and "id" in BAD[name][0]
+    assert [one["params"] for one in served(rig)["param_deps"]] == [[], None][
+        : 1 + named
+    ]  # nobody can say what it reads
     rig.write({**board(ok()), "id": "other"})
     listed = {one["id"]: one["status"] for one in read(rig, "dashboards.list")["dashboards"]}
     assert (listed["board"], listed["other"]) == ("errors", "ok")
@@ -96,6 +102,11 @@ def test_a_broken_shared_step_stops_the_cards_that_read_it_alone(rig: Rig, step:
     got = rig.run(doc)["widgets"]
     assert [one["status"] for one in got] == ["error", "error", "ok"]
     assert all(one["issues"] for one in got[:2])
+    rig.write(doc)
+    known = [one["params"] for one in served(rig)["param_deps"]]
+    assert known[2] == []
+    if isinstance(step, dict):
+        assert known[:2] == [None, None]
 
 
 @pytest.mark.parametrize(
@@ -142,6 +153,7 @@ def test_of_two_cards_with_one_id_the_first_keeps_it(rig: Rig) -> None:
         {**board(ok()), "widgets": []},
         {**board(ok()), "layout": 5},
         {**board(ok()), "zzz": 1},
+        {**board(ok()), "period": {"year": "nope"}},
         {**board(ok()), "schemaVersion": 4},
     ],
 )
@@ -180,6 +192,7 @@ FAULTS: dict[str, Any] = {
     "its answer": (run._Answer, "card", lambda _s, _steps, i, *_: i == 1),
     "its help": (run, "_help", lambda text, *_: text == "h"),
     "its parameters": (run, "resolve", lambda *_a, **_k: len(_a) > 4 and _a[4][:2] == ("widgets", 1)),
+    "what it asks of the limits": (run._Cards, "_within", lambda _s, i: i == 1),
     "the answer it is written to": (run_operation, "_card", lambda one, _lists: one.id == "bad"),
     "the check of its links": (dashboard_links, "links", lambda _viz, at: at[1] == 1),
 }
@@ -200,6 +213,52 @@ def test_an_exception_in_one_cards_work_is_that_cards(rig: Rig, monkeypatch: pyt
     assert line["exception_type"] == "RuntimeError"
     assert "secret" not in repr({k: v for k, v in line.items() if k != "exception"})
     assert "secret" not in json.dumps(got)
+
+
+def test_a_part_our_checker_fails_on_is_told_once_and_no_later_stage_reads_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.container.log.failures_expected = True
+    reached: list[str] = []
+
+    def fails(name: str) -> Any:
+        real = getattr(check, name)
+
+        def on(doc: Any, *args: Any, **kwargs: Any) -> Any:
+            each = next(one for one in (*args, *kwargs.values()) if isinstance(one, check._Stages))
+
+            def boom() -> None:
+                reached.append(name)
+                raise RuntimeError
+
+            each(("widgets", 1), boom)
+            return real(doc, *args, **kwargs)
+
+        return on
+
+    for name in STAGES:
+        monkeypatch.setattr(check, name, fails(name))
+    got = rig.run(board(ok(), ok("bad")))["widgets"]
+    assert [(one["status"], codes(one), one["issues_total"]) for one in got] == [
+        ("ok", [], 0),
+        ("error", ["INTERNAL"], 1),
+    ]
+    assert (reached, len(told(rig))) == (["over_limits"], 1)
+
+
+def test_a_mirror_that_cannot_be_read_is_no_cards_fault(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_apart.RunSql, "query", lambda *_a, **_k: MirrorUnavailable("cannot_open", "gone"))
+    assert rig.refused(board(ok(), ok("other")))[1]["code"] == "MIRROR_UNAVAILABLE"
+    assert told(rig) == []
+
+
+@pytest.mark.parametrize("number", ["1e400", "9" * 5000], ids=["exponent", "digits"])
+def test_a_number_nobody_can_read_is_its_cards(rig: Rig, number: str) -> None:
+    text = json.dumps(board(ok(), ok("bad", params=[{"name": "p", "type": "number", "default": 5}])))
+    (rig.folder / "board.json").write_text(text.replace('"default": 5', f'"default": {number}'), encoding="utf-8")
+    got = rig.run("board")["widgets"]
+    assert [(one["status"], codes(one)) for one in got] == [("ok", []), ("error", ["BAD_VALUE"])]
+    assert got[1]["issues"][0]["path"] == "/widgets/1/params/0/default"
 
 
 def test_the_log_names_each_kind_of_part() -> None:
@@ -408,22 +467,20 @@ def test_the_check_prepares_each_cards_first_statement_before_any_second(
     assert order == ["9 AS a", "0 AS a", "1 AS n", "1 AS a", "2 AS a"]
 
 
-def test_a_card_that_fails_as_it_is_written_spoils_no_shared_frame(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two cards draw one step: the first stops between a row and its size, and the second still has every row."""
-    shared = sql("all", f"{ROWS} SELECT x FROM n WHERE x < 50")
-    doc = board(card("bad", output="all"), card("good", output="all"), steps=[shared])
+def test_a_card_that_fails_as_it_is_written_gives_its_room_back(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three cards draw one step in an answer with room for two."""
+    shared = sql("all", f"{ROWS} SELECT x FROM n WHERE x < 500")
+    doc = board(
+        card("bad", output="all", helpText="h"), card("b", output="all"), card("c", output="all"), steps=[shared]
+    )
     whole = rig.run(doc)
-    n: list[int] = []
-
-    def tenth(*_: Any) -> bool:
-        n.append(1)
-        return len(n) == 10
-
+    limited(monkeypatch, answer_bytes=10_200)
+    assert [codes(one) for one in rig.run(doc)["widgets"]] == [[], [], ["ROWS_CAPPED"]]
     rig.container.log.failures_expected = True
-    failing(monkeypatch, run, "_written", tenth)
-    limited(monkeypatch, answer_bytes=6000)
+    failing(monkeypatch, run, "_asks_lines", lambda text: text == "h")
     got = rig.run(doc)
-    assert (codes(got["widgets"][0]), cards_of(got)[1]) == (["INTERNAL"], cards_of(whole)[1])
+    assert codes(got["widgets"][0]) == ["INTERNAL"]
+    assert but(cards_of(got), 0) == but(cards_of(whole), 0)
 
 
 # -- an AI app ---------------------------------------------------------------------------------------------------------
@@ -508,6 +565,33 @@ def test_an_exception_on_one_file_is_that_files(rig: Rig, monkeypatch: pytest.Mo
     assert [one for one in now if one["path"] != "bad.json"] == [one for one in whole if one["path"] != "bad.json"]
     (mine,) = [one for one in now if one["path"] == "bad.json"]
     assert (mine["status"], mine["unreadable"], mine["not_shown"]["code"]) == ("errors", "failed", "FILE_UNREADABLE")
+
+
+def test_an_exception_on_one_theme_that_was_read_is_that_themes(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    held = rig.folder.parent / "dashboard-themes"
+    held.mkdir()
+    for fid in ("bad", "good"):
+        (held / f"{fid}.json").write_text(json.dumps({"id": fid, "name": fid}), encoding="utf-8")
+    rig.container.log.failures_expected = True
+    failing(monkeypatch, themes, "_workspace", lambda _pack, fid, *_: fid == "bad")
+    listed = {one["path"]: one["unreadable"] for one in read(rig, "dashboard_themes.list")["themes"] if one["path"]}
+    assert listed == {"bad.json": "failed", "good.json": None}
+
+
+def test_an_exception_on_a_file_without_an_id_or_on_a_links_target_is_that_ones(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.container.log.failures_expected = True
+    (rig.folder / "nameless.json").write_text('{"schemaVersion": 3, "title": "nameless"}', encoding="utf-8")
+    rig.write({**board(ok()), "id": "good"})
+    rig.write({**board(ok()), "id": "other"})
+    failing(monkeypatch, store, "check_text", lambda text, *_a, **_k: "nameless" in text)
+    listed = {one["path"]: one["unreadable"] for one in read(rig, "dashboards.list")["dashboards"] if one["path"]}
+    assert listed == {"good.json": None, "nameless.json": "failed", "other.json": None}
+    failing(monkeypatch, store.Store, "_target", lambda _s, fid: fid == "other")
+    linked = {"type": "kpi", "clickLink": {"page": "dashboard", "query": {"tab": "other", "x": "1"}}}
+    (one,) = rig.run(board(ok(visualization=linked)))["widgets"]
+    assert (one["status"], codes(one)) == ("ok", [])  # nothing is said of a dashboard nobody could read
 
 
 def test_a_file_the_system_will_not_describe_hides_no_other(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

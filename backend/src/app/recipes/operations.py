@@ -38,7 +38,6 @@ issues only (B-core B.1).
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 from functools import partial
 from typing import Annotated, Any, Final, Literal, Self, cast
 
@@ -65,7 +64,7 @@ from app.recipes.usecases.check import (
     check_value,
 )
 from app.recipes.usecases.contained import Contained
-from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown, entry_failed
+from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown, entry_failed, parsed
 from app.recipes.usecases.store import Entry as StoreEntry
 from app.recipes.usecases.themes import (
     MAX_THEME_BYTES,
@@ -192,10 +191,7 @@ def _parsed(text: str) -> object:
     """The recipe's text parsed for its own id and parameters, within the recipe cap (else the checker refuses it)."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
-    try:
-        return json.loads(text, parse_float=Decimal)  # only its id and parameters are read (INV-06)
-    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
-        return None
+    return parsed(text)
 
 
 def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:

@@ -100,12 +100,16 @@ def scan(doc: object, add: Callable[[Issue], None], each: Each = plainly) -> Non
     if not isinstance(doc, dict):
         _scan(doc, doc, (), add)
         return
-    parsed = cast("dict[str, object]", doc)
-    held = {key: parsed[key] for key in _LISTS if isinstance(parsed.get(key), list)}
-    lists = cast("dict[str, list[object]]", held)
-    _scan({**parsed, **dict.fromkeys(lists)}, doc, (), add)
-    for key, some in lists.items():
-        for i, part in enumerate(some):
+    frame = dict(cast("dict[str, object]", doc))
+    lists: list[tuple[str, list[object]]] = []
+    for key in _LISTS:
+        held = frame.get(key)
+        if isinstance(held, list):
+            lists.append((key, cast("list[object]", held)))
+            frame[key] = None
+    _scan(frame, doc, (), add)
+    for key, parts in lists:
+        for i, part in enumerate(parts):
             each((key, i), partial(_scan, part, doc, (key, i), add))
 
 
