@@ -18,3 +18,16 @@
 - Changed expectation: none. `test_a_check_that_did_not_end_…` starts its count afresh for each call: it carried over, so its slow file had a broken frame by the second line, and the new rule rightly took the other.
 - Self-mutation: 4 loosening mutants, 3 killed; the survivor (a frame's error taken for shown when a document is left) got the token's case and is killed.
 - Contracts: none changed (`check_generated.py --all`). New regexes: none. Not run: Windows, macOS, CI.
+
+## Verifier
+- Round 1 (Light), head d86305c6: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). 47 kinds of file through a real run against the store's rank (0 mismatches), 600 random folders of 2 to 5 files (the right one opened, each listed once, its own check served), shipped ids, unfinished checks, 256 files of 157 KB, 10 mutants (4 survived, one equivalent).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Three wrong versions passed the tests. Three tests, by its proposal: `test_the_check_served_is_the_opening_files_own`, `test_a_file_our_own_code_fails_on_opens_after_one_with_a_broken_card`, `test_a_damaged_file_whose_check_did_not_end_is_served_with_that_check`. |
+| F2 | Low | e | The store's words on its memory left out the checks a call holds (since S2525): mended; 68 MB for 128 pairs of 157 KB files. |
+
+- Its question (a dashboard whose own lists are too long, which only a run can tell) is a stated limit in B.3.
+
+## Retro
+- Build 20 min, fix 5 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: none.

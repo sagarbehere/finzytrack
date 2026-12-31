@@ -10,7 +10,8 @@ call reads the folder afresh: the folder is the truth, and a file edited by hand
 (its name, hashes, id, origin, format, title, description and its parameters as a link target); its bytes and its
 parsed value are let go before the next file is read. A file that is checked or served is read again; one whose bytes
 changed since (another program wrote it during the call) is listed as not shown (`changed`), never served from facts
-that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the cached checks.
+that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the
+checks: the cached ones, and for its length those by which files of one id were chosen (`_kept`).
 
 **Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
 whose `id` cannot be read (it does not parse, has none, has one too long, or was not read) is listed by its file name

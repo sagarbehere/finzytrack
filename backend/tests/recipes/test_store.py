@@ -324,6 +324,41 @@ def test_a_file_that_changed_during_the_call_opens_after_one_with_a_broken_card(
     assert s.served("travel").entry.path == "z.json"
 
 
+def test_the_check_served_is_the_opening_files_own() -> None:
+    """Must not pass: of two with a broken card, the first one's text with the second one's check."""
+    got = store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert (got.entry.path, got.reading.sha256) == ("travel.json", got.entry.sha256)
+
+
+def test_a_file_our_own_code_fails_on_opens_after_one_with_a_broken_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = store_module.check_text
+
+    def failing(text: str, *args: Any, **kwargs: Any) -> Checked:
+        if '"Boom"' in text:
+            raise ZeroDivisionError
+        return real(text, *args, **kwargs)
+
+    def log(event: Event, /, **fields: object) -> None:
+        assert (event.name, fields["part"]) == ("recipes.part_failed", "file")
+
+    monkeypatch.setattr(store_module, "check_text", failing)
+    files = dict((f("travel.json", dash("travel", "Boom")), f("z.json", damaged("Card"))))
+    s = Store(pack(), Memory(files), RecipeCache(), None, Contained(log))
+    assert s.served("travel").entry.path == "z.json"
+
+
+def test_a_damaged_file_whose_check_did_not_end_is_served_with_that_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    real, seen = store_module.check_text, list[str]()
+
+    def slow(text: str, *args: Any, **kwargs: Any) -> Checked:
+        seen.append(text)
+        return replace(real(text, *args, **kwargs), settled=False)
+
+    monkeypatch.setattr(store_module, "check_text", slow)
+    store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert len(seen) == 2
+
+
 def test_of_three_files_the_first_undamaged_by_the_names_rule_opens() -> None:
     files = (
         f("travel.json", damaged("1")),
