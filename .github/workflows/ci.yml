@@ -304,6 +304,7 @@ jobs:
     # drafts_postings (about 4.2: their time here against those two's, at those two's Windows minutes): about 12.4,
     # importing about 16.3 and importing-operations about 17.4.
     # S2523: mcp-recipes split in two, as it took 27.5 minutes on lane/dashboards at 0038bc6a (tests: mcp 9.1, recipes 16.8).
+    # S1072 (the merge of both): fourteen, S1526's thirteen with mcp-recipes split in two.
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the

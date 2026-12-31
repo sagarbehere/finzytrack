@@ -145,3 +145,14 @@ the review read (S1521-S1524, S2518, S3000-S3004: 10) gives 26. Either way below
   21 + 22 + 22 + 18 + 17 + 16 pairs, each read above.
 - Self-mutation: none (no check changed).
 - The gates at the final head are reported in the hand-off to the orchestrator.
+
+## Verifier
+- Round 1, head 8923b8d4: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | ci.yml's Windows-shard comment named S2523's split but not the result; it now says fourteen shards (S1526's thirteen with `mcp-recipes` in two). |
+| V2 | Low | c | The three `workers=True` tests ran only under the system's default start method; `run_as(method=...)` now sets each of `multiprocessing.get_all_start_methods()` in the main process and the tests loop over them. With `before` in the main process only (the old behaviour) they fail under `spawn` and `forkserver` (8 failures), and pass under all three as fixed. |
+
+## Retro
+- Build 150 min, fix 20 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: three lanes in one merge cost one full gate run instead of three; it holds because all three had merged the same `next` (`2fa20054`). Process checks: meta-tests 1 catch / 0 false positive (lane/investments' privacy-proof tests red on macOS, which CI's Linux-only meta-tests cannot see)
