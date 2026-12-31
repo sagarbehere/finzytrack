@@ -11886,7 +11886,7 @@
                 "anyOf": [
                   {
                     "items": {
-                      "$ref": "#/$defs/PostingEdit"
+                      "$ref": "#/$defs/LinePostingEdit"
                     },
                     "minItems": 1,
                     "type": "array"
@@ -12104,6 +12104,101 @@
             "title": "DraftSet",
             "type": "object"
           },
+          "LinePostingEdit": {
+            "additionalProperties": false,
+            "description": "One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).",
+            "properties": {
+              "index": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.",
+                "title": "Index"
+              },
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PostingFields"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "enum": [
+                        "account",
+                        "amount",
+                        "currency"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Parts to take away.",
+                "title": "Clear"
+              },
+              "remove": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The posting to remove, by its place as `index`.",
+                "title": "Remove"
+              },
+              "add": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PostingFields"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A posting to add."
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "With add: before the posting at this place, as `index`. Else it goes last.",
+                "title": "At"
+              }
+            },
+            "title": "LinePostingEdit",
+            "type": "object"
+          },
           "LineSet": {
             "additionalProperties": false,
             "description": "As `DraftSet`, and a line by hand's own date, account, amount and currency.",
@@ -12281,101 +12376,6 @@
               }
             },
             "title": "NameEdit",
-            "type": "object"
-          },
-          "PostingEdit": {
-            "additionalProperties": false,
-            "description": "One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).",
-            "properties": {
-              "index": {
-                "anyOf": [
-                  {
-                    "minimum": 1,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.",
-                "title": "Index"
-              },
-              "set": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/PostingFields"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "clear": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "enum": [
-                        "account",
-                        "amount",
-                        "currency"
-                      ],
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Parts to take away.",
-                "title": "Clear"
-              },
-              "remove": {
-                "anyOf": [
-                  {
-                    "minimum": 1,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "The posting to remove, by its place as `index`.",
-                "title": "Remove"
-              },
-              "add": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/PostingFields"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "A posting to add."
-              },
-              "at": {
-                "anyOf": [
-                  {
-                    "minimum": 1,
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "With add: before the posting at this place, as `index`. Else it goes last.",
-                "title": "At"
-              }
-            },
-            "title": "PostingEdit",
             "type": "object"
           },
           "PostingFields": {

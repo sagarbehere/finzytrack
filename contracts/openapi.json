@@ -9055,7 +9055,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/app__importing__edits__PostingEdit"
+                  "$ref": "#/components/schemas/LinePostingEdit"
                 },
                 "minItems": 1,
                 "type": "array"
@@ -15512,6 +15512,95 @@
         "title": "LineCounts",
         "type": "object"
       },
+      "LinePostingEdit": {
+        "additionalProperties": false,
+        "description": "One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).",
+        "properties": {
+          "add": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostingFields"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A posting to add."
+          },
+          "at": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With add: before the posting at this place, as `index`. Else it goes last.",
+            "title": "At"
+          },
+          "clear": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "account",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parts to take away.",
+            "title": "Clear"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.",
+            "title": "Index"
+          },
+          "remove": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The posting to remove, by its place as `index`.",
+            "title": "Remove"
+          },
+          "set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostingFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "LinePostingEdit",
+        "type": "object"
+      },
       "LineSet": {
         "additionalProperties": false,
         "description": "As `DraftSet`, and a line by hand's own date, account, amount and currency.",
@@ -19598,6 +19687,45 @@
         "title": "PostingAddAnswer",
         "type": "object"
       },
+      "PostingEdit": {
+        "additionalProperties": false,
+        "description": "A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts\nin `set`, and the parts in `clear` left out.",
+        "properties": {
+          "clear": {
+            "items": {
+              "enum": [
+                "units",
+                "commodity",
+                "cost",
+                "price"
+              ],
+              "type": "string"
+            },
+            "title": "Clear",
+            "type": "array"
+          },
+          "kind": {
+            "const": "posting",
+            "title": "Kind",
+            "type": "string"
+          },
+          "set": {
+            "$ref": "#/components/schemas/PostingSet"
+          },
+          "source_index": {
+            "maximum": 1000000000000000.0,
+            "minimum": 0.0,
+            "title": "Source Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "source_index"
+        ],
+        "title": "PostingEdit",
+        "type": "object"
+      },
       "PostingEditAnswer": {
         "properties": {
           "clear": {
@@ -20813,7 +20941,7 @@
                   "append": "#/components/schemas/AppendText",
                   "links": "#/components/schemas/LinksEdit",
                   "meta": "#/components/schemas/MetaEdit",
-                  "posting": "#/components/schemas/app__transactions__steps__PostingEdit",
+                  "posting": "#/components/schemas/PostingEdit",
                   "posting_add": "#/components/schemas/PostingAdd",
                   "posting_remove": "#/components/schemas/PostingRemove",
                   "replace_account": "#/components/schemas/ReplaceAccount",
@@ -20836,7 +20964,7 @@
                   "$ref": "#/components/schemas/LinksEdit"
                 },
                 {
-                  "$ref": "#/components/schemas/app__transactions__steps__PostingEdit"
+                  "$ref": "#/components/schemas/PostingEdit"
                 },
                 {
                   "$ref": "#/components/schemas/PostingAdd"
@@ -26290,7 +26418,7 @@
                 "keep": "#/components/schemas/KeepAction",
                 "links": "#/components/schemas/LinksEdit",
                 "meta": "#/components/schemas/MetaEdit",
-                "posting": "#/components/schemas/app__transactions__steps__PostingEdit",
+                "posting": "#/components/schemas/PostingEdit",
                 "posting_add": "#/components/schemas/PostingAdd",
                 "posting_remove": "#/components/schemas/PostingRemove",
                 "replace_account": "#/components/schemas/ReplaceAccount",
@@ -26313,7 +26441,7 @@
                 "$ref": "#/components/schemas/LinksEdit"
               },
               {
-                "$ref": "#/components/schemas/app__transactions__steps__PostingEdit"
+                "$ref": "#/components/schemas/PostingEdit"
               },
               {
                 "$ref": "#/components/schemas/PostingAdd"
@@ -30429,95 +30557,6 @@
         "title": "MetaItem",
         "type": "object"
       },
-      "app__importing__edits__PostingEdit": {
-        "additionalProperties": false,
-        "description": "One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).",
-        "properties": {
-          "add": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PostingFields"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A posting to add."
-          },
-          "at": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "With add: before the posting at this place, as `index`. Else it goes last.",
-            "title": "At"
-          },
-          "clear": {
-            "anyOf": [
-              {
-                "items": {
-                  "enum": [
-                    "account",
-                    "amount",
-                    "currency"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Parts to take away.",
-            "title": "Clear"
-          },
-          "index": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.",
-            "title": "Index"
-          },
-          "remove": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The posting to remove, by its place as `index`.",
-            "title": "Remove"
-          },
-          "set": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PostingFields"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "PostingEdit",
-        "type": "object"
-      },
       "app__transactions__propose__MetaItem": {
         "additionalProperties": false,
         "description": "A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).",
@@ -30538,45 +30577,6 @@
           "value"
         ],
         "title": "MetaItem",
-        "type": "object"
-      },
-      "app__transactions__steps__PostingEdit": {
-        "additionalProperties": false,
-        "description": "A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts\nin `set`, and the parts in `clear` left out.",
-        "properties": {
-          "clear": {
-            "items": {
-              "enum": [
-                "units",
-                "commodity",
-                "cost",
-                "price"
-              ],
-              "type": "string"
-            },
-            "title": "Clear",
-            "type": "array"
-          },
-          "kind": {
-            "const": "posting",
-            "title": "Kind",
-            "type": "string"
-          },
-          "set": {
-            "$ref": "#/components/schemas/PostingSet"
-          },
-          "source_index": {
-            "maximum": 1000000000000000.0,
-            "minimum": 0.0,
-            "title": "Source Index",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "kind",
-          "source_index"
-        ],
-        "title": "PostingEdit",
         "type": "object"
       }
     },

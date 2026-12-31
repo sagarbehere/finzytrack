@@ -4851,7 +4851,7 @@ export interface components {
              * Postings
              * @description Split the line over several postings, or put it together again. No amount is worked out for you: state each one. Not with a category in set or clear.
              */
-            postings?: components["schemas"]["app__importing__edits__PostingEdit"][] | null;
+            postings?: components["schemas"]["LinePostingEdit"][] | null;
             /**
              * Remove
              * @description Remove a line added by hand, for good. A statement's line is left out instead (decide).
@@ -7085,6 +7085,35 @@ export interface components {
             to_save: number;
         };
         /**
+         * LinePostingEdit
+         * @description One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).
+         */
+        LinePostingEdit: {
+            /** @description A posting to add. */
+            add?: components["schemas"]["PostingFields"] | null;
+            /**
+             * At
+             * @description With add: before the posting at this place, as `index`. Else it goes last.
+             */
+            at?: number | null;
+            /**
+             * Clear
+             * @description Parts to take away.
+             */
+            clear?: ("account" | "amount" | "currency")[] | null;
+            /**
+             * Index
+             * @description The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.
+             */
+            index?: number | null;
+            /**
+             * Remove
+             * @description The posting to remove, by its place as `index`.
+             */
+            remove?: number | null;
+            set?: components["schemas"]["PostingFields"] | null;
+        };
+        /**
          * LineSet
          * @description As `DraftSet`, and a line by hand's own date, account, amount and currency.
          */
@@ -8555,6 +8584,23 @@ export interface components {
             kind: "posting_add";
             posting: components["schemas"]["PostingSpecAnswer"];
         };
+        /**
+         * PostingEdit
+         * @description A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts
+         *     in `set`, and the parts in `clear` left out.
+         */
+        PostingEdit: {
+            /** Clear */
+            clear?: ("units" | "commodity" | "cost" | "price")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting";
+            set?: components["schemas"]["PostingSet"];
+            /** Source Index */
+            source_index: number;
+        };
         /** PostingEditAnswer */
         PostingEditAnswer: {
             /** Clear */
@@ -8949,7 +8995,7 @@ export interface components {
          */
         ProposeEdit: {
             /** Actions */
-            actions: (components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["app__transactions__steps__PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"])[];
+            actions: (components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"])[];
             /** Reason */
             reason?: string | null;
             target: components["schemas"]["HeldTarget"];
@@ -11061,7 +11107,7 @@ export interface components {
          */
         StepInput: {
             /** Action */
-            action: components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["app__transactions__steps__PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"] | components["schemas"]["DeleteAction"] | components["schemas"]["KeepAction"] | components["schemas"]["AddAction"];
+            action: components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"] | components["schemas"]["DeleteAction"] | components["schemas"]["KeepAction"] | components["schemas"]["AddAction"];
             /**
              * Label
              * @default
@@ -12561,35 +12607,6 @@ export interface components {
             }) | null;
         };
         /**
-         * PostingEdit
-         * @description One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).
-         */
-        app__importing__edits__PostingEdit: {
-            /** @description A posting to add. */
-            add?: components["schemas"]["PostingFields"] | null;
-            /**
-             * At
-             * @description With add: before the posting at this place, as `index`. Else it goes last.
-             */
-            at?: number | null;
-            /**
-             * Clear
-             * @description Parts to take away.
-             */
-            clear?: ("account" | "amount" | "currency")[] | null;
-            /**
-             * Index
-             * @description The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.
-             */
-            index?: number | null;
-            /**
-             * Remove
-             * @description The posting to remove, by its place as `index`.
-             */
-            remove?: number | null;
-            set?: components["schemas"]["PostingFields"] | null;
-        };
-        /**
          * MetaItem
          * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
          */
@@ -12602,23 +12619,6 @@ export interface components {
             value: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
-        };
-        /**
-         * PostingEdit
-         * @description A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts
-         *     in `set`, and the parts in `clear` left out.
-         */
-        app__transactions__steps__PostingEdit: {
-            /** Clear */
-            clear?: ("units" | "commodity" | "cost" | "price")[];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "posting";
-            set?: components["schemas"]["PostingSet"];
-            /** Source Index */
-            source_index: number;
         };
     };
     responses: never;

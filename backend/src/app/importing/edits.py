@@ -43,9 +43,9 @@ __all__ = [
     "DraftEdit",
     "DraftScope",
     "DraftSet",
+    "LinePostingEdit",
     "LineSet",
     "NameEdit",
-    "PostingEdit",
     "PostingFields",
     "Text",
     "UpdateDrafts",
@@ -139,7 +139,7 @@ class PostingFields(BaseModel, frozen=True, extra="forbid"):
     currency: Currency | None = Field(default=None, description="Such as EUR. It is never taken from the line.")
 
 
-class PostingEdit(BaseModel, frozen=True, extra="forbid"):
+class LinePostingEdit(BaseModel, frozen=True, extra="forbid"):
     """One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`)."""
 
     index: StrictInt | None = Field(
@@ -251,7 +251,7 @@ class DraftEdit(_Fields, frozen=True, extra="forbid"):
     clear: ClearLine | None = None
     tags: NameEdit | None = Field(default=None, description="Tags to add and to remove, the others kept.")
     links: NameEdit | None = Field(default=None, description="Links to add and to remove, the others kept.")
-    postings: Annotated[list[PostingEdit], Field(min_length=1)] | None = Field(
+    postings: Annotated[list[LinePostingEdit], Field(min_length=1)] | None = Field(
         default=None,
         description=(
             "Split the line over several postings, or put it together again. No amount is worked out for you: state "
