@@ -170,7 +170,7 @@ def test_a_past_day_uses_the_offset_of_that_day_not_todays() -> None:
 
 
 @pytest.mark.parametrize(
-    "zone", [None, "", "Mars/Olympus", "America", "../../etc/passwd", "/etc/localtime", "A" * 65, 5]
+    "zone", [None, "", "Mars/Olympus", "America", "../../etc/passwd", "/etc/localtime", "A" * 5000, "UTC\x00", 5]
 )
 def test_a_zone_not_stated_or_not_known_is_refused(zone: object) -> None:
     assert yahoo.read_latest("VOO", ok(chart(exchangeTimezoneName=zone))) == refused("day")
@@ -292,9 +292,10 @@ def test_a_close_that_cannot_be_a_price_refuses_the_history() -> None:
 def test_lists_that_do_not_match_are_refused() -> None:
     """A close paired with another day's instant would be a wrong price."""
     answer = chart([(at("2026-12-10T09:30"), 410.05), (at("2026-12-11T09:30"), 412.3)])
-    text = ok(answer).body.replace(b"[410.05, 412.3]", b"[410.05]")
-    assert text != ok(answer).body
-    assert yahoo.read_history("VOO", FIRST, TODAY, HttpAnswer(200, text)) == refused("changed")
+    for closes in (b"[410.05]", b"[410.05, 412.3, 413.0]"):
+        text = ok(answer).body.replace(b"[410.05, 412.3]", closes)
+        assert text != ok(answer).body
+        assert yahoo.read_history("VOO", FIRST, TODAY, HttpAnswer(200, text)) == refused("changed")
 
 
 @pytest.mark.parametrize(("rows", "why"), [(20_000, None), (20_001, "too_large")])

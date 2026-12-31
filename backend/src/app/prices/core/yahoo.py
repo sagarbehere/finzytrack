@@ -22,7 +22,6 @@ prices of their days. `adjclose`, adjusted for dividends too, is not read.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -42,8 +41,6 @@ _DAY: Final = 86_400
 _HUNDREDTHS: Final = (("GBp", "GBP"), ("GBX", "GBP"), ("ZAc", "ZAR"), ("ILA", "ILS"))
 """Yahoo's codes for a hundredth of a currency: London's pence, Johannesburg's cents, Tel Aviv's agorot (v0.3)."""
 
-_ZONE: Final = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*")
-_MAX_ZONE: Final = 64
 _MAX_INSTANT: Final = 253_000_000_000  # in the year 9987: a later one has no date everywhere on earth
 _MAX_DIGITS: Final = 40
 _MAX_DECIMALS: Final = 12
@@ -112,11 +109,12 @@ def _currency(stated: object) -> tuple[str, bool] | None:
 
 
 def _zone(stated: object) -> ZoneInfo | None:
-    if not isinstance(stated, str) or len(stated) > _MAX_ZONE or not _ZONE.fullmatch(stated):
+    """The zone of that name. `ZoneInfo` itself refuses a name that leaves its own folder of zones."""
+    if not isinstance(stated, str):
         return None
     try:
         return ZoneInfo(stated)
-    except (KeyError, ValueError, OSError):  # no such zone, a name that is a folder of zones
+    except (KeyError, ValueError, OSError):  # no such zone, a path, a name that is a folder of zones
         return None
 
 
@@ -234,7 +232,7 @@ def read_history(symbol: str, first: date, today: date, answer: HttpAnswer) -> H
     splits, bars = _splits(chart), _bars(chart)
     if splits is None or bars is None:
         return _refused("changed")
-    if len(bars) > MAX_ROWS or len(splits) > MAX_ROWS:
+    if len(bars) > MAX_ROWS:
         return _refused("too_large")
     by_day: dict[date, tuple[int, SourcePrice]] = {}
     for instant, close in bars:

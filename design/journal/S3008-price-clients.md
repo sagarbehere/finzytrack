@@ -61,3 +61,14 @@ The design says both "numbers as the source gave them" with the must-not-pass "a
 
 ### Open for P6 (back-fill): closes before a split
 ADR-0030: "history unadjusted, or units adjusted consistently". Yahoo's closes before a split are restated, so they are not the prices of their days. This slice returns them apart with the splits; whether P6 multiplies them back or leaves those months without a price is for its brief (BL-3015).
+
+### To confirm by hand (BL-3016)
+Nothing here was checked against the live services. Once, by a person, before P6 offers a look-up (invented examples; use a public symbol, not one you hold):
+
+    curl -sv -H 'User-Agent:' -H 'Accept: application/json' -H 'Accept-Encoding: identity' 'https://query1.finance.yahoo.com/v8/finance/chart/VOO?range=1d&interval=1d'
+
+1. Yahoo answers 200 to that request, with no `User-Agent`, cookie or crumb, and does not compress the answer.
+2. `meta` holds `currency`, `symbol`, `exchangeTimezoneName`, `priceHint`, `regularMarketPrice` and `regularMarketTime`; London shares say `GBp`; `symbol` is the one asked for, also for an exchange rate (`INR=X`).
+3. With `period1`, `period2`, `interval=1d` and `events=split` on a share that has split: `timestamp`, `indicators.quote[0].close`, `events.splits` (`date`, `numerator`, `denominator`); closes before the split are restated and `close` is not adjusted for dividends.
+4. A symbol that does not exist answers with `chart.error.code` "Not Found".
+5. mfapi.in, with the same three headers: `/mf/search?q=…` answers a list of `schemeCode` and `schemeName`; `/mf/<code>` and `/mf/<code>/latest` answer `meta.scheme_code`, `meta.scheme_name` and `data` rows of `date` (DD-MM-YYYY) and `nav` as text; an unknown code answers 200 with an empty `meta` and `data`; no answer is compressed or a redirect.

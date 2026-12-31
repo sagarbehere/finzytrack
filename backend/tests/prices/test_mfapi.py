@@ -119,7 +119,15 @@ def test_an_answer_about_another_scheme_is_refused(answered: object) -> None:
 
 @pytest.mark.parametrize(
     ("status", "why"),
-    [(404, "changed"), (400, "changed"), (301, "refused"), (403, "refused"), (429, "refused"), (502, "down")],
+    [
+        (404, "changed"),
+        (400, "changed"),
+        (301, "refused"),
+        (403, "refused"),
+        (429, "refused"),
+        (502, "down"),
+        (206, "changed"),
+    ],
 )
 def test_a_status_is_read_before_the_body(status: int, why: Why) -> None:
     body = navs(CODE, ("19-10-2026", "90.3")).body
@@ -175,6 +183,12 @@ def test_a_scheme_that_cannot_be_read_is_never_shown(row: dict[str, object]) -> 
     assert mfapi.read_search(ok([row])) == refused("changed")  # not "nothing found"
     good = {"schemeCode": 7, "schemeName": "Lotus A"}
     assert mfapi.read_search(ok([row, good])) == (Scheme("7", UntrustedText("Lotus A")),)
+
+
+def test_an_answer_that_is_not_utf8_is_refused_whole() -> None:
+    """Never a name with its bad bytes quietly dropped."""
+    body = ok([{"schemeCode": 9, "schemeName": "Lotus"}]).body.replace(b"Lotus", b"Lo\xfftus")
+    assert mfapi.read_search(HttpAnswer(200, body)) == refused("changed")
 
 
 @pytest.mark.parametrize("text", ["", "<html>", "{}", '{"results":[]}', "null"])
