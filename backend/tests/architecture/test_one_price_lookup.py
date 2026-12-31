@@ -15,6 +15,8 @@ the rule is held where they enter the app, by structure:
   (`continue`, `break`, a comprehension, `filter`), sorts and compares none, and looks at no price's day;
 - **no text of the app calls `price_asof`**, in quotes or not, nor is its name alone: a REAL is for a user's statement
   (ADR-0016);
+- **a list of price lines is no lookup** (`LISTED`, S2531): `investments.get` shows a holding's last price lines as
+  written (S3001). Its one statement is held here word for word, and who may call it: no figure is worked out from it;
 - no function elsewhere is named as a price lookup: a hint for the writer, no proof.
 
 Docstrings and comments may say any of it. **Stated limits**, held by the reviews (EP-32): a chooser under another name
@@ -49,6 +51,14 @@ ANYONE = frozenset({(HOME, "Price")})
 MADE = frozenset({"WrittenPrice", "PriceIndex"})
 GENERATED = frozenset({"app.mirror.ddl_gen", "app.query.surface_gen", "app.content.shipped_gen"})
 STATEMENT = "SELECT date, base_currency, quote_number, quote_currency FROM m_prices ORDER BY id"
+LISTING = "app.mirror.listing"
+LISTED = "last_prices"
+LISTED_STATEMENT = (
+    "SELECT date, base_currency, quote_number, quote_currency FROM m_prices"
+    " WHERE base_currency = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT ?"
+)
+LISTED_BY = frozenset({"app.mirror.reader", "app.investments.operations"})
+"""Who may call `last_prices`: the reader's method over the listing's function, and `investments.get`."""
 TABLE = re.compile(r"\b[mr]_prices\b|\bquote_number\b", re.IGNORECASE)
 VIEW = re.compile(r"\bprices\b", re.IGNORECASE)
 IN_SQL = re.compile(r"\b(?:SELECT|FROM|JOIN)\b", re.IGNORECASE)
@@ -59,6 +69,9 @@ LOOKUP = re.compile(
 CHOOSERS = frozenset({"sorted", "sort", "min", "max", "bisect", "bisect_left", "bisect_right", "filter", "reversed"})
 ORDERS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 LEAVES_OUT = (ast.Continue, ast.Break, ast.ListComp, ast.SetComp, ast.DictComp, ast.Lambda)
+
+
+ALLOWED_NAMES = frozenset({(READER, "register_price_asof"), (LISTING, LISTED), ("app.mirror.reader", LISTED)})
 
 
 def _texts(tree: ast.Module) -> list[tuple[ast.AST, str]]:
@@ -133,7 +146,8 @@ def problems(source: str, module: str) -> list[str]:
     found, makers = _imports(tree, module)
     for node, text in _texts(tree):
         names = TABLE.search(text) or (VIEW.search(text) and (IN_SQL.search(text) or text.strip().lower() == "prices"))
-        if names and not (module == READER and text in (STATEMENT, "m_prices")):
+        ours = {READER: (STATEMENT, "m_prices"), LISTING: (LISTED_STATEMENT, "m_prices")}.get(module, ())
+        if names and text not in ours:
             found.append((node, "names the prices' table"))
         if CALL.search(text) or (text.strip().lower() == "price_asof" and module != READER):
             found.append((node, "calls price_asof in a text of the app's own"))
@@ -149,12 +163,15 @@ def problems(source: str, module: str) -> list[str]:
         found += [
             (node, f"defines {name}, a price lookup by its name")
             for name in named
-            if LOOKUP.search(name) and (module, name) != (READER, "register_price_asof")
+            if LOOKUP.search(name) and (module, name) not in ALLOWED_NAMES
         ]
         if module != READER and isinstance(node, ast.Call):
             name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
             if name in makers:
                 found.append((node, f"makes a {name}"))
+        said = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+        if said == LISTED and module not in LISTED_BY:
+            found.append((node, f"reads {LISTED}, a list to show, for something else"))
     if module == READER:
         found += _of_the_reader(tree)
     return [f"{module} line {getattr(node, 'lineno', 0)}: {what}" for node, what in found]
@@ -246,6 +263,19 @@ def test_every_listed_importer_imports_what_it_is_listed_for() -> None:
 def test_a_second_lookup_is_refused(label: str, source: str) -> None:
     for module in ("app.measures.values", "app.recipes.usecases.value", "app.mirror.listing", "app.domain.investments"):
         assert problems(source, module) != [], label
+
+
+def test_the_list_of_price_lines_is_for_showing_alone() -> None:
+    """S2531. Must not pass: a value worked out from the newest line it gives, or another statement beside it."""
+    listing = (SRC / "app/mirror/listing.py").read_text(encoding="utf-8")
+    assert [t for _, t in _texts(ast.parse(listing)) if TABLE.search(t) and IN_SQL.search(t)] == [LISTED_STATEMENT]
+    use = "def f(reader, code, day):\n    return reader.last_prices(code, day, 1)[0].number\n"
+    assert problems(use, "app.investments.operations") == []
+    for module in ("app.measures.values", "app.domain.investments.values", "app.recipes.usecases.figures"):
+        assert problems(use, module) != []
+    assert problems("from app.mirror.listing import last_prices\n\nx = last_prices\n", "app.measures.values") != []
+    other = LISTED_STATEMENT.replace("LIMIT ?", "LIMIT 1")
+    assert problems(f"SQL = {other!r}\n", LISTING) != []
 
 
 def test_a_relative_import_is_the_same_import() -> None:

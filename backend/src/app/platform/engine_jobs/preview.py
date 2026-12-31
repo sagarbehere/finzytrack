@@ -41,7 +41,8 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
     ours, built from the trail's records, never the caller's input, so `VALIDATION_FAILED`'s words would blame the
     caller (`txn.add` keeps `VALIDATION_FAILED`). An answer carries `later` exactly when it is a `touched_later`
     refusal (`_holds_together`), so "undo it first" never names nothing;
-  - `txn.batch`'s target refusals (S1013, A-transactions TS6; only that producer makes them): `target_changed`,
+  - the target refusals of `txn.batch` (S1013, A-transactions TS6) and of `balance.edit` and `balance.delete` (S2006,
+    A-accounts AC4b), the producers that find their targets by reference (`TARGETED`): `target_changed`,
     `target_ambiguous` and `target_not_editable` are `TARGET_CHANGED`, `TARGET_AMBIGUOUS` and `TARGET_NOT_EDITABLE`
     with no targets named (the engine's answer does not say which: `app.transactions.propose` names them when its own
     check finds them first), `identity_key` is `IDENTITY_KEY` and `nothing_to_change` is `NOTHING_TO_CHANGE`;
@@ -107,12 +108,14 @@ CHANGED_OUTSIDE: Final = ("plan", "changed_outside")
 ORDER_UNKNOWN: Final = ("plan", "order_unknown")
 FILE_MISSING: Final = ("plan", "file_missing")
 BATCH: Final = "txn.batch"
+TARGETED: Final = frozenset({BATCH, "balance.edit", "balance.delete"})
+"""The producers that find their targets by reference and make the target refusals below (S1013; S2006)."""
 TARGET_CODES: Final[tuple[tuple[tuple[str, str], ErrorCode], ...]] = (
     (("plan", "target_changed"), ErrorCode.TARGET_CHANGED),
     (("plan", "target_ambiguous"), ErrorCode.TARGET_AMBIGUOUS),
     (("plan", "target_not_editable"), ErrorCode.TARGET_NOT_EDITABLE),
 )
-"""`txn.batch`'s refusals of a target (S1013), told with no target named (the module's docstring)."""
+"""The targeted producers' refusals of a target (S1013, S2006), told with no target named (the module's docstring)."""
 PLAIN_CODES: Final[tuple[tuple[tuple[str, str], ErrorCode], ...]] = (
     (("plan", "identity_key"), ErrorCode.IDENTITY_KEY),
     (("plan", "nothing_to_change"), ErrorCode.NOTHING_TO_CHANGE),
@@ -233,7 +236,7 @@ def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
         return _not_prepared(ErrorCode.UNDO_ORDER_UNKNOWN, UndoFileDetails(a.path))
     if mutator == UNDO and (step, reason) == BAD_REQUEST:
         return _not_prepared(ErrorCode.INTERNAL)
-    if mutator == BATCH:
+    if mutator in TARGETED:
         for pair, code in TARGET_CODES:
             if (step, reason) == pair:
                 return _not_prepared(code, TargetsDetails(()))

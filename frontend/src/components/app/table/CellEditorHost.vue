@@ -3,9 +3,11 @@
 // `editor.kind`: the plain text editor (`CellEditor`, S0237), the flag, the tags and links as chips, and the account
 // and commodity pickers (`../editors/`). Each starts from the same facts (the start text, whether it is selected, the
 // column's header as its name) and ends through the table's one `done`, giving back text. S1058 (TS16): the posting
-// editor of an amount cell (`../editors/PostingEditor.vue`), which also gives its change.
+// editor of an amount cell (`../editors/PostingEditor.vue`), which also gives its change. S1073 (BL-1155): the Date cell's
+// DateField (`../editors/DateCellEditor.vue`).
 import AccountCellEditor from '../editors/AccountCellEditor.vue'
 import ChipsCellEditor from '../editors/ChipsCellEditor.vue'
+import DateCellEditor from '../editors/DateCellEditor.vue'
 import CommodityCellEditor from '../editors/CommodityCellEditor.vue'
 import FlagCellEditor from '../editors/FlagCellEditor.vue'
 import type { PostingChange } from '../editors/postingForm'
@@ -75,6 +77,13 @@ const original = props.editor.value(props.block, props.line)
     :select-all="props.selectAll"
     :label="props.label"
     :original="original"
+    :done="props.done"
+  />
+  <DateCellEditor
+    v-else-if="props.editor.kind === 'date'"
+    :start="props.start"
+    :select-all="props.selectAll"
+    :label="props.label"
     :done="props.done"
   />
   <CellEditor v-else :start="props.start" :select-all="props.selectAll" :label="props.label" :done="props.done" />

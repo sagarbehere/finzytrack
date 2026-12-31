@@ -273,14 +273,18 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     # import_parse_file, _drafts_list; S1012: the three drafts tools; S1013: four; S1055: commodities_list;
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
     # S2513: dashboard_themes_list; S1516: import_drafts_update;
-    # S1517: import_drafts_totals; S1518: import_stage_rows; S2520: dashboards_run
-    assert len(offered) == 42
+    # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
+    # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
+    # S3003: investments_layouts
+    assert len(offered) == 48
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     # S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
     assert hidden == [
+        "transactions_of_targets",  # S1067: the window's draft rows (R2-D8); an AI app reads transactions_list
         "transactions_drafts_settle",  # S1066: an AI app's draft is never proposed
         "changes_mark_reviewed",
+        "changes_save_guard",  # S1073: the window's promotion line (R2-D11); an AI app's apply names a refused writer
         "secrets_set",
         "secrets_clear",
         "ai_provider_get",

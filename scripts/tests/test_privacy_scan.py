@@ -10,7 +10,6 @@ import base64
 import hashlib
 import io
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -394,27 +393,36 @@ class SecretEntropy(unittest.TestCase):
         findings, _ = ps.run(["a.py"], lambda p: text.encode(), [])
         self.assertIn("secret-entropy", [f.rule for f in findings])
 
+    def tool(self, body: str) -> Path:
+        """A shell script as the only `uv` on PATH for this test (S3004: the scan starts it as a process of its own);
+        it appends its arguments to the file returned. The batches' own tests: test_privacy_batches.py."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        uv, seen = Path(tmp.name) / "uv", Path(tmp.name) / "seen"
+        uv.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{seen}"\n{body}\n')
+        uv.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
     def test_network_verification_is_off(self) -> None:
-        seen: list[list[str]] = []
-
-        def fake_run(cmd, **kw):
-            seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout='{"results": {}}', stderr="")
-
-        with mock.patch.object(ps.subprocess, "run", fake_run):
+        seen = self.tool("echo '{\"results\": {}}'")
+        with self.assertRaises(ps.ToolError):  # a tool that does not say what it read is refused (S3004)
             ps.detect_secrets({"x.py": "x = 1\n"})
-        self.assertIn("--no-verify", seen[0])
+        self.assertIn("--no-verify", seen.read_text().splitlines())
 
     def test_the_tool_failing_is_an_error_never_a_pass(self) -> None:
-        failures = {
-            "missing environment": lambda cmd, **kw: (_ for _ in ()).throw(OSError("uv not found")),
-            "non-zero exit": lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="boom"),
-            "unreadable output": lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="not json", stderr=""),
-        }
-        for name, fake in failures.items():
-            with self.subTest(case=name), mock.patch.object(ps.subprocess, "run", fake):
+        for name, body in {"non-zero exit": "echo '{\"results\": {}}'; exit 1", "unreadable output": "echo not json",
+                           "no output": ":"}.items():
+            with self.subTest(case=name):
+                self.tool(body)
                 with self.assertRaises(ps.ToolError):
                     ps.detect_secrets({"x.py": "x = 1\n"})
+        with self.subTest(case="missing environment"):
+            self.tool(":").with_name("uv").unlink()
+            with self.assertRaises(ps.ToolError):
+                ps.detect_secrets({"x.py": "x = 1\n"})
 
     def test_main_exits_2_when_the_tool_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -499,15 +507,16 @@ class SecretEntropy(unittest.TestCase):
                 self.assertIn("secret-entropy", self.found(text, "conf.json"))
 
     def test_a_csp_hash_does_not_excuse_a_secret_on_its_line(self) -> None:
-        # The rest of the line is still scanned: one finding, the other value's.
+        # The rest of the line is still scanned: the other value is found (twice since S3005: the INI reading, now
+        # always looked at too, escapes its quotes).
         other = base64.b64encode(hashlib.sha256(b"a third test value").digest()).decode()
         text = f"'sha256-{self.B64}' token = \"{other}\"\n"
-        self.assertEqual(self.found(text, "conf.json"), ["secret-entropy"])
+        self.assertEqual(set(self.found(text, "conf.json")), {"secret-entropy"})
 
     def test_the_same_value_bare_beside_its_csp_form_stays_flagged(self) -> None:
         # S0169 self-mutation survivor: only the quoted form is excused, not its base64 part found elsewhere.
         text = f"'sha256-{self.B64}' token = \"{self.B64}\"\n"
-        self.assertEqual(self.found(text, "conf.json"), ["secret-entropy"])
+        self.assertEqual(set(self.found(text, "conf.json")), {"secret-entropy"})
 
     def test_the_accepted_residual_a_secret_in_csp_hash_form_passes(self) -> None:
         # @regression-guard. S0169 verifier round 1 F5: the owner accepted this residual ("It loosens the INV-23
@@ -593,16 +602,12 @@ class SecretEntropy(unittest.TestCase):
         self.assertEqual(len(got), len({(f.path, f.line) for f in got}))
 
     def test_the_lockfile_is_used(self) -> None:
-        seen: list[list[str]] = []
-
-        def fake_run(cmd, **kw):
-            seen.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout='{"results": {}}', stderr="")
-
-        with mock.patch.object(ps.subprocess, "run", fake_run):
+        seen = self.tool("echo '{\"results\": {}}'")
+        with self.assertRaises(ps.ToolError):  # a tool that does not say what it read is refused (S3004)
             ps.detect_secrets({"x.py": "x = 1\n"})
-        self.assertIn("--locked", seen[0])
-        self.assertLess(seen[0].index("--no-verify"), seen[0].index("--"))
+        args = seen.read_text().splitlines()
+        self.assertIn("--locked", args)
+        self.assertLess(args.index("--no-verify"), args.index("--"))
 
 
 class RunLinks(unittest.TestCase):

@@ -28,7 +28,7 @@ from app.importing.staging import StageRows
 from app.platform import sessions
 from app.platform.callers import Caller
 from app.platform.sessions import Answered
-from tests.api.support import body, client, create_app
+from tests.api.support import body
 from tests.importing.ofx_files import trn
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
@@ -244,9 +244,7 @@ def test_a_row_of_another_shape_refuses_the_whole_call(rig: SessionRig, bad: Any
 def test_a_text_no_answer_could_be_written_with_is_refused(rig: SessionRig) -> None:
     """A lone surrogate, which JSON's escape carries."""
     text = json.dumps(Rows(rig).payload([row("2026-03-04", "1.00", "\ud800")]))
-    r = client(create_app(lambda: rig.container), raise_app_exceptions=False).request(
-        "POST", f"/api/w/{K}/ops/{STAGE}", content=text, headers={"content-type": "application/json"}
-    )
+    r = rig.post_text(STAGE, text)
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
     assert rig.files() == {}
 
@@ -825,6 +823,7 @@ def test_a_repeat_of_a_file_an_earlier_build_read_is_answered(
         earlier.setattr(operations, "source_facts", without)
         rig.post("import.parse_file", call)
     assert rig.files()
+    rig.restart_app()  # this build
     assert rig.ok("import.parse_file", call)["source"]["read_by"] is None
 
 

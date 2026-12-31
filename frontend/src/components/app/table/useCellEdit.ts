@@ -13,6 +13,7 @@
 import { watch } from 'vue'
 
 import type { PostingChange } from '../editors/postingForm'
+import { showToast } from '../useToasts'
 import { editorMove, type EditorExit, type RowState } from './gridKeys'
 import type { TableProps } from './props'
 import type { TableBlock, TableColumn } from './types'
@@ -65,6 +66,12 @@ export function useCellEdit<B, L>(
     const column = cursor.activeColumn.value
     if (entry === undefined || column?.editor === undefined) return
     const line = cursor.lineIn(entry.id)
+    // S1067 (BL-1165): a cell the page holds read-only now says why, and opens no editor
+    const refused = props.readOnly?.(entry.block, column.scope === 'line' ? entry.lines[line] : undefined, column.id)
+    if (refused != null) {
+      showToast({ tone: 'info', title: refused })
+      return
+    }
     const original = column.editor.value(entry.block, column.scope === 'line' ? entry.lines[line] : undefined)
     editing.value = {
       blockId: entry.id,

@@ -342,10 +342,11 @@ def _lines(value: str) -> list[str]:
 
 def layered(text: str) -> tuple[set[str], set[str]]:
     """Every module the `kernel-layers` contract names (optional ones without their parentheses), and the slices' line:
-    the line of independent packages (`a | b`) just above `app.measures`."""
+    the line of independent packages (`a | b`) just below `app.mcp` (S2006, S2522: `app.builders | app.measures` sits
+    between it and `app.ops`)."""
     layers = _lines(_contract(text, "kernel-layers")["layers"])
     names = {m.strip().strip("()") for line in layers for m in line.split("|")}
-    slices = {m.strip() for m in layers[layers.index("app.measures") - 1].split("|")}
+    slices = {m.strip() for m in layers[layers.index("app.mcp") + 1].split("|")}
     return names, slices
 
 
@@ -384,7 +385,8 @@ def test_T9_a_new_package_in_no_layer_is_reported(tree: Path) -> None:
 def test_T9_a_slice_on_the_line_the_edge_may_import_is_reported() -> None:
     line = (
         "    app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing"
-        " | app.secrets | app.ai | app.metadata | app.agents | app.recipes\n"
+        " | app.secrets | app.ai | app.metadata | app.agents | app.recipes"
+        " | app.investments\n"
     )
     planted = CONTRACTS.replace(line, line.rstrip("\n") + " | app.reports\n", 1)
     assert planted != CONTRACTS

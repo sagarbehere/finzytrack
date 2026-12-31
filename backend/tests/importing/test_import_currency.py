@@ -220,6 +220,7 @@ def staged_only(rig: SessionRig, monkeypatch: pytest.MonkeyPatch, code: str) -> 
     with monkeypatch.context() as earlier:
         earlier.setattr(operations, "CASH", frozenset({code}))
         sent.ok(ROWS)
+    rig.restart_app()  # this build
     return sent
 
 

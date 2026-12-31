@@ -13,7 +13,7 @@ B.3 "Session store"; shared-layer §2.8; S0307).
   session);
 - `answers/<request_id>.json`: the answer of each applied call, written once after its line;
 - `session.json`: the snapshot (family, owner, state, revision, plan, sources with each segment's sizes,
-  times, `folded_through`, `unfolded`), **replaced** after each call.
+  times, `folded_through`, `unfolded`, `kept`), **replaced** after each call.
 
 **The commit point of a call is its edit line** (a create's: its folder renamed into place). After it come its answer
 file and the snapshot, each best effort: a failure there never turns the applied call's answer into an error, since
@@ -34,13 +34,13 @@ its own: a source's files are removed, and written anew by a retry with the same
 it: its folder or a name in it not of its kind (a link, a file where the answers folder belongs; F4, F11), its
 snapshot, the lines past the snapshot and the line before them (revisions rise by one past the snapshot and strictly
 throughout, RT-12), a named segment's files of other sizes than the snapshot names, the last line's answer file, and a
-log that is missing or lacks lines since the last fold (`_unbroken`, S1515 RT-2).
+log that is missing, lacks lines since the last fold (`_unbroken`, S1515 RT-2) or lacks one that fold kept (S1526).
 Every read and every write reads these, so the list, a get, a page and a stage agree. **Stated limits:** an earlier
 line damaged in place (its size kept; in a session with no sources, any) is read only by a page and a fold (a stage
 stays O(1), A-import B.2's cost table): a page refuses it whole, a fold that meets it leaves the session as it is, and
-a stage still appends, but not at the byte bound, where it needs the fold. The lines a fold kept (hand lines) are
-counted nowhere: one of them lost is not noticed. What a disk that refuses a sync and then a power loss can still
-cost (a create told as done; a call whose cut back was refused too): shared-layer §2.8 (RT2-2, RT2-4).
+a stage still appends, but not at the byte bound, where it needs the fold. What a disk that refuses a sync and then a
+power loss can still cost (a create told as done; a call whose cut back was refused too): shared-layer §2.8 (RT2-2,
+RT2-4).
 
 **A repeated `request_id`** (B-J13) answers the first answer and changes nothing: found by its answer file in O(1),
 or the last line when its file is missing, before the revision check, so a retry after a lost answer is never applied
@@ -51,13 +51,14 @@ session is `Unknown`. **A create's repeat** is found in the sessions of the very
 and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
 call; a call naming another `expected_revision` is `Stale`. **The owner** (the snapshot's `owner`, a line's `by`, an
 ended record's `owner`) is written as the caller codec's object (`app.platform.callers.caller_json`, the trail's shape;
-S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 5 (`FORMAT`; S1517: a
+S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 6 (`FORMAT`;
+S1526: an import's lines by hand and edits of postings, and `kept`, the log's size after a fold; S1517, format 5: a
 decision on an import's line; S1516, format 4: an import's texts and categories: an edit may hold operations an earlier
-build does not know, so that build finds the session not there, never without those edits) and reads formats 4 and 3
-(S1515: a source as its segments), of the same shape, format 2, whose source is one drafts
+build does not know, so that build finds the session not there, never without those edits) and reads formats 5 to 3
+(S1515: a source as its segments), of the same shape but `kept`, format 2, whose source is one drafts
 file (its one segment, under the same name), and format 1, whose owner is a list, `[kind, client, conversation, key]`
 (S1006) or three items with no key (before it). An earlier
-format's snapshot is written as format 5 by the session's next call before that call writes anything else, so an older
+format's snapshot is written as format 6 by the session's next call before that call writes anything else, so an older
 build finds a later format, never a line it cannot read. A line and an ended record carry no format and are read by
 the shape of their owner (a list is format 1's) and source. A snapshot of a higher format that
 holds the envelope every format keeps (an integer `format`, its folder's `id`, the store's `family`) is a later
@@ -89,7 +90,11 @@ edit log read once and each drafts file streamed (O(drafts + e)), the caller's s
 batch costs its own size. The call's line names the segment, so a batch is there whole or not at all; a segment no line
 or snapshot names is never read, and the source's next segment or the next fold removes it.
 
-**Hand lines** (`hand_lines`): the drafts that are only edits, on an id no source holds.
+**Hand lines** (`hand_lines`; `drafts` with `hand`; S1526): the drafts that are only edits, on an id no source holds.
+The edit that makes one says so (`Family.makes`), so they are read from the log alone, never told apart by reading the
+sources. They are in no source's count. The log is all that holds them, so the snapshot states its size after a fold
+(`kept`: the bytes of the lines the fold keeps, and of the log as it was, which a crash before its rewrite leaves), and
+a log of another size is damage (BL-1551).
 
 **The fold** (keyed by edit target): a page of drafts applies, to each draft in it, the ops of every line past
 `folded_through` that targets it, in revision order (O(page + e)). When the lines since the last fold, with
@@ -172,11 +177,11 @@ ANSWERS: Final = "answers"
 ENDED: Final = ".ended"
 ENDED_KEPT: Final = 256
 """How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
-FORMAT: Final = 5
+FORMAT: Final = 6
 """The session file's format this build writes. A new kind of edit raises it, whatever the family (S1516; shared-layer
-§2.8): 5, S1517's decisions; 4, S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines
-counted; format 2, S1035: the owner as the caller codec's object. It reads 1 to 4, and a higher one by its envelope as a
-later build's (`_newer`)."""
+§2.8): 6, S1526's lines by hand and edits of postings, with the log's size after a fold; 5, S1517's decisions; 4,
+S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines counted; format 2, S1035: the
+owner as the caller codec's object. It reads 1 to 5, and a higher one by its envelope as a later build's (`_newer`)."""
 SEGMENT_CHARGE: Final = 1 << 16
 """What each segment past a source's first counts toward the fold, in bytes: a source appended to in any batches costs
 at most this much rewriting per batch, and at the 64 MiB bound a session holds about a thousand segments at most."""
@@ -233,6 +238,8 @@ class Family:
     idle: timedelta | None = None
     """How long an AI caller's session may go untouched before a create of the same count releases it (S1012: the
     Transactions draft's "Release", the plan store's TTL); None: never by age (Import's D9). The window's never are."""
+    makes: Callable[[Any], bool] | None = None
+    """Whether one edit's ops make a draft no source holds (a hand line; the module's docstring); None: none does."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +284,9 @@ class View:
     touched: str
     folded_through: int = 0
     unfolded: int = 0
+    kept: tuple[int, int] | None = (0, 0)
+    """The log's size at the last fold: of the lines it keeps, and before its rewrite. None: a build that did not state
+    it folded the session."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -493,6 +503,7 @@ def _snapshot_json(v: View) -> dict[str, Any]:
         "touched": v.touched,
         "folded_through": v.folded_through,
         "unfolded": v.unfolded,
+        "kept": None if v.kept is None else list(v.kept),
     }
 
 
@@ -738,14 +749,17 @@ class SessionStore:
         source_ids: Collection[str],
         keep: Callable[[dict[str, Any]], T],
         stop: Callable[[], bool],
+        *,
+        hand: bool = False,
     ) -> list[T]:
-        """Every draft of the named sources, in the session's order and each source's, its edits folded in, given to
+        """Every draft of the named sources, in the session's order and each source's, and with `hand` the hand lines
+        after them, of the same state of the session; each with its edits folded in, given to
         `keep` and kept as it answers (O(drafts + e): the edit log read once, each drafts file streamed; S1510 fix
         round 2, SR-H1: a page read per hundred drafts read the whole log each time). `stop` is asked at each draft
         (`StoppedRead`). `Unreadable` as a page; none for a session `viewer` may not read."""
         if not valid_id(session_id):
             return []
-        return self._settled(session_id, partial(self._drafts, viewer, session_id, source_ids, keep, stop))
+        return self._settled(session_id, partial(self._drafts, viewer, session_id, source_ids, keep, stop, hand))
 
     def _drafts[T](
         self,
@@ -754,49 +768,50 @@ class SessionStore:
         source_ids: Collection[str],
         keep: Callable[[dict[str, Any]], T],
         stop: Callable[[], bool],
+        hand: bool,
     ) -> list[T]:
         loaded = self._load(session_id)
         if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
             return []
         v = loaded.view
         folder = self._root / session_id
-        ops = self._draft_ops(folder, v, after=v.folded_through)
         out: list[T] = []
-        for s in v.sources:
-            if s.source_id not in source_ids:
-                continue
+        held = [s for s in v.sources if s.source_id in source_ids]
+        ops, made = self._read_ops(folder, v, stop, sources=bool(held), hand=hand)
+        for s in held:
             for draft in _records(folder, s):
                 if stop():
                     raise StoppedRead
                 out.append(keep(self._folded(draft, ops)))
+        out.extend(keep(self._folded({"draft_id": target[2:]}, made)) for target in made)
         return out
 
     def hand_lines[T](
         self, viewer: Caller, session_id: str, keep: Callable[[dict[str, Any]], T], stop: Callable[[], bool]
     ) -> list[T]:
-        """The drafts kept only as edits, on a draft id no source holds (I6's hand lines), in the order of their first
-        edit, each with its edits folded into `{"draft_id": id}` and given to `keep`. Which ids no source holds is
-        read from the sources themselves, so with any draft edit in the log it costs O(drafts + e), as `drafts`.
-        `stop`, `Unreadable` and another caller's session as `drafts`."""
-        if not valid_id(session_id):
-            return []
-        return self._settled(session_id, partial(self._hand_lines, viewer, session_id, keep, stop))
+        """The drafts edits made (the module's docstring, "Hand lines"), in the order made, each with its edits folded
+        into `{"draft_id": id}` and given to `keep`: O(e), whatever the sources hold. `stop`, `Unreadable` and another
+        caller's session as `drafts`."""
+        return self.drafts(viewer, session_id, (), keep, stop, hand=True)
 
-    def _hand_lines[T](
-        self, viewer: Caller, session_id: str, keep: Callable[[dict[str, Any]], T], stop: Callable[[], bool]
-    ) -> list[T]:
-        loaded = self._load(session_id)
-        if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
-            return []
-        folder = self._root / session_id
-        # from the log's start: a fold keeps a hand line's edits there, with their revisions
-        ops = self._draft_ops(folder, loaded.view, after=0)
-        for s in loaded.view.sources if ops else ():
-            for draft in _records(folder, s):
-                if stop():
-                    raise StoppedRead
-                ops.pop(_target_of(draft), None)
-        return [keep(self._folded({"draft_id": target[2:]}, ops)) for target in ops]
+    def _read_ops(
+        self, folder: Path, v: View, stop: Callable[[], bool], *, sources: bool, hand: bool
+    ) -> tuple[dict[str, list[bytes]], dict[str, list[bytes]]]:
+        """With `sources` the ops of the sources' drafts, as `_draft_ops` past the last fold, and with `hand` those of
+        the drafts edits made, in the order made: from the log's start, where a fold keeps them. One pass over the log,
+        so a call that lands meanwhile is in both or in neither (S1526 fix round 1, F1)."""
+        ops: dict[str, list[bytes]] = {}
+        made: dict[str, list[bytes]] = {}
+        makes = self._family.makes if hand else None
+        for line in self._lines(folder, v.folded_through, after=0 if hand else v.folded_through):
+            if stop():
+                raise StoppedRead
+            for target, op in _edits_of(line):
+                if target in made or (makes is not None and is_draft_target(target) and makes(op)):
+                    made.setdefault(target, []).append(_dumps(op))
+                elif sources and is_draft_target(target) and line.r > v.folded_through:
+                    ops.setdefault(target, []).append(_dumps(op))
+        return ops, made
 
     def _draft_ops(
         self, folder: Path, v: View, *, after: int, stop: Callable[[], bool] = lambda: False
@@ -1366,7 +1381,9 @@ class SessionStore:
                 number = _next_number(s, *([added] if added is not None and added.source_id == s.source_id else []))
                 drafts = (self._folded(draft, ops) for draft in _records(folder, s, held))
                 made.append(_write_source(folder, NewSource(s.source_id, s.meta, drafts), stop, number))
-            after = replace(v, sources=tuple(made), folded_through=v.revision, unfolded=0)
+            size = files.size(folder / EDITS)
+            stays = sum(len(line) for line in self._kept(folder, v, held))
+            after = replace(v, sources=tuple(made), folded_through=v.revision, unfolded=0, kept=(stays, size))
             try:
                 self._snapshot(folder, after)  # the fold's commit point
             except files.NotDurable:
@@ -1381,20 +1398,16 @@ class SessionStore:
         for s in v.sources:
             for name in _names(s):
                 files.remove(folder, name)
-        self._drop_folded(folder, v, held)  # on a failure the old lines stay readable: `folded_through` skips them
+        files.replace(folder, EDITS, self._kept(folder, v, held))  # failed: `folded_through` skips the old lines
         return after
 
-    def _drop_folded(self, folder: Path, v: View, held: Collection[str]) -> None:
-        """The log rewritten, line by line, without the edits of the drafts the sources hold (`held`): those of other
-        targets, and of draft targets no source holds (RT-7), stay with their revisions."""
-
-        def kept() -> Iterator[bytes]:
-            for line in self._lines(folder, v.folded_through, after=0):
-                keep = [[t, ops] for t, ops in _edits_of(line) if t not in held]
-                if keep:
-                    yield _dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": keep}) + b"\n"
-
-        files.replace(folder, EDITS, kept())
+    def _kept(self, folder: Path, v: View, held: Collection[str]) -> Iterator[bytes]:
+        """The log, line by line, without the edits of the drafts the sources hold (`held`): those of other targets, and
+        of draft targets no source holds (RT-7), stay with their revisions."""
+        for line in self._lines(folder, v.folded_through, after=0):
+            keep = [[t, ops] for t, ops in _edits_of(line) if t not in held]
+            if keep:
+                yield _dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": keep}) + b"\n"
 
 
 def _foldable(folder: Path, v: View) -> bool:
@@ -1626,7 +1639,17 @@ def _view(raw: Any, session_id: str, family: str) -> View:
         touched=_text(snap.get("touched")),
         folded_through=_int(snap.get("folded_through")),
         unfolded=_int(snap.get("unfolded")),
+        kept=_kept_sizes(snap.get("kept")) if fmt == FORMAT else None,
     )
+
+
+def _kept_sizes(raw: Any) -> tuple[int, int] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(cast("list[object]", raw)) != 2:
+        raise Unreadable
+    stays, size = cast("list[object]", raw)
+    return _int(stays), _int(size)
 
 
 def _line(text: bytes) -> _Line:
@@ -1681,11 +1704,14 @@ def _unbroken(f: BinaryIO, v: View, last: _Line | None, end: int, *, counted: bo
     """`v` when the log's lines since the last fold run without a gap from `folded_through` + 1 to its revision, else
     `Unreadable` (S1515 RT-2: a log emptied, or short of whole lines, never reads as a session with fewer edits). O(1):
     those lines are the `unfolded` bytes before `end`, so a line lost anywhere among them moves their start off the line
-    the snapshot says is first. A session with no sources is asked for its last line only: nothing in it is folded, and
+    the snapshot says is first. Before them stands what the last fold kept, at the size the snapshot states
+    (`View.kept`; BL-1551). A session with no sources is asked for its last line only: nothing in it is folded, and
     each whole read of it finds a gap (`_streamed`, `_lines`). Formats 1 and 2 counted other bytes there; an earlier
     format is not `counted`: its lines are read one by one and counted, until its next call writes this format."""
     first = v.folded_through + 1
     if v.revision < first:
+        if v.kept is not None and end not in v.kept:
+            raise Unreadable
         return v
     if last is None or last.r != v.revision:
         raise Unreadable
@@ -1693,7 +1719,7 @@ def _unbroken(f: BinaryIO, v: View, last: _Line | None, end: int, *, counted: bo
         return v
     if counted:
         start = end - v.unfolded
-        if start < 0:
+        if start < 0 or (v.kept is not None and start not in v.kept):
             raise Unreadable
         f.seek(start)
         if _line(f.readline()).r != first:  # the rest of a line, met from its middle, does not read at all

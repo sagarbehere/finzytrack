@@ -3,7 +3,7 @@
 // reported as such; a new value from the page shows unless the box holds the user's own text; the calendar opens on the value's
 // month, else on the page's today (never the system clock), and its Today and a pick fill the box.
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, ref } from 'vue'
 
 import DateField from '../../../src/components/app/DateField.vue'
@@ -138,6 +138,28 @@ describe('[CAP-UI-DATE-PRESETS] [INV-07] the calendar', () => {
     expect(commits).toEqual(['2031-07-15'])
     expect((input(w).element as HTMLInputElement).value).toBe('2031-07-15')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('S1073 round 1 (V2): after a pick by the mouse, focus goes back to the box, never on to the calendar button', async () => {
+    const { w } = mountField(civil('2026-03-14'))
+    const button = w.get('button[aria-label="Choose a date for From"]').element as HTMLElement
+    await openCalendar(w)
+    let focused: unknown[] = []
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      const day = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [data-reka-calendar-cell-trigger]')].find(
+        (d) => d.textContent.trim() === '20' && !d.hasAttribute('data-outside-view'),
+      )
+      day?.click()
+      await settle()
+      await new Promise((r) => setTimeout(r, 50))
+      focused = [...spy.mock.contexts]
+    } finally {
+      spy.mockRestore()
+    }
+    // must not pass: the popover's own close putting focus on its button
+    expect(focused).not.toContain(button)
+    expect(document.activeElement).toBe(input(w).element)
   })
 
   it('a day picked in the grid fills the box and reports it', async () => {

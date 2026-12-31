@@ -105,7 +105,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 from uvicorn.server import ServerState
 from uvicorn.server import logger as uvicorn_log
 
-from app.accounts import checks, reconcile
+from app.accounts import check_edits, checks, reconcile
 from app.accounts import operations as accounts
 from app.agents import operations as agents
 from app.ai import operations as ai_ops
@@ -120,6 +120,8 @@ from app.changes import operations as changes
 from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.investments import layouts
+from app.investments import operations as investments
 from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
@@ -275,8 +277,11 @@ REGISTRY = Registry(
     + secrets_ops.OPERATIONS
     + ai_ops.OPERATIONS
     + metadata.OPERATIONS
+    + investments.OPERATIONS
+    + layouts.OPERATIONS
     + reconcile.OPERATIONS
     + checks.OPERATIONS
+    + check_edits.OPERATIONS
     + guide.OPERATIONS
     + agents.OPERATIONS
     + dashboards.OPERATIONS

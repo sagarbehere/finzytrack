@@ -89,6 +89,9 @@ export interface DataTableProps<B, L> {
   onSort?: ((sort: TableSort) => void) | null
   /** A kept, changed edit of a cell (cell mode; S0237). */
   onCommit?: ((edit: CellEdit) => void) | null
+  /** S1067 (BL-1165): why a cell takes no edit now (its row is being saved, it is deleted in the draft, a plugin's
+   * line), or null: an edit started there (a typed key, Enter, F2, ⌫, a double click) is refused with these words. */
+  readOnly?: ((block: B, line: L | undefined, columnId: string) => string | null) | null
   /** A paged read's two ends (S0226): the table asks for more as the view nears an end, and shows each end's state. */
   paging?: TablePaging | null
   /** The group of each block (S0249): a header row heads each run of a group's loaded blocks. */
@@ -130,6 +133,7 @@ export const TABLE_DEFAULTS = {
   sort: null,
   onSort: null,
   onCommit: null,
+  readOnly: null,
   paging: null,
   groupOf: null,
   cards: null,

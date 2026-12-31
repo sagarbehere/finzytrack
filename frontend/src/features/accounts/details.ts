@@ -12,8 +12,9 @@
 //   a sum the window may not make (S2007 I2). "Your check says" and "To agree, your ledger needs" are served facts.
 // - **Metadata** (MR13, ADR-0026): the keys the server recognises (`recognised`: the investment keys, by the spelling
 //   the ledger wrote) under "Investment details" with the vocabulary's labels; every other key under "Other details"
-//   as written. The window groups no key by its name (EP-23; S2007 I3): bank details, "Held at" and the description
-//   join their own groups when the vocabulary serves them (BL-2005). A list value is labelled only when it equals a
+//   as written. The window groups no key by its name (EP-23; S2007 I3): bank details and the description
+//   join their own groups when the vocabulary serves them. "Held at" (`institution`) is served since S3001 and shows
+//   under "Investment details" until it has its own group (BL-2005). A list value is labelled only when it equals a
 //   known value exactly (S2007 I4).
 import type {
   AccountBalance,

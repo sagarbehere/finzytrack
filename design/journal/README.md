@@ -2,6 +2,8 @@
 
 One file per slice: `<slice-id>.md`, where the slice ID is `S<nnnn>-<short-slug>` (e.g. `S0007-intent-table`). The commit messages of the slice carry its ID. Lookup order for "how did this change?": capability map → ADR → journal → `git log`.
 
+Cite a CI run by its link (`github.com/<owner>/<repo>/actions/runs/<id>`) or as `gh run view <id>`, never by its bare number in prose: the privacy scan reads 11 digits as an account number (IMP-0153).
+
 Template:
 
 ```

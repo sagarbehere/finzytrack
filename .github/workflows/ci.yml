@@ -330,10 +330,19 @@ jobs:
     # the lanes; serial times from the `-v` log's stamps; runners differ up to about 1.8 times): each file's slowest
     # run, summed per shard (an upper bound: the parts' slowest runs are not one run), with the slowest of the runs in
     # brackets: changes 21.9 (19.3), accounts 21.1 (20.9), transactions 20.7 (19.8), api with two importing parser
-    # files 21.6 (18.6), importing with query 21.6 (20.2), platform with ai and agents 21.9 (20.5), mcp-recipes 21.2
+    # files 21.6 (18.6), platform with ai and agents 21.9 (20.5), mcp-recipes 21.2
     # (19.1), transactions-list with workspaces and metadata 21.6 (19.5), api-callers with architecture 21.6 (19.5),
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
+    # S1524: twelve, as `importing` with query took 41.9 of its 60 minutes on lane/import at e3b3eb2c (40.6 of tests).
+    # S1522 since made its tests cheaper: that run's times per file, cut by what S1522 measured on the
+    # five files it names, give importing with query about 14 and importing-operations (most of the files whose tests call the
+    # operations through an app) about 14. The run at 5f738d3e: 13.7 and 28.2 (stage_rows 10.8 alone).
+    # S1525 moved drafts_decide (4.2) and parse_file (2.6) to importing: about 20.5 and 21.4 by that run.
+    # S1526: thirteen. `importing-drafts` takes drafts_decide and drafts_update (8.2) and S1526's add_blank and
+    # drafts_postings (about 4.2: their time here against those two's, at those two's Windows minutes): about 12.4,
+    # importing about 16.3 and importing-operations about 17.4.
     # S2523: mcp-recipes split in two, as it took 27.5 minutes on lane/dashboards at 0038bc6a (tests: mcp 9.1, recipes 16.8).
+    # S1072 (the merge of both): fourteen, S1526's thirteen with mcp-recipes split in two.
     # S2522: the ledger step's tests add about 4.5 to `recipes` (expected 21.3, by their share of its time on Linux).
     # S2524: `test_contained.py` and `test_contained_named.py` run some 600 dashboards (about 7 minutes of one Linux
     # CPU), so they have a shard of their own.
@@ -360,7 +369,11 @@ jobs:
           - shard: api
             paths: tests/api tests/importing/test_parse_match.py tests/importing/test_parse_tabular.py --ignore=tests/api/test_callers.py
           - shard: importing
-            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py
+            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py --ignore=tests/importing/test_stage_rows.py --ignore=tests/importing/test_drafts_update.py --ignore=tests/importing/test_import_currency.py --ignore=tests/importing/test_session_operations.py --ignore=tests/importing/test_drafts_totals.py --ignore=tests/importing/test_drafts_needs.py --ignore=tests/importing/test_caller_rename.py --ignore=tests/importing/test_one_app_per_test.py --ignore=tests/importing/test_drafts_decide.py --ignore=tests/importing/test_add_blank.py --ignore=tests/importing/test_drafts_postings.py
+          - shard: importing-operations
+            paths: tests/importing/test_stage_rows.py tests/importing/test_import_currency.py tests/importing/test_session_operations.py tests/importing/test_drafts_totals.py tests/importing/test_drafts_needs.py tests/importing/test_caller_rename.py tests/importing/test_one_app_per_test.py
+          - shard: importing-drafts
+            paths: tests/importing/test_drafts_update.py tests/importing/test_drafts_decide.py tests/importing/test_add_blank.py tests/importing/test_drafts_postings.py
           - shard: platform
             paths: tests/platform tests/ai tests/agents
           - shard: mcp

@@ -30,7 +30,7 @@ On success it prints one line per pushed ref for `check_staged.py --range` and `
     `next` (read with `git ls-remote` at the URL the push goes to, never from this clone's remote-tracking refs,
     which a commit can move); when the remote has none, FLOOR..LOCAL_SHA, where FLOOR is the commit that started
     v0.4 from an empty tree (so the legacy history below it is not read); the bare LOCAL_SHA (its whole history)
-    only when FLOOR is not below it. The findings already in v0.4's public history (three blobs and one commit
+    only when FLOOR is not below it. The findings already in v0.4's public history (six blobs and one commit
     message, by exact sha) are excused by `privacy_scan.HISTORY_BASELINE`, so FLOOR..HEAD passes on known history
     and refuses anything new (S0031 verifier R2-4);
   and, for a pushed annotated tag, `tag TAG_SHA` for it and for every tag object it points through (a tag of a
@@ -392,7 +392,8 @@ SCANNED = "scanned-tree"
 # scanners' imports): the two scanners, the module they import, the detect-secrets environment's definition (its
 # rules are its version's) and the MANIFEST; the owner's denylist, outside the repository, is keyed too.
 SCANNER_FILES = ("scripts/privacy_scan.py", "scripts/check_staged.py", "scripts/git_range.py",
-                 "scripts/secrets-scan/pyproject.toml", "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv")
+                 "scripts/secrets-scan/proven_scan.py", "scripts/secrets-scan/pyproject.toml",
+                 "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv")
 SCANNER_KEY = re.compile(r"[0-9a-f]{64}")
 SKIP, RUN = "skip", "run"
 MARK = "Gate: mid-slice"

@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
-import { settled, shortcutKeys, tabTo } from '../keys'
+import { settled, shortcutKeys, tabInto, tabTo } from '../keys'
 import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
@@ -301,10 +301,7 @@ test.describe('the trail’s errors (board 8)', () => {
         ;(window as unknown as { __activityServer: { changeLedger(): void } }).__activityServer.changeLedger()
       })
       await page.getByRole('heading', { name: 'Activity' }).focus()
-      for (let i = 0; i < 16; i++) {
-        await page.keyboard.press('Tab')
-        if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) break
-      }
+      await tabInto(page, grid.locator('tbody'), 16) // S2008 (BL-2009): fails here, not at the test's timeout
       // the trail is damaged once the scrolled page is drawn, inside the 1 s pause (watched in the page, not by the
       // test's slower polling)
       const damaged = page.evaluate(
