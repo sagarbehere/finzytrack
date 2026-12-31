@@ -333,7 +333,7 @@ Evidence: `review:L5`, `review:L5-verif`, `review:14`; index `review:99 §4.6`.
 | L5-10 | The recipe schema is strict (warn first) | Medium | WS-RECIPES | L-B | in-progress | — | `review:L5`; S2500: strict for format 3 from the start (owner Q4 (b), B-core B.3), the version 2 rule with BC3a |
 | L5-11 | Realized gains come from booking, including unannotated sales and fees | Medium | WS-RECIPES | L-Investments | open | L5.M6 | `review:L5` |
 | L5-12 | Budget views convert to the reporting currency | Medium | WS-RECIPES | L-B | open | — | `review:L5` |
-| L5-13 | Tabular steps keep currencies apart; pivot keeps duplicate cells | Low-Med | WS-RECIPES | L-B | open | — | `review:L5` |
+| L5-13 | Tabular steps keep currencies apart; pivot keeps duplicate cells | Low-Med | WS-RECIPES | L-B | done | `S2526` | `review:L5` |
 | L5-14 | One viz registry is the single source of chart types | Medium | WS-RECIPES | L-B | open | — | `review:L5` |
 | L5-15 | The dead TypeScript-recipe path is not carried over | Low-Med | WS-RECIPES | L-B | open | — | `review:L5` |
 | L5-17 | Widget settings are keyed per dashboard | Low | WS-RECIPES | L-B | open | — | `review:L5` |

@@ -7345,7 +7345,9 @@
               "RUN_DEADLINE",
               "INTERNAL",
               "NOT_THERE",
-              "OWN_STEP_WINS"
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -8120,7 +8122,9 @@
               "RUN_DEADLINE",
               "INTERNAL",
               "NOT_THERE",
-              "OWN_STEP_WINS"
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9196,7 +9200,9 @@
               "RUN_DEADLINE",
               "INTERNAL",
               "NOT_THERE",
-              "OWN_STEP_WINS"
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9242,24 +9248,43 @@
                   }
                 ],
                 "title": "Currency Column"
+              },
+              "day_column": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Day Column"
+              },
+              "additive": {
+                "title": "Additive",
+                "type": "boolean"
               }
             },
             "required": [
               "name",
               "type",
-              "currency_column"
+              "currency_column",
+              "day_column",
+              "additive"
             ],
             "title": "FrameColumn",
             "type": "object"
           },
           "FrameOut": {
-            "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+            "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s\ntable is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each\ntotal, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.",
             "properties": {
               "shape": {
                 "enum": [
                   "rows",
                   "row",
-                  "scalar"
+                  "scalar",
+                  "pivot"
                 ],
                 "title": "Shape",
                 "type": "string"
@@ -9270,6 +9295,16 @@
                 },
                 "title": "Columns",
                 "type": "array"
+              },
+              "pivot": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PivotOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "rows": {
                 "items": {
@@ -9300,6 +9335,7 @@
             "required": [
               "shape",
               "columns",
+              "pivot",
               "rows",
               "truncated"
             ],
@@ -9443,6 +9479,206 @@
               "label"
             ],
             "title": "OptionOut",
+            "type": "object"
+          },
+          "PivotCell": {
+            "properties": {
+              "column": {
+                "title": "Column",
+                "type": "integer"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "column",
+              "value"
+            ],
+            "title": "PivotCell",
+            "type": "object"
+          },
+          "PivotColumn": {
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key",
+                "x-ft-untrusted-cells": true
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Label",
+                "x-ft-untrusted-cells": true
+              },
+              "first_day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "First Day"
+              },
+              "last_day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Day"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "first_day",
+              "last_day"
+            ],
+            "title": "PivotColumn",
+            "type": "object"
+          },
+          "PivotLine": {
+            "description": "A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.",
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key",
+                "x-ft-untrusted-cells": true
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              },
+              "cells": {
+                "items": {
+                  "$ref": "#/$defs/PivotCell"
+                },
+                "title": "Cells",
+                "type": "array"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "key",
+              "currency",
+              "cells",
+              "total"
+            ],
+            "title": "PivotLine",
+            "type": "object"
+          },
+          "PivotOut": {
+            "description": "A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/PivotColumn"
+                },
+                "title": "Columns",
+                "type": "array"
+              },
+              "rows": {
+                "items": {
+                  "$ref": "#/$defs/PivotLine"
+                },
+                "title": "Rows",
+                "type": "array"
+              },
+              "totals": {
+                "items": {
+                  "$ref": "#/$defs/PivotLine"
+                },
+                "title": "Totals",
+                "type": "array"
+              },
+              "row_totals": {
+                "title": "Row Totals",
+                "type": "boolean"
+              },
+              "column_totals": {
+                "title": "Column Totals",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "rows",
+              "totals",
+              "row_totals",
+              "column_totals"
+            ],
+            "title": "PivotOut",
             "type": "object"
           },
           "RecipeIssue": {
@@ -9800,7 +10036,9 @@
               "RUN_DEADLINE",
               "INTERNAL",
               "NOT_THERE",
-              "OWN_STEP_WINS"
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"

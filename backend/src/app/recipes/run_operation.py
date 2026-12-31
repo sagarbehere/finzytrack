@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from functools import partial
 from typing import Annotated, Any, Final, Literal, Self
@@ -60,6 +61,7 @@ from app.recipes.usecases.run import (
     RecipeInvalid,
     RunLimits,
     Stopped,
+    column_out,
     run,
 )
 from app.recipes.usecases.store import Unknown
@@ -137,13 +139,61 @@ class FrameColumn(BaseModel, frozen=True):
     """Null when neither the recipe nor SQLite says what it holds."""
     currency_column: Untrusted | None
     """The column that names an amount's currency (or commodity) in its row."""
+    day_column: Untrusted | None
+    """For an amount held on one day (a balance), the column with that day: never add those of two days."""
+    additive: bool
+    """Whether its amounts may be added, those of one currency and one day; false also when nobody says, and when some
+    rows are totals of others."""
+
+
+Cell = Annotated[StrictStr | StrictBool | None, Field(json_schema_extra={"x-ft-untrusted-cells": True})]
+
+
+class PivotColumn(BaseModel, frozen=True):
+    key: Cell
+    label: Cell
+    """The key as it is shown."""
+    first_day: CivilDate | None
+    last_day: CivilDate | None
+    """The days its rows are of; null when the step does not say."""
+
+
+class PivotCell(BaseModel, frozen=True):
+    column: int
+    """Its column's place in `columns`."""
+    value: Cell
+    """Null when the amount is not known; a cell with nothing in it is not listed."""
+
+
+class PivotLine(BaseModel, frozen=True):
+    """A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null."""
+
+    key: Cell
+    currency: Untrusted | None
+    cells: list[PivotCell]
+    total: Cell
+    """The row's total; in `totals`, the grand total. Null when it is not known or there is none (below)."""
+
+
+class PivotOut(BaseModel, frozen=True):
+    """A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there."""
+
+    columns: list[PivotColumn]
+    rows: list[PivotLine]
+    totals: list[PivotLine]
+    row_totals: bool
+    column_totals: bool
+    """False when they would add what does not add up, such as balances of different days: then there are none."""
 
 
 class FrameOut(BaseModel, frozen=True):
-    """What a card draws: `row` has at most one row, `scalar` its value in the first column of one row."""
+    """What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s
+    table is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each
+    total, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total."""
 
-    shape: Literal["rows", "row", "scalar"]
+    shape: Literal["rows", "row", "scalar", "pivot"]
     columns: list[FrameColumn]
+    pivot: PivotOut | None
     rows: Annotated[list[list[StrictStr | StrictBool | None]], Field(json_schema_extra={"x-ft-untrusted-cells": True})]
     truncated: bool
     """Only the first rows are here (`ROWS_CAPPED`)."""
@@ -247,8 +297,9 @@ def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, chil
     ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, clock, contained)
     kinds = [KindRoots(kind=kind, accounts=list(ledger.roots[kind])) for kind in KINDS]
     if not is_ai_caller(ctx.caller):
-        return _output(ran, today.isoformat(), kinds, (), absent, checked.document, contained)
-    whole = _output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read), absent, checked.document, contained)
+        return _output(ran, today.isoformat(), kinds, (), absent, checked.document, contained, plain=False)
+    ledger_says = _of_the_ledger(ctx, read)
+    whole = _output(ran, today.isoformat(), kinds, ledger_says, absent, checked.document, contained, plain=True)
     return shortened(whole, checked.document, [card.place for card in ran.cards], AgentLimits(), contained)
 
 
@@ -369,10 +420,13 @@ def _param(one: Resolved, lists: _Lists) -> RunParam:
 def _frame(card: CardRun) -> FrameOut | None:
     if card.frame is None:
         return None
-    columns = [FrameColumn(name=c.name, type=c.type, currency_column=c.currency_column) for c in card.frame.columns]
+    columns = [FrameColumn(**column_out(one)) for one in card.frame.columns]
+    pivot = None if card.pivot is None else PivotOut.model_validate(card.pivot)
     # the cells are not validated again, as `query.sql`'s are not (BL-0384): the run wrote each of these kinds
-    rows: Any = card.rows
-    return FrameOut.model_construct(shape=card.frame.shape, columns=columns, rows=rows, truncated=card.truncated)
+    rows: Any = card.rows if pivot is None else []
+    return FrameOut.model_construct(
+        shape=card.frame.shape, columns=columns, pivot=pivot, rows=rows, truncated=card.truncated
+    )
 
 
 def _card(card: CardRun, lists: _Lists) -> CardOut:
@@ -406,11 +460,19 @@ def _output(
     absent: Sequence[Issue],
     doc: dict[str, Any],
     contained: Contained,
+    *,
+    plain: bool,
 ) -> RunOutput:
+    """The answer; `plain`, with a pivot as plain rows (an AI app's)."""
     lists = _Lists()
     params = [_param(one, lists) for one in ran.params]
     cards = [
-        contained.run("answer", ("widgets", one.place), partial(_card, one, lists), partial(_failed, one, doc))
+        contained.run(
+            "answer",
+            ("widgets", one.place),
+            partial(_card, replace(one, pivot=None) if plain else one, lists),
+            partial(_failed, one, doc),
+        )
         for one in ran.cards
     ]
     issues = [issue_out(one) for one in (*ledger, *ran.issues, *absent[:MAX_TOLD])]

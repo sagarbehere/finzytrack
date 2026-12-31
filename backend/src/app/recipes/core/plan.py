@@ -59,10 +59,6 @@ NOT_BUILT: Final = (
     ("ledger_keys", "convert"),  # BC12b
     ("ledger_keys", "tree"),  # B-boards' BB0
     ("account_keys", "meta"),
-    ("functions", "groupBy"),  # BC8, with the three below
-    ("functions", "appendTotal"),
-    ("functions", "runningSum"),
-    ("functions", "pivot"),
     ("functions", "joinBudgetActual"),  # BC14, BC15a and BC15b, with the rest
     ("functions", "joinByPeriod"),
     ("functions", "joinBudgetActualByPeriod"),

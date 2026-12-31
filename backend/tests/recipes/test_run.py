@@ -41,9 +41,10 @@ def test_a_card_gives_its_frame(rig: Rig) -> None:
     assert got["frame"] == {
         "shape": "rows",
         "columns": [
-            {"name": "currency", "type": "text", "currency_column": None},
-            {"name": "amount", "type": "money", "currency_column": "currency"},
+            {"name": "currency", "type": "text", "currency_column": None, "day_column": None, "additive": False},
+            {"name": "amount", "type": "money", "currency_column": "currency", "day_column": None, "additive": True},
         ],
+        "pivot": None,
         "rows": [["INR", "10.50"], ["USD", "4.25"]],
         "truncated": False,
     }

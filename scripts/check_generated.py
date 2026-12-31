@@ -94,6 +94,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "engine/uv.lock",
         ],
     ),
+    # The oracle of the dashboard functions that sum (S2526; INV-02): Beancount's own sums behind each of its random
+    # calls, over a random ledger the same script writes (backend/tests/recipes/test_sums_oracle.py).
+    "corpora/vectors/sums/sums.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_sum_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_sum_vectors.py", "corpora/vectors/sums/", "engine/uv.lock"],
+    ),
     # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
     # `@@` and cost under a cost total, which the window's display must equal
     # (frontend/tests/unit/domain/perUnit.oracle.test.ts).

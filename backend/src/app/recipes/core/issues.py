@@ -106,6 +106,8 @@ class Code(StrEnum):
     INTERNAL = "INTERNAL"
     NOT_THERE = "NOT_THERE"
     OWN_STEP_WINS = "OWN_STEP_WINS"
+    NOT_ADDITIVE = "NOT_ADDITIVE"
+    UNKNOWN_LEFT_OUT = "UNKNOWN_LEFT_OUT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +338,22 @@ def spec_for(code: Code) -> CodeSpec:
                 "warning",
                 'A card has a step "{id}" of its own too. Inside that card, "{id}" is the card\'s own step.',
                 "Give one of them another id.",
+            )
+        case Code.NOT_ADDITIVE:
+            # S2526 (BC8; B.4 "Columns are typed", B.7): `why` is ours, with the recipe's names in it
+            return CodeSpec(
+                code,
+                "error",
+                "These amounts cannot be added up: {why}.",
+                "Ask the step it reads for one day, or for the total itself, and add nothing here.",
+            )
+        case Code.UNKNOWN_LEFT_OUT:
+            # S2526 (BC8; the owner, 2026-12-31: "Total what is known, say so"): `count`, the amounts, never zero
+            return CodeSpec(
+                code,
+                "note",
+                "Amounts not known, so left out of the totals: {count}.",
+                "Find why they are not known, such as a holding with no price.",
             )
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])
