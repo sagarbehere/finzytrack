@@ -298,6 +298,7 @@ def _names(holder: dict[str, Any]) -> set[str]:
     return {param["name"] for param in params if "name" in param}
 
 
+A_CARD: Final = "card of this dashboard"
 MAX_TOLD: Final = 20
 """The most names of what is not there an answer lists; `issues_total` counts them all."""
 
@@ -307,20 +308,25 @@ def _not_there(checked: Checked, doc: dict[str, Any], asked: Asked) -> list[Issu
     so an edit of one card must not refuse the others. It is told and passed over; only a run of which no asked card is
     there is refused (`WIDGET_UNKNOWN`). A broken card's parameters are not known, so nothing is said of them."""
     own: dict[str, set[str] | None] = {}
+    at: dict[str, Parts] = {}
     for i, card in enumerate(doc["widgets"]):
         if "id" in card:
+            at.setdefault(card["id"], ("widgets", i))
             own.setdefault(card["id"], None if ("widgets", i) in checked.broken else _names(card))
     cards = sorted(asked.widgets or ())
     if cards and not own.keys() & set(cards):
         raise error(ErrorCode.WIDGET_UNKNOWN)
-    found = [(name, "card") for name in cards if name not in own]
-    found += [(name, "parameter") for name in asked.params if name not in _names(doc)]
+    there = _names(doc)
+    found: list[tuple[str, str, Parts]] = [(name, A_CARD, ()) for name in cards if name not in own]
+    found += [(name, "parameter of this dashboard", ()) for name in asked.params if name not in there]
     for card, given in asked.widget_params.items():
         if card not in own:
-            found.append((card, "card"))
+            found.append((card, A_CARD, ()))
         elif (names := own[card]) is not None:
-            found += [(name, "parameter") for name in given if name not in names]
-    return [issue(Code.NOT_THERE, (), name=name, what=what) for name, what in dict.fromkeys(found)]
+            found += [(name, "parameter of this card", at[card]) for name in given if name not in names]
+    return [
+        named(issue(Code.NOT_THERE, place, name=name, what=what), doc) for name, what, place in dict.fromkeys(found)
+    ]
 
 
 # -- the answer --------------------------------------------------------------------------------------------------------

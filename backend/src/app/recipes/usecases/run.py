@@ -65,7 +65,7 @@ from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.core.params import MAX_SENT, Ledger, Option, Resolved, bind, period_of, resolve, written
 from app.recipes.core.tokens import TOKEN, inner
 from app.recipes.usecases.arguments import arguments
-from app.recipes.usecases.check import MAX_ISSUES, PART_ISSUES, Checked, PartIssues, issue_size, named
+from app.recipes.usecases.check import MAX_ISSUES, PART_ISSUES, Checked, PartIssues, issue_size, named, of_the_control
 from app.recipes.usecases.contained import Contained, EndsAll
 from app.recipes.usecases.figures import figures
 from app.recipes.usecases.stage6 import gate_issue
@@ -192,17 +192,17 @@ class _Errors:
     cards: Mapping[int, Sequence[Issue]]
     steps: Mapping[int, Sequence[Issue]]
     params: Mapping[str, Issue]
-    period: Issue | None
-    """Why the dashboard's period has no dates: it names no parameter."""
+    period: Sequence[Issue]
+    """Why the dashboard's period has no dates: each name it gives that is no parameter."""
 
 
 def _errors(checked: Checked, doc: Obj, links: Iterable[Issue]) -> _Errors:
     cards: dict[int, list[Issue]] = {}
     steps: dict[int, list[Issue]] = {}
     params: dict[str, Issue] = {}
-    period: Issue | None = None
+    period: list[Issue] = []
     for (key, i), part in cast("Mapping[tuple[str, int], PartIssues]", checked.parts).items():
-        found = [one for one in part.listed_errors if key != "params" or not _of_the_control(one)]
+        found = [one for one in part.listed_errors if not of_the_control(one)]
         if not found:
             continue
         match key:
@@ -211,19 +211,13 @@ def _errors(checked: Checked, doc: Obj, links: Iterable[Issue]) -> _Errors:
             case "steps":
                 steps[i] = found
             case "period":
-                period = found[0]
+                period = found
             case _:
                 params.setdefault(doc["params"][i].get("name", ""), found[0])
     for one in links:
         if one.severity == "error":
             cards.setdefault(cast("int", one.at[1]), []).append(one)
     return _Errors(cards, steps, params, period)
-
-
-def _of_the_control(one: Issue) -> bool:
-    """A bound or a condition of a dashboard parameter's control that names no parameter: it changes no value (B.1), so
-    the cards that read the parameter answer."""
-    return one.code is Code.UNKNOWN_REF and one.at[2:3] in (("minParam",), ("maxParam",), ("showWhen",))
 
 
 @dataclass(slots=True)
@@ -316,7 +310,7 @@ def run(
     for i in cards:
         part = checked.parts.get(("widgets", i))
         if part is not None:
-            warnings[i] = [one for one in part.issues if one.severity == "warning"]
+            warnings[i] = [one for one in part.issues if one.severity == "warning" or of_the_control(one)]
             unlisted[i] = part.total - len(part.issues)
     for one in links:
         if one.severity == "warning":
@@ -409,9 +403,9 @@ class _Cards:
             )  # fmt: skip
             asks = [steps.params[name] for name in (steps.checked.param_deps or {}).get(card["id"]) or ()]
             found += [one.problem for one in (*own.values(), *asks) if one.problem is not None]
-            asks_period = self.errors.period
-            if asks_period is not None and plan.reads_period(doc, steps.shared, i, steps.checked.asked):
-                found.append(asks_period)
+            if self.errors.period:
+                asked = plan.period_names(doc, steps.shared, i, steps.checked.asked)
+                found += [one for one in self.errors.period if doc["period"][one.at[1]] in asked][:1]
             for place in reads:
                 found += _cannot_run(doc, steps.checked, self.errors, place)
             if not reads and not found:  # stage 3 has an error for it: never a card with nothing to say

@@ -9,6 +9,7 @@ passed (`app.mirror.schema_only.Passed.params`), the `{{params.…}}` tokens of 
 arguments, and the parameters its period names, wherever `{{period.…}}` or `:period_from` and `:period_to` stand. A
 card with a statement the gate did not pass, or a `bql` step (nothing names its parameters before BC17), has no known
 list. A shared step runs once, with the dashboard's values, whatever a card's own parameter of the same name says.
+A parameter called `period_from` or `period_to` is what SQL of that name reads, never the period (`params.bind`).
 
 `param_deps` names the dashboard's parameters only: a card's own parameter re-runs that card anyway. A card's own
 parameter hides the dashboard's of its name, unless it `inherits` it.
@@ -35,8 +36,8 @@ __all__ = [
     "not_built",
     "order",
     "param_deps",
+    "period_names",
     "reads",
-    "reads_period",
     "shared_steps",
     "step_at",
 ]
@@ -203,12 +204,16 @@ def _tokens(value: Json) -> Iterator[str]:
                 yield _PERIOD
 
 
-def _step_names(step: Obj, asked: tuple[str, ...] | None) -> frozenset[str] | None:
-    """What one step reads; None when nobody can say."""
+def _step_names(step: Obj, asked: tuple[str, ...] | None, given: Container[str]) -> frozenset[str] | None:
+    """What one step reads; None when nobody can say. `given`, the parameters it has a value of."""
     if step.get("kind") == "bql":
         return None
     if step.get("kind") == "sql":
-        return None if asked is None else frozenset(asked).union(_PERIOD for n in asked if n in _SQL_PERIOD)
+        return (
+            None
+            if asked is None
+            else frozenset(asked).union(_PERIOD for n in asked if n in _SQL_PERIOD and n not in given)
+        )
     return frozenset(_tokens({key: step.get(key) for key in ("args", "ledger")}))
 
 
@@ -219,15 +224,33 @@ def _with_period(names: frozenset[str], period: Json) -> frozenset[str]:
     return (names - {_PERIOD}).union(named)
 
 
-def reads_period(doc: Obj, shared: Mapping[str, Parts], widget: int, asked: Mapping[Parts, tuple[str, ...]]) -> bool:
-    """Whether the card reads the dashboard's period: in its own texts and steps when it states none, or through a
-    shared step; `asked`, the parameter names of each passed `sql` step's statement, by the step's place."""
-    card = _list(doc["widgets"])[widget]
-    own = not card.get("period")
-    if own and _PERIOD in _tokens({key: value for key, value in card.items() if key != "steps"}):
-        return True
-    places = (place for place in reads(doc, shared, widget) if own or len(place) == 2)
-    return any(_PERIOD in (_step_names(step_at(doc, place), asked.get(place)) or ()) for place in places)
+def _named(params: Json) -> frozenset[str]:
+    return frozenset(cast("str", p["name"]) for p in _list(params) if "name" in p)
+
+
+def _hidden(card: Obj) -> frozenset[str]:
+    """The names a card's own parameters hide of the dashboard's."""
+    return _named([p for p in _list(card.get("params")) if p.get("inherits") is not True])
+
+
+def period_names(
+    doc: Obj, shared: Mapping[str, Parts], widget: int, asked: Mapping[Parts, tuple[str, ...]]
+) -> frozenset[str]:
+    """The names the dashboard's period gives that the card needs of the dashboard: all of them through a shared step,
+    and in its own texts and steps, when it states no period, those its own parameters do not hide. `asked`, the
+    parameter names of each passed `sql` step's statement, by the step's place."""
+    card, dashboard = _list(doc["widgets"])[widget], _named(doc.get("params"))
+    own_given = dashboard | _named(card.get("params"))
+    mine = _PERIOD in _tokens({key: value for key, value in card.items() if key != "steps"})
+    lent = False
+    for place in reads(doc, shared, widget):
+        given = dashboard if len(place) == 2 else own_given
+        if _PERIOD in (_step_names(step_at(doc, place), asked.get(place), given) or ()):
+            lent, mine = lent or len(place) == 2, mine or len(place) != 2
+    names = _with_period(frozenset((_PERIOD,)), doc.get("period"))
+    if lent:
+        return names
+    return names - _hidden(card) if mine and not card.get("period") else frozenset()
 
 
 def param_deps(
@@ -241,7 +264,7 @@ def param_deps(
     the step's place, None for one the gate did not pass. A card without an id has no line, and of two with one id the
     first has it."""
     shared = _steps_of(doc, None)
-    dashboard = {cast("str", p["name"]) for p in _list(doc.get("params")) if "name" in p}
+    dashboard = _named(doc.get("params"))
     names: dict[Parts, frozenset[str] | None] = {}
     out: dict[str, tuple[str, ...] | None] = {}
 
@@ -250,9 +273,11 @@ def param_deps(
         texts_of_card = {key: value for key, value in card.items() if key != "steps"}
         own_names: set[str] = set(_with_period(frozenset(_tokens(texts_of_card)), period))
         shared_names: set[str] = set()
+        own_given = dashboard | _named(card.get("params"))
         for place in reads(doc, shared, i):
             if place not in names:  # a shared step is read once, whatever the cards that name it
-                names[place] = None if place in broken else _step_names(step_at(doc, place), asked.get(place))
+                given = dashboard if len(place) == 2 else own_given
+                names[place] = None if place in broken else _step_names(step_at(doc, place), asked.get(place), given)
             found = names[place]
             if found is None:
                 return
@@ -260,8 +285,7 @@ def param_deps(
                 shared_names |= _with_period(found, doc.get("period"))
             else:
                 own_names |= _with_period(found, period)
-        hidden = {cast("str", p["name"]) for p in _list(card.get("params")) if p.get("inherits") is not True}
-        out[wid] = tuple(sorted(dashboard & (shared_names | (own_names - hidden))))
+        out[wid] = tuple(sorted(dashboard & (shared_names | (own_names - _hidden(card)))))
 
     for i, card in enumerate(_list(doc.get("widgets"))):
         wid = card.get("id")

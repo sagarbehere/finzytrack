@@ -326,7 +326,7 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "warning",
-                '"{name}" is not a {what} of this dashboard now, so it was left out.',
+                '"{name}" is not a {what} now, so it was left out.',
                 "Read the dashboard again to see its cards and parameters.",
             )
         case Code.OWN_STEP_WINS:

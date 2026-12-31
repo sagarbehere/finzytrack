@@ -106,3 +106,30 @@
 - Changed expectations: `test_run_operation.py` (an unknown period name and an unknown value refuse nothing), `test_references.py` (a card's step with a shared one's id), `test_run_bounds.py` (a shared step has half of the memory).
 - Self-mutation, changed lines only: 17 loosening mutants, the unmutated code first; 14 killed. Of the 3 survivors one was a needless condition (the period's mistakes are now all the period's, markup in it too), and two (a value for a broken card told, a clash with a broken shared step told) got a test and are killed.
 - Not run: CI, any test on Windows or macOS, an acceptance flow (no screen changed).
+
+## Verifier, round 2
+- Round 2 (fresh), head da277a3e: PASS WITH FINDINGS (0 High, 0 Medium, 5 Low). Attacks: 1,116 breaks of random boards (0 differences in a part that does not read the broken one; the control on 56b9f669 fails), 65 good boards against the old code, 34 routes with 9 bodies each, two dashboards at once, hostile asked names, 17 mutants (6 survived). The orchestrator ran its scripts again on a copy: both of the (a) findings are as reported.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | a | A card's own parameter whose bound named a lost one stopped the card. Fixed: `test_r2_1_a_cards_own_parameters_bound_that_names_a_broken_one_does_not_stop_it`. |
+| R2-2 | Low | a | A card that makes the period's dates itself was stopped by the dashboard's broken period. Fixed: `test_r2_2_a_card_whose_own_parameters_make_the_period_never_reads_the_broken_one`. |
+| R2-3 | Low | d | `NOT_THERE` said "of this dashboard" of a card's parameter. It says of whom, and names the card: `test_r2_3_what_is_not_there_says_of_whom`. |
+| R2-4 | Low | e | A very large shared step that was whole is now cut. Stated in BL-2531. |
+| R2-5 | Low | c | Six surviving mutants: five have a test now (`NOT_THERE` for an AI app, `maxParam`, a bound of a wrong shape, a shared step under a card with its own period, the first of three clashes). The sixth, `_unread` without its 400, is dropped: nothing of ours raises another status with that cause. |
+
+## The owner, on round 2
+- Options note: asked in session, 2026-12-31, three options: "Fix both (Recommended)"; "Simplify, then fix" (a bound that names nothing becomes a warning everywhere, so the exception for it is removed, and such a dashboard could be saved); "Leave both, write them down". The owner: "Fix both (Recommended)".
+
+## Decisions, fix round 2
+- **One rule for a bound, wherever the parameter stands** (agent): `check.of_the_control` judges the dashboard's and a card's own alike. The card answers with the mistake listed on it, still an error of the document.
+- **Such a mistake is ranked behind a part's other errors** (agent): 20 issues of a part are kept, and 7 parameters with three wrong bounds each would have hidden the one that stops the card, which would then have run.
+- **What a card needs of the period is a set of names** (agent; `plan.period_names`), not yes or no: a card with its own year still reads a broken month, and says that one.
+- **A parameter called `period_from` or `period_to`** (agent): SQL binds it before the period's day, so neither the run nor `param_deps` counts the period for it. `param_deps` named the period's parameters for such a card before, so it was stopped by one that was broken and still had its name.
+
+## Hand-off, fix round 2
+- Tests first: 17 failed at da277a3e (the eleven new cases of R2-1 to R2-3 and the changed words of `NOT_THERE`); the tests of R2-5 but the AI app's pass there, as they should.
+- Must-not-pass tests: in round 2's table, and `test_r2_1_many_wrong_bounds_never_hide_what_stops_the_card`, `test_r2_2_a_card_that_makes_a_part_of_the_period_reads_the_rest`, `test_r2_2_a_parameter_called_as_the_periods_day_reads_no_period`, `test_a_bound_of_a_wrong_shape_still_stops_the_cards_that_read_the_parameter`, `test_of_three_parameters_with_one_name_the_first_clash_is_said`.
+- Self-mutation, changed lines only: 14 loosening mutants, the unmutated code first; 13 killed. The survivor (a shared step taken to see a card's own `period_from`) got a case in R2-2's test and is killed.
+- Contracts: none changed (`check_generated.py --all`). New regexes: none.
+- Not run: CI, any test on Windows or macOS, an acceptance flow (no screen changed).

@@ -212,10 +212,10 @@ def test_v2_what_is_asked_of_a_part_that_is_not_there_is_told_and_passed_over(ri
     )
     assert [(one["id"], one["frame"]["rows"]) for one in got["widgets"]] == [("good", [["2"]])]
     assert told_of(got) == [
-        ("NOT_THERE", {"name": "gone", "what": "card"}),
-        ("NOT_THERE", {"name": "q", "what": "parameter"}),
-        ("NOT_THERE", {"name": "r", "what": "parameter"}),
-        ("NOT_THERE", {"name": "lost", "what": "card"}),
+        ("NOT_THERE", {"name": "gone", "what": "card of this dashboard"}),
+        ("NOT_THERE", {"name": "q", "what": "parameter of this dashboard"}),
+        ("NOT_THERE", {"name": "r", "what": "parameter of this card"}),
+        ("NOT_THERE", {"name": "lost", "what": "card of this dashboard"}),
     ]
     assert (got["issues_total"], {one["severity"] for one in got["issues"]}) == (4, {"warning"})
     assert rig.refused(doc, widgets=["gone", "lost"])[1]["code"] == "WIDGET_UNKNOWN"
@@ -230,7 +230,7 @@ def test_v2_a_card_that_lost_its_id_blanks_no_open_dashboard(rig: Rig, bad: Any)
     doc = board(ok(), bad)
     got = rig.run(doc, widget_params={"bad": {"p": 1}})
     assert (got["widgets"][0]["status"], len(got["widgets"])) == ("ok", 2)
-    assert told_of(got) == [("NOT_THERE", {"name": "bad", "what": "card"})]
+    assert told_of(got) == [("NOT_THERE", {"name": "bad", "what": "card of this dashboard"})]
     assert [one["id"] for one in rig.run(doc, widgets=["good", "bad"])["widgets"]] == ["good"]
 
 
@@ -250,12 +250,133 @@ def test_v3_a_cards_own_step_wins_inside_it_and_the_clash_is_told_once(rig: Rig)
     )
 
 
-def test_a_parameters_bound_that_names_a_broken_one_stops_no_card(rig: Rig) -> None:
+LOST_BOUNDS: list[dict[str, Any]] = [
+    {"minParam": "low"},
+    {"maxParam": "low"},
+    {"showWhen": {"param": "low", "equals": 1}},
+]
+
+
+@pytest.mark.parametrize("bound", LOST_BOUNDS, ids=["min", "max", "show"])
+def test_a_parameters_bound_that_names_a_broken_one_stops_no_card(rig: Rig, bound: dict[str, Any]) -> None:
     """`minParam`, `maxParam` and `showWhen` are of the window's control and change no value (B.1)."""
-    bound = {"name": "p", "type": "number", "default": 4, "minParam": "low", "showWhen": {"param": "low", "equals": 1}}
-    got = rig.run(board(card("a", sql("s", "SELECT :p AS n")), params=[{**YEAR, "name": 5}, bound]))
+    given = {"name": "p", "type": "number", "default": 4, **bound}
+    got = rig.run(board(card("a", sql("s", "SELECT :p AS n")), params=[{**YEAR, "name": 5}, given]))
     assert (got["widgets"][0]["status"], got["widgets"][0]["frame"]["rows"]) == ("ok", [["4"]])
-    assert codes(got).count("UNKNOWN_REF") == 2  # said of the dashboard, and a save is refused
+    assert codes(got).count("UNKNOWN_REF") == 1  # said of the dashboard, and a save is refused
+
+
+# -- fix round 2: a card's own parameters ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bound", LOST_BOUNDS, ids=["min", "max", "show"])
+def test_r2_1_a_cards_own_parameters_bound_that_names_a_broken_one_does_not_stop_it(
+    rig: Rig, bound: dict[str, Any]
+) -> None:
+    own = {"name": "p", "type": "number", "default": 4, **bound}
+    got = rig.run(board(card("a", sql("s", "SELECT :p AS n"), params=[own]), ok(), params=[{**YEAR, "name": 5}]))
+    a, good = got["widgets"]
+    assert (a["status"], a["frame"]["rows"], codes(a), a["issues_total"]) == ("ok", [["4"]], ["UNKNOWN_REF"], 1)
+    (key,) = bound
+    assert a["issues"][0]["severity"] == "error"  # still a mistake of the document
+    assert a["issues"][0]["path"].startswith(f"/widgets/0/params/0/{key}")
+    assert (good["status"], codes(good)) == ("ok", [])
+
+
+def test_r2_1_many_wrong_bounds_never_hide_what_stops_the_card(rig: Rig) -> None:
+    """The first 20 issues of a part are kept: what stops the card is among them, whatever stands before it."""
+    bounds = {"minParam": "low", "maxParam": "low", "showWhen": {"param": "low", "equals": 1}}
+    many = [{"name": f"p{i}", "type": "number", "default": 1, **bounds} for i in range(20)]
+    last = {"name": "gone", "type": "number", "default": 1, "inherits": True}
+    a, good = rig.run(board(ok("a", params=[*many, last]), ok()))["widgets"]
+    assert (a["status"], a["issues"][0]["path"], a["issues_total"]) == ("error", "/widgets/0/params/20/inherits", 61)
+    assert good["status"] == "ok"
+    b, _ = rig.run(board(ok("b", params=many), ok()))["widgets"]
+    assert (b["status"], len(b["issues"]), b["issues_total"]) == ("ok", 20, 60)
+
+
+def test_a_bound_of_a_wrong_shape_still_stops_the_cards_that_read_the_parameter(rig: Rig) -> None:
+    given = {"name": "p", "type": "number", "default": 4, "minParam": 5}
+    reads, good = rig.run(board(card("a", sql("s", "SELECT :p AS n")), ok(), params=[given]))["widgets"]
+    assert (reads["status"], reads["issues"][0]["path"], good["status"]) == ("error", "/params/0/minParam", "ok")
+
+
+LOST_YEAR = [{"type": "number", "default": 2026}, {**YEAR, "name": "other"}, {**YEAR, "name": 5}, None]
+MONTH = {"name": "month", "type": "number", "default": 2}
+
+
+@pytest.mark.parametrize("lost", LOST_YEAR, ids=["no name", "renamed", "a number", "null"])
+def test_r2_2_a_card_whose_own_parameters_make_the_period_never_reads_the_broken_one(rig: Rig, lost: Any) -> None:
+    """A card's parameter hides the dashboard's of its name (B.1), so the period's dates in that card are its own."""
+    days, mine = "SELECT :period_from AS n", {**YEAR, "default": 2020}
+    cards = [
+        card("own", sql("s", days), params=[mine]),
+        card("text", sql("s", "SELECT 1 AS n"), params=[mine], helpText="{{period.to}}"),
+        card("named", sql("s", days), params=[{"name": "period_from", "type": "number", "default": 7}]),
+        card("reads", sql("s", days)),
+        card("shared", output="all", params=[mine]),
+        card("day", output="all", params=[{"name": "period_from", "type": "number", "default": 7}]),
+        card("lent", sql("s", days), params=[{**mine, "inherits": True}]),
+        card("apart", output="all", params=[mine], period={"year": "year"}),
+    ]
+    doc = board(*cards, params=[lost, MONTH], period={"year": "year", "month": "month"}, steps=[sql("all", days)])
+    got = {one["id"]: one for one in rig.run(doc)["widgets"]}
+    assert (got["own"]["status"], codes(got["own"])) == ("ok", [])
+    assert got["own"]["frame"]["rows"] == [["2020-02-01"]]
+    assert (got["text"]["status"], got["text"]["help"]["template"]) == ("ok", "2020-02-29")
+    assert (got["named"]["status"], got["named"]["frame"]["rows"]) == ("ok", [["7"]])
+    for wid in ("reads", "shared", "day", "apart"):  # a shared step has the dashboard's values
+        assert (got[wid]["status"], got[wid]["issues"][0]["path"]) == ("error", "/period/year"), wid
+    assert got["lent"]["status"] == "error"
+
+
+def test_r2_2_a_card_that_makes_a_part_of_the_period_reads_the_rest(rig: Rig) -> None:
+    """Both of the period's parameters lost their name: a card with its own year alone still reads the month."""
+    days = "SELECT :period_from AS n"
+    year, month = {**YEAR, "default": 2020}, {**MONTH, "default": 3}
+    cards = [
+        card("both", sql("s", days), params=[year, month]),
+        card("year", sql("s", days), params=[year]),
+        card("month", sql("s", days), params=[month]),
+    ]
+    both, one, other = rig.run(board(*cards, params=[None, 5], period={"year": "year", "month": "month"}))["widgets"]
+    assert (both["status"], both["frame"]["rows"]) == ("ok", [["2020-03-01"]])
+    assert (one["status"], [x["path"] for x in one["issues"]]) == ("error", ["/period/month"])
+    assert (other["status"], [x["path"] for x in other["issues"]]) == ("error", ["/period/year"])
+
+
+def test_r2_2_a_parameter_called_as_the_periods_day_reads_no_period(rig: Rig) -> None:
+    """The same with the period's parameter broken and still named: the plan says the card does not depend on it."""
+    day = {"name": "period_from", "type": "number", "default": 7}
+    c = card("c", sql("s", "SELECT :period_from AS n"), params=[day])
+    doc = board(c, ok(), params=[{**YEAR, "type": "zzz"}], period={"year": "year"})
+    rig.write(doc)
+    assert served(rig)["param_deps"][0] == {"widget": "c", "params": []}
+    got = rig.run(doc)["widgets"][0]
+    assert (got["status"], got["frame"]["rows"]) == ("ok", [["7"]])
+
+
+def test_r2_3_what_is_not_there_says_of_whom(rig: Rig) -> None:
+    """A dashboard's parameter given to a card that has none of the name: it is the dashboard's, and not that card's."""
+    a = card("a", sql("s", "SELECT :low AS n"), title="Food")
+    doc = board(a, ok("b"), params=[{**YEAR, "name": "low"}])
+    given: dict[str, Any] = {"params": {"q": 1}, "widget_params": {"a": {"low": 9}, "b": {"low": 9}, "gone": {"x": 1}}}
+    got = rig.run(doc, **given)
+    assert [(one["args"], one["path"], one["widget"]) for one in got["issues"]] == [
+        ({"name": "q", "what": "parameter of this dashboard"}, "", None),
+        ({"name": "low", "what": "parameter of this card"}, "/widgets/0", "Food"),
+        ({"name": "low", "what": "parameter of this card"}, "/widgets/1", "b"),
+        ({"name": "gone", "what": "card of this dashboard"}, "", None),
+    ]
+    assert got["widgets"][0]["frame"]["rows"] == [["2026"]]
+    agent = ran_as_agent(rig, doc, **given)
+    assert (agent["issues"], agent["issues_total"]) == (got["issues"], 4)
+
+
+def test_of_three_parameters_with_one_name_the_first_clash_is_said(rig: Rig) -> None:
+    p = {**YEAR, "name": "p"}
+    got = rig.run(board(card("a", sql("s", "SELECT :p AS n")), ok(), params=[p, p, p]))["widgets"]
+    assert ([one["path"] for one in got[0]["issues"]], got[1]["status"]) == (["/params/1/name"], "ok")
 
 
 def test_one_shared_step_never_takes_all_the_memory(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

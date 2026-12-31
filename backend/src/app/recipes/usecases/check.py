@@ -97,6 +97,7 @@ __all__ = [
     "check_value",
     "issue_size",
     "named",
+    "of_the_control",
 ]
 
 MAX_RECIPE_BYTES: Final = 512 * 1024
@@ -590,6 +591,8 @@ class _Listing:
             _trim(self.kept, MAX_ISSUES)
         part = _part_of(one)
         if one.severity != "note" and part is not None:
+            # behind the part's other errors, so that one which stops a card is never past the first `PART_ISSUES`
+            entry = ((2 * entry[0][0] + of_the_control(one), *entry[0][1:]), one)
             own, counts = self.parts.setdefault(part, ([], [0, 0]))
             counts[SEVERITIES.index(one.severity)] += 1
             own.append(entry)
@@ -606,6 +609,17 @@ class _Listing:
             _trim(own, PART_ISSUES)
         order = sorted(self.parts, key=lambda at: self.parts[at][0][0][0])
         return {at: [one for _, one in self.parts[at][0]] for at in order}
+
+
+def of_the_control(one: Issue) -> bool:
+    """A bound or a condition of a parameter's control, the dashboard's or a card's own, that names no parameter: it
+    changes no value (B.1), so the cards that read the parameter answer (S2524)."""
+    at = one.at[2:] if one.at[:1] == ("widgets",) else one.at
+    return (
+        one.code is Code.UNKNOWN_REF
+        and at[:1] == ("params",)
+        and at[2:3] in (("minParam",), ("maxParam",), ("showWhen",))
+    )
 
 
 def _trim(kept: list[tuple[Key, Issue]], most: int) -> None:
