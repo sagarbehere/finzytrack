@@ -15,7 +15,9 @@ import datetime
 from pathlib import Path
 
 import pytest
+from beancount import loader
 
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import pads
 from ledger_engine.ledger.core import source_edit as se
 from tests.ledger.balance_add_support import amt, prepare, req, write
@@ -237,3 +239,119 @@ def test_a_padding_the_plan_does_not_touch_is_not_read_even_when_not_told(tmp_pa
     main += "2024-01-01 open Assets:Other\n"
     got = fills(tmp_path, main, account="Assets:Other", amounts=[amt("0.00")])
     assert got == ()
+
+
+# ---- S1070 fix round 1 (verifier V2, V3; red team RT1-3) ------------------------------------------------------------
+
+LINES = "2020-01-01 open Assets:Cash\n2020-01-01 open Assets:Bank\n2020-01-01 open Equity:Opening\n"  # lines 1-3
+
+
+def _loaded(text: str) -> list[port.Directive]:
+    entries, _, _ = loader.load_string(text)
+    return entries
+
+
+def test_a_watched_pads_untold_fill_is_refused() -> None:
+    """V2: a fill the plan needs because its pad's account is watched (`balance.edit`/`delete`), not because it
+    inserted it, whose check is not told: refused, never skipped."""
+    entries = _loaded(
+        LINES
+        + "2020-01-02 pad Assets:Cash Equity:Opening\n"
+        + "2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+        + "2020-01-06 balance Assets:Bank  0.00 USD\n  lineno: 50\n"
+    )
+    with pytest.raises(pads.FillsUnknown):
+        pads.plan_fills(entries, frozenset(), frozenset({"Assets:Cash"}))
+    assert pads.plan_fills(entries, frozenset(), frozenset({"Assets:Bank"})) == ()  # not watched: not read
+
+
+def test_the_plans_own_check_at_a_place_another_check_claims_is_refused() -> None:
+    """V2: the plan's check (line 5, Beancount's own place) and an older check whose `lineno: 5` claims it."""
+    entries = _loaded(
+        LINES
+        + "2020-01-02 pad Assets:Cash Equity:Opening\n"  # line 4
+        + "2020-01-05 balance Assets:Cash  100.00 USD\n"  # line 5: the plan's
+        + "2020-01-06 balance Assets:Bank  0.00 USD\n  lineno: 5\n"
+    )
+    with pytest.raises(pads.FillsUnknown):
+        pads.plan_fills(entries, frozenset({("<string>", 5)}), frozenset())
+
+
+def test_the_plans_pad_is_new_whichever_of_its_twins_comes_first() -> None:
+    """V3: a user's pad whose `lineno: 5` claims the plan's pad's line, alike in day, account and source, comes first
+    among the padding's pads; the plan's pad is still the padding's, so its fill is listed as the plan's."""
+    entries = _loaded(
+        "2020-01-01 open Assets:Cash\n2020-01-01 open Equity:Opening\n"  # lines 1-2
+        "2020-01-02 pad Assets:Cash Equity:Opening\n  lineno: 5\n"  # lines 3-4
+        "2020-01-02 pad Assets:Cash Equity:Opening\n"  # line 5: the plan's
+        "2020-01-05 balance Assets:Cash  50.00 USD\n"
+    )
+    got = pads.plan_fills(entries, frozenset({("<string>", 5)}), frozenset())
+    assert [(f.amount, f.new_pad, f.new_check) for f in got] == [("50.00", True, False)]
+
+
+@pytest.mark.parametrize("claimed", ["pad", "check"])
+def test_an_older_entry_whose_filename_line_claims_the_plans_line_is_refused(tmp_path: Path, claimed: str) -> None:
+    """RT1-3: an older pad (or check) in an included file whose `filename:` line names the root file, at the very line
+    the plan's new pad (or check) lands on there: two entries claim one line the plan wrote, so which is the plan's is
+    not told, and the plan is refused by name (before S1070's round 1 the older one counted as the plan's: false
+    advice)."""
+    folder = tmp_path / "L"
+    folder.mkdir()
+    root = str(folder / "main.beancount")
+    main = (
+        'option "operating_currency" "EUR"\ninclude "bank.beancount"\n'  # the plan appends at line 4 (pad), 6 (check)
+    )
+    older = (
+        "2024-01-10 pad Assets:Savings Equity:Old\n" + f'  filename: "{root}"\n'  # line 4 of bank.beancount
+        if claimed == "pad"
+        else "2024-01-10 pad Assets:Savings Equity:Old\n; x\n"
+        + "2024-01-15 balance Assets:Savings  50.00 USD\n"  # line 6 of bank.beancount
+        + f'  filename: "{root}"\n'
+    )
+    bank = (
+        "2024-01-01 open Assets:Savings\n2024-01-01 open Equity:Old\n2024-01-01 open Assets:Bank EUR,USD\n"
+        + older
+        + ("" if claimed == "check" else "2024-01-15 balance Assets:Savings  50.00 EUR\n")
+        + "2024-01-01 open Equity:Adjustments\n2024-01-01 open Income:Salary\n"
+        + '2024-01-05 * "Employer" "pay"\n  Assets:Bank  100.00 EUR\n  Income:Salary  -100.00 EUR\n'
+    )
+    (folder / "main.beancount").write_text(main)
+    (folder / "bank.beancount").write_text(bank)
+    current = {str(folder / n): (folder / n).read_bytes() for n in ("main.beancount", "bank.beancount")}
+    got = prepare(root, current, req(amounts=[amt("130.00")], pad_from=PAD))
+    assert refused(got, "errors", "fills_unknown").path is None
+
+
+def test_an_older_pad_claiming_a_blank_line_inside_the_plan_is_not_the_plans(tmp_path: Path) -> None:
+    """RT1-3's near miss: the older pad's `filename:` line names the root file at line 5, the blank line between the
+    plan's pad (4) and check (6); no entry of the plan's begins there, so the older pad is not the plan's: its fill
+    of its own check is not listed, and the plan prepares."""
+    folder = tmp_path / "L"
+    folder.mkdir()
+    root = str(folder / "main.beancount")
+    (folder / "main.beancount").write_text('option "operating_currency" "EUR"\ninclude "bank.beancount"\n')
+    (folder / "bank.beancount").write_text(
+        "2024-01-01 open Assets:Savings\n2024-01-01 open Equity:Old\n2024-01-01 open Assets:Bank EUR,USD\n"
+        "; x\n"
+        "2024-01-10 pad Assets:Savings Equity:Old\n" + f'  filename: "{root}"\n'  # line 5 of bank.beancount
+        "2024-01-15 balance Assets:Savings  50.00 EUR\n"
+        "2024-01-01 open Equity:Adjustments\n2024-01-01 open Income:Salary\n"
+        '2024-01-05 * "Employer" "pay"\n  Assets:Bank  100.00 EUR\n  Income:Salary  -100.00 EUR\n'
+    )
+    current = {str(folder / n): (folder / n).read_bytes() for n in ("main.beancount", "bank.beancount")}
+    got = ok(prepare(root, current, req(amounts=[amt("130.00")], pad_from=PAD))).pads
+    assert [(f.account, f.amount, f.new_pad, f.new_check) for f in got] == [("Assets:Bank", "30.00", True, True)]
+
+
+@pytest.mark.parametrize(
+    ("text", "lines", "expected"),
+    [
+        ("a\n\n2024-01-31 pad A B\n\n2024-02-01 balance A 1 EUR\n", {3, 4, 5}, {3, 5}),
+        ('a\r\n2024-01-31 pad A B\r\n  memo: "x"\r\n', {2, 3}, {2}),  # a metadata line begins no entry
+        ("a\n", {7}, set[int]()),  # no such line
+    ],
+)
+def test_the_plans_entries_begin_on_their_dated_lines(text: str, lines: set[int], expected: set[int]) -> None:
+    got = pads.entry_heads({"/L/main": text}, frozenset(("/L/main", n) for n in lines))
+    assert got == {("/L/main", n) for n in expected}

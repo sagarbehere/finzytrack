@@ -25,9 +25,13 @@ result before the change) to find what changed.
 **Read from one reader** (`kernel.padding`, S1070): each padding transaction's pad and check by what Beancount states
 on it. A fill the plan needs (its pad or its check inserted, or its pad's account watched) whose check that reader
 cannot tell (two checks share its place, or none stands there) raises `FillsUnknown`, which the contract refuses by
-name (`fills_unknown`), never a fault and never a guess. The plan's inserted entries are told by Beancount's own place
-(`kernel.place.Place.of`): an entry whose place a user's `lineno:` or `filename:` line overrides is never the plan's
-(`balance.add` writes no metadata; `balance.edit` and `balance.delete` refuse such a target, `target_not_editable`).
+name (`fills_unknown`), never a fault and never a guess. The plan's own pads and checks are the loaded ones whose place
+(`kernel.place.Place.of`, a text file and an `int` line) is a line where an entry the plan wrote begins
+(`entry_heads`); the plan writes none whose place a metadata line overrides (`balance.add` writes no metadata;
+`balance.edit` and `balance.delete` refuse a target whose line a `lineno:` key claims, `target_not_editable`). An
+older entry whose `filename:` or `lineno:` line claims such a line is seen, not guessed: two loaded pads or checks at
+one of the plan's places make every fill there unknown (fix round 1, red team RT1-3). A claim of a line inside the
+plan's entry (a metadata line) is no entry's start and is not read as the plan's.
 
 **Asked for only by the producers that read them** (S1070, broad review BR-8): `semantic_diff.Produced.watch`
 None (every mutator but the balance checks') computes none.
@@ -36,6 +40,7 @@ None (every mutator but the balance checks') computes none.
 from __future__ import annotations
 
 import datetime
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -44,7 +49,7 @@ from ledger_engine.kernel import padding, place, values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import source_edit as se
 
-__all__ = ["Fill", "FillsUnknown", "inserted_lines", "plan_fills"]
+__all__ = ["Fill", "FillsUnknown", "entry_heads", "inserted_lines", "plan_fills"]
 
 
 class FillsUnknown(Exception):  # an answer, not a fault: the contract refuses it by name
@@ -94,21 +99,40 @@ def _place(meta: object) -> Place | None:
     return None if at is None else (at.path, at.line)
 
 
+def entry_heads(after: Mapping[str, str], lines: frozenset[Place]) -> frozenset[Place]:
+    """The lines of `lines` that begin a dated entry in the candidate texts (a digit in the first column): where
+    Beancount places each entry the plan wrote (its first line), never a metadata or comment line inside one (fix
+    round 1, red team RT1-3)."""
+    split = {path: text.split("\n") for path, text in after.items() if any(p == path for p, _ in lines)}
+    return frozenset(
+        (path, n) for path, n in lines if 0 < n <= len(split.get(path, ())) and split[path][n - 1][:1].isdigit()
+    )
+
+
 def plan_fills(
     entries: Iterable[port.Directive], inserted: frozenset[Place], watch: frozenset[str] = frozenset()
 ) -> tuple[Fill, ...]:
     """The plan's fills (the module's docstring), in the load's order; with `watch`, also every fill of a pad on one of
-    those accounts, whatever the plan inserted. Raises `FillsUnknown` for a fill it needs and cannot tell."""
+    those accounts, whatever the plan inserted. `inserted`: where the plan's entries begin (`entry_heads`). Raises
+    `FillsUnknown` for a fill it needs and cannot tell: its check not told, or a place of the plan's that two loaded
+    pads or checks claim (an older one's `filename:` or `lineno:` line naming the line the plan wrote)."""
+    loaded = list(entries)
+    claims = Counter(
+        at for e in loaded if isinstance(e, port.Pad | port.Balance) and (at := _place(e.meta)) in inserted
+    )
+    shared = {at for at, n in claims.items() if n > 1}
     out: list[Fill] = []
-    for p in padding.read(entries):
-        into, source = p.transaction.postings
-        new_pad = _place(p.pad.meta) in inserted
-        new_check = any(_place(c.meta) in inserted for c in p.checks)
+    for p in padding.read(loaded):
+        into, source = p.into, p.transaction.postings[1]
+        pad_places = {_place(q.meta) for q in p.pads}
+        check_places = {_place(c.meta) for c in p.checks}
+        new_pad = bool(pad_places & inserted)
+        new_check = bool(check_places & inserted)
         if not (new_pad or new_check or into.account in watch):
             continue
         check = p.check
-        if check is None:
-            msg = "which check a pad fills is not told: two checks share its place, or none stands there"
+        if check is None or (pad_places | check_places) & shared:
+            msg = "which check a pad fills is not told: two entries share its place, or no check stands there"
             raise FillsUnknown(msg)
         units = into.units
         if units is None:

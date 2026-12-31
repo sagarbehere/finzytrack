@@ -151,3 +151,87 @@ def test_the_reader_reads_only_what_beancount_states() -> None:
     (p,) = padding.read(moved)
     assert p.checks == ()
     assert p.check is None
+
+
+# ---- S1070 fix round 1 (verifier V1, red team RT1-1, RT1-2): each fact the reader matches has a case where only it
+# differs, so dropping it is seen. Expected values read off the ledger text and Beancount's `ops/pad.py`.
+
+
+def read_with_errors(text: str) -> tuple[padding.Padding, ...]:
+    """A load whose only errors are Beancount's "Unused Pad entry" (a twin pad that Beancount never uses)."""
+    entries, errors, _ = loader.load_string(OPENS + text)
+    assert [e.message for e in errors if e.message != "Unused Pad entry"] == []
+    return padding.read(entries)
+
+
+def test_two_checks_at_one_place_differing_only_in_account_are_not_told() -> None:
+    (p,) = read(
+        "2020-01-01 pad Assets:Cash Equity:Opening\n"
+        "2020-01-05 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+        "2020-01-05 balance Assets:Bank  0.00 USD\n  lineno: 50\n"
+    )
+    assert len(p.checks) == 2
+    assert p.check is None
+
+
+def test_two_checks_of_one_account_at_one_place_differing_only_in_day_are_not_told() -> None:
+    """The pad, dated after the first check, fills the second (2020-01-09); the first (passing, before any pad)
+    claims the same place. A fill names the check's day, so it is not told."""
+    (p,) = read(
+        "2020-01-05 balance Assets:Cash  0.00 USD\n  lineno: 50\n"
+        "2020-01-06 pad Assets:Cash Equity:Opening\n"
+        "2020-01-09 balance Assets:Cash  100.00 USD\n  lineno: 50\n"
+    )
+    assert p.check is None
+
+
+def test_two_pads_at_one_place_differing_only_in_day_are_told_apart() -> None:
+    got = read(
+        "2020-01-02 pad Assets:Cash Equity:Opening\n  lineno: 90\n"
+        "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        "2020-01-07 pad Assets:Cash Equity:Opening\n  lineno: 90\n"
+        "2020-01-09 balance Assets:Cash  15.00 USD\n"
+    )
+    assert sorted((p.transaction.date, [q.date for q in p.pads]) for p in got) == [
+        (D(2020, 1, 2), [D(2020, 1, 2)]),
+        (D(2020, 1, 7), [D(2020, 1, 7)]),
+    ]
+
+
+def test_two_pads_of_one_account_and_day_at_one_place_differing_only_in_source_are_told_apart() -> None:
+    """Beancount's later pad is the active one (the earlier is unused); the padding is its pad's only."""
+    (p,) = read_with_errors(
+        "2020-01-02 pad Assets:Cash Equity:Opening\n  lineno: 90\n"
+        "2020-01-02 pad Assets:Cash Equity:Other\n  lineno: 90\n"
+        "2020-01-05 balance Assets:Cash  10.00 USD\n"
+    )
+    assert [q.source_account for q in p.pads] == ["Equity:Other"] == [p.transaction.postings[1].account]
+
+
+def test_two_pads_of_one_day_and_source_at_one_place_differing_only_in_account_are_told_apart() -> None:
+    got = read(
+        "2020-01-02 pad Assets:Cash Equity:Opening\n  lineno: 90\n"
+        "2020-01-02 pad Assets:Bank Equity:Opening\n  lineno: 90\n"
+        "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        "2020-01-05 balance Assets:Bank  7.00 USD\n"
+    )
+    assert sorted((p.into.account, [q.account for q in p.pads]) for p in got) == [
+        ("Assets:Bank", ["Assets:Bank"]),
+        ("Assets:Cash", ["Assets:Cash"]),
+    ]
+
+
+def test_a_posting_a_plugin_adds_after_beancounts_two_is_not_read() -> None:
+    """Verifier V4: a plugin that appends a posting to Beancount's padding transaction leaves Beancount's two first
+    (the pad's account, then its source): the padding is still read (v0.2.2 paired it by place too)."""
+    entries, _, _ = loader.load_string(
+        OPENS + "2020-01-04 pad Assets:Cash Equity:Opening\n2020-01-05 balance Assets:Cash  50.00 USD\n"
+    )
+
+    def third(e: port.Directive) -> port.Directive:
+        if isinstance(e, port.Transaction) and e.flag == "P":
+            return e._replace(postings=[*e.postings, e.postings[1]._replace(account="Equity:Other")])
+        return e
+
+    (p,) = padding.read([third(e) for e in entries])
+    assert told(p) == (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))

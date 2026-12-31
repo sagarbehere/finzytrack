@@ -59,8 +59,8 @@
   padding result (`kernel/padding.py`) that the mirror and the contract both project from; the balance mutators refuse
   an unknown fill by name. *Example:* `2020-01-01 pad Assets:Cash Equity:Opening`, then `2020-01-05 balance
   Assets:Cash 100.00 USD` with the line `  lineno: 7` under it. Today adding an unrelated food expense is refused
-  "write refused, check failed"; after this slice it plans, and a balance check on Assets:Cash plans with the pad
-  named as filling the check of 2020-01-05.
+  "write refused, check failed"; after this slice it plans, and a new EUR balance check on Assets:Cash plans with the
+  2020-01-01 pad named as filling it (the pad is still active for EUR).
 - **Vertical design:** none (A-accounts B.4's `balance.*` rows unchanged; this is the engine's contract).
 - **Implements:** ADR-0067 (integrity blocks, accounting advises: advice must not block an integrity-neutral write),
   ADR-0008 as amended (the contract's steps; the fills are not one of them), ADR-0031's spirit (no "Beancount accepts
@@ -134,10 +134,10 @@
   under it, but that is its rule, not a fact the padding states; the reader matches only stated facts (place and
   commodity), so two checks at one place on unrelated accounts are "not told" rather than told by a rule we
   re-implement (mirror README: read Beancount's result, never re-derive it).
-- **The words of `PAD_FILLS_UNKNOWN`** (agent, for the owner's daily batch): "Finzytrack cannot tell which balance
-  check a pad fills here: two checks have the same place in the ledger files. Nothing was changed." Next step: "This
-  happens when balance checks carry lineno or filename metadata lines, or a plugin adds checks. Remove those lines,
-  then try again." One generic honest text (PROCESS.md §3.5 item 1).
+- **The words of `PAD_FILLS_UNKNOWN`** (agent, for the owner's daily batch; reworded in fix round 1, V6, so they are
+  true of every case): "Finzytrack cannot tell which balance check a pad fills here. Nothing was changed." Next step:
+  "This happens when balance checks or pads carry lineno or filename metadata lines, or when a plugin adds or changes
+  them. Remove those lines, then try again." One generic honest text (PROCESS.md §3.5 item 1).
 - **Fails on the base 60ff7490** (IMP-0128: a `git archive` tree of the base with the new and changed tests copied
   in; engine `PYTHONPATH=<tree>/engine/src:<tree>/engine`, `ledger_engine.__file__` in the tree; backend
   `PYTHONPATH=<tree>/backend/src:<tree>/backend`, `app.__file__` in the tree, and the real-engine file spawning the
@@ -190,3 +190,41 @@
   place, date or account) is no padding to the reader, as before (`plan_fills` and the mirror skip it); an entry with
   a user's `filename:` line naming a text that is no ledger file is never "the plan's" (`Place.of` reads it as a
   place in another file; no producer writes such a line); the backend's SQL pairing stays a second copy (BL-1190).
+
+## Verifier
+- Round 1, head 4f636ad8: PASS WITH FINDINGS (0 High, 2 Medium, 4 Low; scratch `s1070-verify1/`).
+- Data-safety red team round 1, head 4f636ad8: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low; scratch `s1070-rt1/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | c | Single-field mutants of the reader's check rule (account only, date only) and pad rule (date, source, account dropped) survived. Added one case per field to `test_padding.py`; all five mutants killed (fix round 1 mutants). |
+| V2 | Medium | c | No test of `watch` reaching an untold fill, nor of the plan's own check at a claimed place (P4, P5 survived). `test_pad_fills.py::test_a_watched_pads_untold_fill_is_refused`, `::test_the_plans_own_check_at_a_place_another_check_claims_is_refused`; P4, P5 killed. |
+| V3 | Low | b (implementer's reading: a wrong `new_pad` can drop the plan's fill) | `new_pad` read only the first of the padding's pads. Now any of them, as `new_check`; `::test_the_plans_pad_is_new_whichever_of_its_twins_comes_first`. |
+| V4 | Low | e | A plugin's extra posting on a padding made `pad_date` NULL (v0.2.2 paired it). The reader now reads Beancount's first two postings and ignores later ones (place and date alone would lose the source and account facts that tell twin pads apart, V1); a reordered padding stays unpaired, stated in the mirror README. `test_padding.py::test_a_posting_a_plugin_adds_after_beancounts_two_is_not_read`. |
+| V5 | Low | d | The intent table's `balance.add`/`edit`/`delete` refusal lists lacked `PAD_FILLS_UNKNOWN`. Added; `.md` regenerated. |
+| V6 | Low | d | A misnamed test and words true of one case only. Renamed, the brief's Assets:Cash example added as a test; the message reworded for every case. |
+| RT1-1 | Medium | c | Same as V1 (the check's account-only rule, m1). Covered by V1's cases. |
+| RT1-2 | Low | c | Same as V1 (the pad's date, source, account, m2-m4). Covered by V1's cases. |
+| RT1-3 | Low | b (pre-existing: false advice) | An older pad or check whose `filename:` line names a real ledger file at the plan's line counted as the plan's. The engine has no other link than metadata between a loaded entry and a line, so "the plan's" is now where an entry the plan wrote begins (`pads.entry_heads`), and two pads or checks claiming such a line make the fill unknown (`PAD_FILLS_UNKNOWN`), never guessed; `::test_an_older_entry_whose_filename_line_claims_the_plans_line_is_refused` (pad, check), `::test_an_older_pad_claiming_a_blank_line_inside_the_plan_is_not_the_plans`, `::test_the_plans_entries_begin_on_their_dated_lines`. |
+
+## Decisions, fix round 1
+Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 item 3; S1070's mechanisms had no round before).
+- **V4: Beancount's two postings, plugin's extras ignored** (agent): matching the pad by place and date alone keeps
+  more plugin shapes paired but drops two stated facts (the pad's account and source), which V1's and RT1-2's cases
+  need to tell two pads at one place apart. A reordered padding is a stated limit (mirror README).
+- **RT1-3: "the plan's" decided from the plan's own lines, with claims seen** (agent): a loaded entry carries no place
+  but its metadata, so it cannot be tied to a splice's line otherwise. Two narrowings, both stated facts: only lines
+  where an entry the plan wrote begins count (a dated line of the plan's text: Beancount places an entry at its first
+  line), and a line two loaded pads or checks claim is unknown (refused by name when a fill needs it), not guessed.
+  Stated limit kept: an entry with a `filename:` line naming a text that is no ledger file is never the plan's.
+
+## Hand-off, fix round 1
+- **Fails on the round's base 4f636ad8** (a `git archive` tree of 4f636ad8 with the changed test files copied in,
+  `PYTHONPATH` to it, `ledger_engine.__file__` in it): 8 failed (V4's posting case, V3's twin, RT1-3's two claims, the
+  blank-line near miss, `entry_heads`' three cases). V1's, RT1-2's and V2's cases pass there by design: they pin
+  behaviour 4f636ad8 already had, and their power is shown by the mutants below.
+- **Self-mutation on the changed lines and the reviewers' mutants** (plan `s1070/mut/engine-r1.toml`, run in a copy
+  with `PYTHONPATH` set to it, through `heavy_gate.py`): 12 tried, 12 killed (V1/RT1's `M1-check-account-only`,
+  `M2-check-date-only`, `M3-pad-no-date`, `M4-pad-no-source`, `M5-pad-no-account`; V2's `P4-watched-unknown-skipped`,
+  `P5-new-check-unknown-skipped`; `V3-new-pad-first-only`; `V4-exactly-two-postings`; RT1-3's `RT3-shared-ignored`,
+  `RT3-heads-every-line`, `RT3-heads-any-first-char`). No survivor. The backend changed only in words: no mutant.

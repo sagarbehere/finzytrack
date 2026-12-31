@@ -115,13 +115,26 @@ def test_an_account_edit_prepares_with_no_fills(tmp_path: Path, ledger: str) -> 
     assert got.pads == ()
 
 
-def test_a_balance_check_on_the_user_lineno_ledger_names_the_fill(tmp_path: Path) -> None:
-    """A-1's ledger through `balance.add` (the producer that asks): an older pad's fill of the told check is not the
-    plan's, so the plan prepares with no fill listed (before S1070, a fault)."""
+def test_a_balance_check_on_another_account_of_the_user_lineno_ledger_lists_no_fill(tmp_path: Path) -> None:
+    """A-1's ledger through `balance.add` (the producer that asks) on Assets:Bank: the older pad's fill of the told
+    check is not the plan's, so the plan prepares with no fill listed (before S1070, a fault)."""
     root, current = write(tmp_path, USER_LINENO)
     request = {"account": "Assets:Bank", "date": "2020-02-01", "amounts": [{"number": "0.00", "commodity": "USD"}]}
     got = prepare(root, current, balance_add.produce(se.Snapshot(current), {**request, "pad_from": None}, root))
     assert got.pads == ()
+
+
+def test_a_balance_check_the_older_pad_fills_on_the_user_lineno_ledger_names_the_fill(tmp_path: Path) -> None:
+    """The brief's example: A-1's ledger, a EUR check on Assets:Cash with no pad of its own. The 2020-01-01 pad is
+    still active for EUR (its only check was USD), so Beancount fills the new check from it: the fill is named, the
+    told USD check beside it is not the plan's (before S1070, a fault)."""
+    root, current = write(tmp_path, USER_LINENO)
+    request = {"account": "Assets:Cash", "date": "2020-02-01", "amounts": [{"number": "5.00", "commodity": "EUR"}]}
+    got = prepare(root, current, balance_add.produce(se.Snapshot(current), {**request, "pad_from": None}, root))
+    assert [
+        (f.pad_date.isoformat(), f.source, f.amount, f.commodity, f.check_date.isoformat(), f.new_pad, f.new_check)
+        for f in got.pads
+    ] == [("2020-01-01", "Equity:Opening", "5.00", "EUR", "2020-02-01", False, True)]
 
 
 ASKING = frozenset({balance_add.MUTATOR, balance_edit.EDIT, balance_edit.DELETE})

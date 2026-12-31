@@ -281,7 +281,8 @@ def _fills(entries: Sequence[port.Directive], applied: se.Applied, watch: frozen
     `fills_unknown`, never a fault."""
     texts = {p: b.decode("utf-8") for p, b in applied.files.items()}
     try:
-        return pads.plan_fills(entries, pads.inserted_lines(texts, applied.splices), watch)
+        heads = pads.entry_heads(texts, pads.inserted_lines(texts, applied.splices))
+        return pads.plan_fills(entries, heads, watch)
     except pads.FillsUnknown as unknown:
         raise _Stop(Refused("errors", FILLS_UNKNOWN, None, str(unknown))) from unknown
 

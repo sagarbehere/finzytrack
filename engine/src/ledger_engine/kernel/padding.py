@@ -15,9 +15,13 @@ worked out from Beancount's rule (which pad is active, which check fails).
   several that differ (two checks share one place: a user's `lineno:` or `filename:` line, a plugin's checks): it is
   not told, and `check` is None. A reader that needs it refuses (`ledger.core.pads.FillsUnknown`); it is never guessed.
 
-A transaction flagged `P` that does not have exactly two postings, or whose place no `pad` holds with its date and
-accounts, is no padding. Its readers: the mirror's `balance_assertions.pad_date` (`mirror.core.rows.pad_pairing`)
-and the write contract's fills (`ledger.core.pads.plan_fills`). The padding flag is read nowhere else
+Beancount's two postings are read where it puts them, first and second; a posting a plugin appends after them is not
+read (fix round 1, verifier V4: v0.2.2 paired such a padding by place, and so does this). A transaction flagged `P`
+with fewer than two postings, or whose place no `pad` holds with its date and accounts, is no padding; so is
+Beancount's padding whose postings a plugin reordered (stated limit, mirror README "Pad pairing").
+
+Its readers: the mirror's `balance_assertions.pad_date` (`mirror.core.rows.pad_pairing`) and the write contract's
+fills (`ledger.core.pads.plan_fills`). The padding flag is read nowhere else
 (`tests/architecture/test_kernel_homes.py`).
 """
 
@@ -79,9 +83,9 @@ def read(entries: Iterable[port.Directive]) -> tuple[Padding, ...]:
             checks.setdefault((at, e.amount.currency), []).append(e)
     out: list[Padding] = []
     for e in loaded:
-        if not isinstance(e, port.Transaction) or e.flag != PADDING or len(e.postings) != 2:
+        if not isinstance(e, port.Transaction) or e.flag != PADDING or len(e.postings) < 2:
             continue
-        into, source = e.postings
+        into, source = e.postings[0], e.postings[1]  # Beancount's two; a plugin's later ones are not read
         at = place.key(e.meta)
         its = tuple(
             p

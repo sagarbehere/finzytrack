@@ -1214,18 +1214,16 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.PAD_FILLS_UNKNOWN,
             ErrorClass.CONTRACT_REFUSED,
-            retryable=False,  # the same checks share the place the next time
-            # S1070 (broad review BR-8; owner triage 2026-12-31, "Yes"): Beancount's padding names its check by place
-            # and commodity only; two checks at one place (a `lineno:` or `filename:` metadata line, a plugin's checks),
-            # or none, cannot be told apart, so what a pad fills is not known and the change is not guessed
-            message=(
-                "Finzytrack cannot tell which balance check a pad fills here: two checks have the same place in the"
-                " ledger files. Nothing was changed."
-            ),
+            retryable=False,  # the ledger says the same the next time
+            # S1070 (broad review BR-8; owner triage 2026-12-31, "Yes"): Beancount's padding names its pad and check by
+            # place, date, accounts and commodity only; two entries at one place (a `lineno:` or `filename:` metadata
+            # line, a plugin's entries) or no check at that place leave what a pad fills unknown, so the change is not
+            # guessed. Fix round 1 (verifier V6): words true of each of those cases
+            message="Finzytrack cannot tell which balance check a pad fills here. Nothing was changed.",
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step=(
-                "This happens when balance checks carry lineno or filename metadata lines, or a plugin adds checks."
-                " Remove those lines, then try again."
+                "This happens when balance checks or pads carry lineno or filename metadata lines, or when a plugin"
+                " adds or changes them. Remove those lines, then try again."
             ),
             details=None,
             see=None,
