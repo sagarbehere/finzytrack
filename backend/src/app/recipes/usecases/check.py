@@ -455,13 +455,13 @@ def _is_part(at: Parts) -> bool:
 
 
 PERIOD: Final = ("period", 0)
-"""Where the dashboard's period keeps its own mistake: a name no parameter has. Only the cards that read the period
-have it; a period of a wrong shape is the frame's."""
+"""Where the dashboard's period keeps its own mistakes: a name no parameter has, or one that holds markup. Only the
+cards that read the period have them; a period of a wrong shape is the frame's, whose document is not answered."""
 
 
 def _part_of(one: Issue) -> Parts | None:
     """The part `one` stands in, or None for the frame's own."""
-    if one.at[:1] == ("period",) and one.code is Code.UNKNOWN_REF:
+    if one.at[:1] == ("period",):
         return PERIOD
     return one.at[:2] if _is_part(one.at[:2]) else None
 

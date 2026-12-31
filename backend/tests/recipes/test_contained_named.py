@@ -125,6 +125,7 @@ def test_a_broken_parameter_stops_the_cards_that_read_it_alone(rig: Rig, param: 
 def test_a_broken_cards_values_in_the_address_do_not_refuse_the_run(rig: Rig) -> None:
     bad = {**ok("bad"), "params": [{"name": 5}]}
     got = rig.run(board(ok(), bad), widget_params={"bad": {"p": 1}})
+    assert got["issues"] == []  # what its parameters are nobody can say, so nothing is said of the value
     assert [one["status"] for one in got["widgets"]] == ["ok", "error"]
 
 
@@ -281,8 +282,9 @@ def test_a_shipped_theme_that_fails_hides_no_other_and_the_fallback_neither(
 
 def test_a_broken_shared_step_never_takes_the_id_of_a_cards_own(rig: Rig) -> None:
     broken = {**sql("s", "SELECT 9 AS n"), "zzz": 1}
-    got = rig.run(board(ok(), card("reads", output="s"), steps=[broken]))["widgets"]
-    assert [one["status"] for one in got] == ["ok", "error"]
+    got = rig.run(board(ok(), card("reads", output="s"), steps=[broken]))
+    assert codes(got) == ["UNKNOWN_KEY"]  # no word of a clash: the mistake is the broken one's
+    assert [one["status"] for one in got["widgets"]] == ["ok", "error"]
 
 
 def test_a_reference_two_right_steps_answer_is_an_error_of_its_cards(rig: Rig) -> None:

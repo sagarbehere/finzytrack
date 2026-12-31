@@ -104,4 +104,5 @@
 - Tests first: 24 failed at 56b9f669, the three of the request's body for a missing import; the 500 itself was seen there by a script.
 - Must-not-pass tests: in the table above, and `test_a_parameters_bound_that_names_a_broken_one_stops_no_card`, `test_one_shared_step_never_takes_all_the_memory`.
 - Changed expectations: `test_run_operation.py` (an unknown period name and an unknown value refuse nothing), `test_references.py` (a card's step with a shared one's id), `test_run_bounds.py` (a shared step has half of the memory).
-
+- Self-mutation, changed lines only: 17 loosening mutants, the unmutated code first; 14 killed. Of the 3 survivors one was a needless condition (the period's mistakes are now all the period's, markup in it too), and two (a value for a broken card told, a clash with a broken shared step told) got a test and are killed.
+- Not run: CI, any test on Windows or macOS, an acceptance flow (no screen changed).
