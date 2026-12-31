@@ -6,8 +6,9 @@
 // Shift+Tab keep the text and move, Esc cancels, a press or focus elsewhere keeps the text; the text is handed back as
 // typed, never parsed here (the page's `edits.ts` reads it, as the plain editor's). A pick or Today fills the box and
 // the edit goes on (focus back in the box); Enter then keeps it. Keys and presses inside the calendar are the
-// calendar's: only a key in the box is the editor's, and the calendar's popup (DateField's `<id>-popup`, drawn in the
-// table's popup layer or in place) counts as inside the editor. "Today" is the app's (`useToday`, INV-07).
+// calendar's: the exit keys are read from the box itself (DateField's `boxKey`, never a listener on an ancestor,
+// which the calendar's keys drawn in place would also reach), and the calendar's popup (DateField's `<id>-popup`, drawn in
+// the landmark's popup layer or in place) counts as inside the editor. "Today" is the app's (`useToday`, INV-07).
 import { onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue'
 
 import DateField from '../DateField.vue'
@@ -35,14 +36,13 @@ function end(how: EditorExit | 'blur'): void {
   ended = true
   props.done(how, current)
 }
-const box = () => document.getElementById(boxId)
 /** Inside the editor: the box, its calendar button, or the calendar's popup wherever it is drawn. */
 function inside(el: EventTarget | null): boolean {
   if (!(el instanceof Node)) return false
   return wrap.value?.contains(el) === true || document.getElementById(`${boxId}-popup`)?.contains(el) === true
 }
+/** A key pressed in the box (DateField's `boxKey`): an exit ends the edit with the text the box holds. */
 function onKeydown(e: KeyboardEvent): void {
-  if (e.target !== box()) return // the calendar's keys (an in-place popup bubbles through here) are its own
   const how = exitOf(e)
   if (how === null) return
   e.preventDefault()
@@ -68,8 +68,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: the box's exit keys -->
-  <span ref="wrap" class="relative block" @keydown="onKeydown">
+  <span ref="wrap" class="relative block">
     <DateField
       :id="boxId"
       ref="field"
@@ -79,6 +78,7 @@ onBeforeUnmount(() => {
       :today="today()"
       :aria-label="props.label"
       class="border-primary ring-primary/20 -mx-2 -my-1 h-7 w-[calc(100%+1rem)] ring-3 shadow-none"
+      @box-key="onKeydown"
       @edit="(t: string) => (current = t)"
       @commit="(d) => (current = d ?? '')"
       @invalid="(t: string) => (current = t)"

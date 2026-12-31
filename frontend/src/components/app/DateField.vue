@@ -22,7 +22,8 @@
 // button. `edit` tells the page each text as typed (a form checks it live once its error shows, F2). Inside a form,
 // Enter reports the box and is left to the form, whose Enter submits it (F9a). No `maxlength`: a browser cuts a pasted
 // text silently (`2026-01-015` would become `2026-01-01`); a long text is refused like any text that is not a date.
-// S1073 (BL-1155): the grid's Date cell editor (`editors/DateCellEditor.vue`) starts the box with `focusBox`.
+// S1073 (BL-1155): the grid's Date cell editor (`editors/DateCellEditor.vue`) starts the box with `focusBox` and reads its
+// exit keys from `boxKey` (each key pressed in the box, before the field reads it).
 import { parseDate, type DateValue } from '@internationalized/date'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import {
@@ -73,7 +74,13 @@ const props = withDefaults(
   }>(),
   { inlineLabel: true, invalid: false, describedBy: null, revision: 0 },
 )
-const emit = defineEmits<{ commit: [value: CivilDate | null]; invalid: [text: string]; edit: [text: string] }>()
+const emit = defineEmits<{
+  commit: [value: CivilDate | null]
+  invalid: [text: string]
+  edit: [text: string]
+  /** S1073: a key pressed in the box, before the field reads it (a cell's editor takes its exit keys from here). */
+  boxKey: [e: KeyboardEvent]
+}>()
 
 const attrs = useAttrs()
 const ownId = useId()
@@ -161,6 +168,7 @@ function onInput(): void {
   emit('edit', text.value)
 }
 function onKey(e: KeyboardEvent): void {
+  emit('boxKey', e)
   // eslint-disable-next-line ft/keys-through-registry -- native: a combobox's popup opens on Alt+↓ (WAI-ARIA combobox)
   if (e.key === 'ArrowDown' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault()

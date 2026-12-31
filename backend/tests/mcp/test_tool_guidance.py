@@ -282,6 +282,7 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
         "transactions_of_targets",  # S1067: the window's draft rows (R2-D8); an AI app reads transactions_list
         "transactions_drafts_settle",  # S1066: an AI app's draft is never proposed
         "changes_mark_reviewed",
+        "changes_save_guard",  # S1073: the window's promotion line (R2-D11); an AI app's apply names a refused writer
         "secrets_set",
         "secrets_clear",
         "ai_provider_get",
