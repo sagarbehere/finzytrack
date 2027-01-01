@@ -373,7 +373,7 @@ class Reader:
         """The ledger's prices as of `today` (`app.mirror.prices.price_index`; S2532). `look`, which may raise to end
         it, is called all along."""
         try:
-            return price_index(self._path, today, look=look)
+            return price_index(self._path, today, look=look, in_order=True)
         except MemoryError:
             return MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
 

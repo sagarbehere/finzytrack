@@ -13,9 +13,9 @@ booking NONE).
 "2. A"). The price is `PriceIndex`'s: the last on or before the day, written either way, as written at 0 too:
 - each lot goes by its own cost's currency, as in Beancount, so a holding paid in two has a figure in each;
 - units without a cost beside lots go by the lots' currency, when those have one alone;
-- with no price in it, or no currency paid in, the newest price the ledger states (`PriceIndex.newest_on`). Two of one
-  day in two currencies are `Undecided`: nothing stated says which one counts (the owner's question, S2532), so there
-  is no value and no gain; a cost that is known needs no price (`totals`' `costs_alone`);
+- with no price in it, or no currency paid in, the newest price the ledger states (`PriceIndex.newest_on`). Of several
+  currencies priced on that day, the ledger's first default currency among them, else the one whose line comes last
+  (the owner, 2027-01-01: "as recommended for all 3");
 - with no price at all, the lots' cost, `valued_at_cost`; with no cost known either, the units in the commodity itself,
   neither `priced` nor at cost. Never 0, and never left out. A holding with some units without a cost has no cost that
   is known (below), so it is all its units in itself: 10 bought at 50 USD and 9 sold without `{}` are 1 unit, and its
@@ -36,7 +36,7 @@ kind in `tests/investments/test_valuation_oracle.py`.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Context, Decimal
@@ -45,17 +45,7 @@ from app.domain.investments.lots import AtCost, OpenLots
 from app.domain.money import exact_context, exact_sum
 from app.domain.prices import PriceIndex
 
-__all__ = ["Holdings", "Part", "Undecided", "Worth", "money", "nothing", "totals"]
-
-
-class Undecided(Exception):
-    """`commodity` has prices of one day, its newest, in several `currencies`, and the one paid in has none."""
-
-    def __init__(self, commodity: str, day: date, currencies: tuple[str, ...]) -> None:
-        super().__init__(commodity, day, currencies)
-        self.commodity = commodity
-        self.day = day
-        self.currencies = currencies
+__all__ = ["Holdings", "Part", "Worth", "money", "nothing", "totals"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,8 +54,8 @@ class Part:
 
     account: str
     commodity: str
-    value: Decimal
-    """Without a meaning when `undecided`."""
+    value: Decimal | None
+    """None: not asked for, the cost being known (`Holdings`' `costs_alone`)."""
     currency: str
     cost: Decimal | None
     """None: not known."""
@@ -76,12 +66,11 @@ class Part:
     priced: bool
     valued_at_cost: bool = False
     price_date: date | None = None
-    undecided: Undecided | None = None
 
     @property
     def unpriced(self) -> bool:
         """Whether it has neither a price nor a cost to be valued at."""
-        return not self.priced and not self.valued_at_cost and self.undecided is None
+        return self.value is not None and not self.priced and not self.valued_at_cost
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +112,7 @@ class _Paid:
     units: Decimal = field(default_factory=Decimal)
     cost: Decimal = field(default_factory=Decimal)
     unnumbered: int = 0
-    """The lots whose cost has no number."""
+    """The lots whose cost has no number, and the units without a cost."""
 
 
 class _Holding:
@@ -154,13 +143,25 @@ class _Holding:
 
 class Holdings:
     """The holdings some booked postings leave, a day at a time: `add` the postings up to a day, in the load's order,
-    then ask for its `parts`. `prices` and `is_money` are the ledger's."""
+    then ask for its `parts`. `prices`, asked at the first need of one, `is_money` and `default`, the default currencies
+    in their order, are the ledger's. With `costs_alone` nobody reads the values: a holding whose cost is known then
+    asks no price. One whose cost is not known does, for its value's currency is that of the total its cost is missing
+    from."""
 
-    __slots__ = ("_exact", "_held", "_is_money", "_prices")
+    __slots__ = ("_costs_alone", "_default", "_exact", "_held", "_is_money", "_prices")
 
-    def __init__(self, prices: PriceIndex, is_money: Callable[[str], bool]) -> None:
+    def __init__(
+        self,
+        prices: Callable[[], PriceIndex],
+        is_money: Callable[[str], bool],
+        default: Sequence[str],
+        *,
+        costs_alone: bool = False,
+    ) -> None:
         self._prices = prices
         self._is_money = is_money
+        self._default = default
+        self._costs_alone = costs_alone
         self._exact = exact_context()
         self._held: dict[tuple[str, str], _Holding] = {}
 
@@ -180,6 +181,11 @@ class Holdings:
         if units == 0:
             return []
         paid = tuple(currency for currency in held if currency is not None)
+        if self._costs_alone and not any(one.unnumbered for one in held.values()):
+            return [
+                Part(account, commodity, None, commodity, held[currency].cost, (currency,), None, priced=False)
+                for currency in paid
+            ]
         alone = paid[0] if len(paid) == 1 else None
         parts = [
             self._part(
@@ -195,7 +201,7 @@ class Holdings:
         ]
         if len(parts) == len(paid):
             return parts
-        if not parts[0].priced and parts[0].undecided is None:  # no price at all: so for every part
+        if not parts[0].priced:  # no price at all: so for every part
             return [Part(account, commodity, units, commodity, None, paid, None, priced=False)]
         return [replace(part, cost=None, gain=None) for part in parts]  # the lots' cost is of other units than are held
 
@@ -211,13 +217,10 @@ class Holdings:
     ) -> Part:
         costs = () if cost_currency is None else (cost_currency,)
         currency = paid_in
-        price = None if paid_in is None else self._prices.price_on(commodity, paid_in, day)
+        price = None if paid_in is None else self._prices().price_on(commodity, paid_in, day)
         if price is None:
-            newest = self._prices.newest_on(commodity, day, self._is_money)
-            if len(newest) > 1:
-                why = Undecided(commodity, newest[0][1].price_date or day, tuple(code for code, _ in newest))
-                return Part(account, commodity, units, commodity, cost, costs, None, priced=False, undecided=why)
-            currency, price = newest[0] if newest else (None, None)
+            newest = self._prices().newest_on(commodity, day, self._is_money, self._default)
+            currency, price = (None, None) if newest is None else newest
         if price is not None and currency is not None:
             value = self._exact.multiply(units, price.number)
             gain = self._exact.subtract(value, cost) if cost is not None and currency == cost_currency else None
@@ -242,18 +245,15 @@ class _Total:
     days: list[date] = field(default_factory=list[date])
 
 
-def totals(parts: Iterable[Part], *, costs_alone: bool = False) -> dict[str, Worth]:
-    """The total of `parts` in each currency one of them is valued or was paid in. A part that is `undecided` raises it,
-    unless only the costs are read (`costs_alone`) and its own is known."""
+def totals(parts: Iterable[Part]) -> dict[str, Worth]:
+    """The total of `parts` in each currency one of them is valued or was paid in."""
     by: dict[str, _Total] = {}
     for part in parts:
         holders = [by.setdefault(currency, _Total()) for currency in part.paid_in]
-        if part.undecided is None:
+        if part.value is not None:
             valued = by.setdefault(part.currency, _Total())
-            _value(valued, part)
+            _add_value(valued, part, part.value)
             holders.append(valued)
-        elif part.cost is None or not costs_alone:
-            raise part.undecided
         if part.cost is None:
             for one in holders:
                 one.cost_unknown = True
@@ -267,9 +267,9 @@ def totals(parts: Iterable[Part], *, costs_alone: bool = False) -> dict[str, Wor
     return {currency: _worth(one) for currency, one in by.items()}
 
 
-def _value(one: _Total, part: Part) -> None:
+def _add_value(one: _Total, part: Part, value: Decimal) -> None:
     one.valued = True
-    one.values.append(part.value)
+    one.values.append(value)
     one.priced = one.priced and part.priced
     if part.valued_at_cost:
         one.at_cost.add((part.account, part.commodity))

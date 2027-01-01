@@ -16,11 +16,14 @@ is the price of one `base` in `quote`:
 - **a direct price is given as written**, 0 or below too; an inverse has 28 digits, half to even, as Beancount's;
 - **no price is None**, never 0.
 
-`newest_on(base, day, is_money)` is for a reader nobody tells the currency (S2532): the prices of the newest day, on or
-before `day`, that the ledger states of `base`. In money, each is `price_on`'s, written either way (`price USD 1 USDT`).
+`newest_on(base, day, is_money, default)` is for a reader nobody tells the currency (S2532): the price of the newest
+day, on or before `day`, that the ledger states of `base`. In money, it is `price_on`'s, written either way
+(`price USD 1 USDT`).
 In another holding only a line that prices `base` itself counts, at its own day: `price SOL 0.002 BTC` says what a SOL
-is worth, and nobody holds BTC as 500 SOL, also when an older line once priced BTC in SOL. Two of them
-are two currencies priced on one day: which one counts is not chosen here.
+is worth, and nobody holds BTC as 500 SOL, also when an older line once priced BTC in SOL. **Of
+several currencies priced on that day** (the owner, 2027-01-01: "as recommended for all 3") the first of `default`, the
+ledger's default currencies in the order it lists them; when none of them is priced, the one whose line comes last in
+entry order, an inverse at its own line's place.
 
 **Beancount's `get_price` gives the same but for three differences** (`design/specs/kernel/vectors.md` "Prices in both
 directions"; `tests/domain/test_prices.py` holds each), all in a pair written in both directions, whose two lists it
@@ -34,8 +37,9 @@ merges into one by inverting the shorter:
 from __future__ import annotations
 
 import decimal
+from array import array
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -65,17 +69,23 @@ class Price:
     price_date: date | None
 
 
+type _Stated = tuple[date, Decimal, int]
+"""The day, the number and the place in entry order of the line a price comes from."""
+
+
 @dataclass(frozen=True, slots=True)
 class _Series:
     """The prices of one direction of a pair, one a day, by day."""
 
     days: list[date]
     numbers: list[Decimal]
+    places: Sequence[int]
+    """Each one's place in entry order; none when the index does not keep them."""
 
-    def on(self, day: date) -> tuple[date, Decimal] | None:
+    def on(self, day: date) -> _Stated | None:
         """The last on or before `day`."""
         at = bisect_right(self.days, day)
-        return (self.days[at - 1], self.numbers[at - 1]) if at else None
+        return (self.days[at - 1], self.numbers[at - 1], self.places[at - 1] if self.places else 0) if at else None
 
 
 type _Pairs = dict[tuple[str, str], _Series]
@@ -84,56 +94,75 @@ type _Pairs = dict[tuple[str, str], _Series]
 class PriceIndex:
     """The prices of one generation of the ledger as of `today` (the module's docstring)."""
 
-    __slots__ = ("_direct", "_invertible", "_others")
+    __slots__ = ("_direct", "_in_order", "_invertible", "_others")
 
-    def __init__(self, written: Iterable[WrittenPrice], today: date, look: Callable[[], None] | None = None) -> None:
-        """`written` in Beancount's entry order; `today`, the caller's civil day. `look`, which may raise to end it, is
+    def __init__(
+        self,
+        written: Iterable[WrittenPrice],
+        today: date,
+        look: Callable[[], None] | None = None,
+        *,
+        in_order: bool = False,
+    ) -> None:
+        """`written` in Beancount's entry order; `today`, the caller's civil day. `in_order` keeps each line's place,
+        which `newest_on` needs and `price_on` does not (a third more memory). `look`, which may raise to end it, is
         called for each pair once they are read."""
         last: dict[tuple[str, str], dict[date, Decimal]] = {}
-        for price in written:
+        places: dict[tuple[str, str], dict[date, int]] = {}
+        for place, price in enumerate(written):
             if price.day <= today:
                 last.setdefault((price.base, price.quote), {})[price.day] = price.number
+                if in_order:
+                    places.setdefault((price.base, price.quote), {})[price.day] = place
+        self._in_order = in_order
         self._direct: _Pairs = {}
         self._invertible: _Pairs = {}
         self._others: dict[str, dict[str, None]] | None = None
         for pair, by_day in last.items():
             if look is not None:
                 look()
-            days = sorted(by_day)
-            series = _Series(days, [by_day[day] for day in days])
+            place_of = places.pop(pair, {})
+            series = _series(by_day, place_of, sorted(by_day))
             self._direct[pair] = series
             if any(number.is_zero() for number in series.numbers):
-                days = [day for day in days if not by_day[day].is_zero()]
-                series = _Series(days, [by_day[day] for day in days])
+                series = _series(by_day, place_of, [day for day in series.days if not by_day[day].is_zero()])
             self._invertible[pair] = series
 
     def price_on(self, base: str, quote: str, day: date) -> Price | None:
         """What one `base` is worth in `quote` on `day`; None when no price says it."""
         if base == quote:
             return Price(Decimal(1), None)
+        stated = self._either_way(base, quote, day)
+        return None if stated is None else Price(stated[1], stated[0])
+
+    def _either_way(self, base: str, quote: str, day: date) -> _Stated | None:
         direct = _on(self._direct, (base, quote), day)
         inverse = _on(self._invertible, (quote, base), day)
         if inverse is not None and (direct is None or inverse[0] > direct[0]):
-            return Price(_inverted(inverse[1]), inverse[0])
-        return None if direct is None else Price(direct[1], direct[0])
+            return inverse[0], _inverted(inverse[1]), inverse[2]
+        return direct
 
-    def newest_on(self, base: str, day: date, is_money: Callable[[str], bool]) -> tuple[tuple[str, Price], ...]:
-        """The prices of `base` of the newest day on or before `day`, by currency (the module's docstring); none when
-        the ledger states none."""
-        newest: date | None = None
-        found: list[tuple[str, Price]] = []
+    def newest_on(
+        self, base: str, day: date, is_money: Callable[[str], bool], default: Sequence[str]
+    ) -> tuple[str, Price] | None:
+        """The newest price of `base` on or before `day` and its currency (the module's docstring); None when the ledger
+        states none."""
+        if not self._in_order:
+            msg = "this index does not keep the order of its lines"
+            raise ValueError(msg)
+        found: dict[str, _Stated] = {}
         for quote in self._paired().get(base, ()):
-            if is_money(quote):
-                price = self.price_on(base, quote, day)
-            else:
-                stated = _on(self._direct, (base, quote), day)
-                price = None if stated is None else Price(stated[1], stated[0])
-            if price is None or price.price_date is None or (newest is not None and price.price_date < newest):
-                continue
-            if newest is None or price.price_date > newest:
-                newest, found = price.price_date, []
-            found.append((quote, price))
-        return tuple(sorted(found, key=lambda one: one[0]))
+            stated = self._either_way(base, quote, day) if is_money(quote) else _on(self._direct, (base, quote), day)
+            if stated is not None:
+                found[quote] = stated
+        if not found:
+            return None
+        newest = max(stated[0] for stated in found.values())
+        of_day = {quote: stated for quote, stated in found.items() if stated[0] == newest}
+        quote = next((code for code in default if code in of_day), None)
+        if quote is None:
+            quote = max(of_day, key=lambda code: of_day[code][2])
+        return quote, Price(of_day[quote][1], newest)
 
     def _paired(self) -> Mapping[str, Iterable[str]]:
         """For each commodity, those a price line has it in a pair with, on either side; made at the first use."""
@@ -146,7 +175,12 @@ class PriceIndex:
         return self._others
 
 
-def _on(pairs: _Pairs, pair: tuple[str, str], day: date) -> tuple[date, Decimal] | None:
+def _series(by_day: Mapping[date, Decimal], place_of: Mapping[date, int], days: list[date]) -> _Series:
+    places = array("q", [place_of[day] for day in days]) if place_of else ()
+    return _Series(days, [by_day[day] for day in days], places)
+
+
+def _on(pairs: _Pairs, pair: tuple[str, str], day: date) -> _Stated | None:
     series = pairs.get(pair)
     return None if series is None else series.on(day)
 

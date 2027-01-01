@@ -17,8 +17,7 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
 - **Held on a day** (`HELD`): `value`, `cost` and `unrealized_gain` take accounts, days, closed accounts and metadata as
   a balance does, and a row's currency is the one they are in: a holding valued in EUR and paid in USD has a row in
   each. An empty cell is a figure not known, or none in that currency; it is never 0. `unpriced` names what has neither
-  a price nor a known cost and `at_cost` counts the holdings valued at cost, each on the last day that has any. Two
-  currencies priced on the newest day keep the value and the gain back, never a cost that is known.
+  a price nor a known cost and `at_cost` counts the holdings valued at cost, each on the last day that has any.
 - **Facts** (S2533). A flow counts the postings that meet all of `where`, and goes by their transaction's payee, by its
   tags and by the metadata keys of `keys`; a posting that does not say has a row of its own, its cell empty, and what
   reads the same in its column is one row. A posting
@@ -55,7 +54,7 @@ from typing import Final, Literal
 from app.domain.accounts import KINDS
 from app.domain.balances import HeldAt, PostingAmount, own_figures, per_commodity
 from app.domain.dates import MONTHS
-from app.domain.investments.valuation import Part, Undecided, Worth, money, nothing, totals
+from app.domain.investments.valuation import Part, Worth, money, nothing, totals
 from app.domain.money import exact_sum, negated, plain
 from app.measures.facts import Fact, FactType, MetaIs, Shown, Where, fact_of, meets, named, nearest, shown, type_of
 from app.measures.holdings import HeldOn, Market, NoReading
@@ -204,14 +203,7 @@ def measured(
     market = market or Market(reader, operating, today)
     rows = _Rows(ask, accounts, chosen, opens, reader, market, operating, today, tick)
     periods = rows.periods()
-    try:
-        found, cut = rows.rows(periods, limit)
-    except Undecided as one:
-        why = (
-            f"on {one.day.isoformat()} {one.commodity[:24]} has a price in {' and in '.join(one.currencies[:2])}, and"
-            " nothing says which one counts"
-        )
-        raise BadAsk("measure", why=why) from None
+    found, cut = rows.rows(periods, limit)
     scheduled, excluded = rows.after_today(periods)
     lines = tuple((*_labels(ask, period, group), *figures) for period, group, figures in found)
     return MeasuredRows(
@@ -570,7 +562,7 @@ class _Rows:
         out: dict[Group, Worth] = {}
         for row, found in parts.items():
             self._look()
-            out |= {(*row, currency): one for currency, one in totals(found, costs_alone=self.costs_alone).items()}
+            out |= {(*row, currency): one for currency, one in totals(found).items()}
         return out
 
     def _held_on(self, periods: Sequence[Period | None]) -> HeldOn:
@@ -581,7 +573,7 @@ class _Rows:
             for (name, code), first in self.accounts.first.items()
             if name in self.held and first <= last.isoformat() and not self.market.is_money(code)
         }
-        return self.market.held(sorted(self.held), sorted(codes), last, self.tick)
+        return self.market.held(sorted(self.held), sorted(codes), last, self.tick, costs_alone=self.costs_alone)
 
     def _note(self, parts: Iterable[Part], day: date) -> None:
         """Keeps what the card says of holdings without a price."""

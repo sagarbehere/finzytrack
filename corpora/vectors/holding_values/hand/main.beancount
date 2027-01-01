@@ -182,7 +182,7 @@ option "operating_currency" "USD"
 2024-05-18 price XBT 20 ETH
 2024-06-18 price XBT 60000 USD
 2024-07-18 price ETH 0.05 XBT
-; two currencies on the newest day, and paid in a third
+; two currencies on the newest day, and paid in a third: the default one
 2024-01-01 open Assets:Tied
 2024-05-19 * "Buy"
   Assets:Tied   10 TIE {70 GBP}

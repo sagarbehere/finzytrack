@@ -46,6 +46,8 @@ def price_index(
     late: Callable[[], bool] | None = None,
     steps: int = 0,
     look: Callable[[], None] | None = None,
+    *,
+    in_order: bool = False,
 ) -> PriceIndex | MirrorUnavailable:
     """The prices of the mirror file `path` as of `today`. Two ways to end the read early: `late` is asked every `steps`
     steps of SQLite, and once it says so the read ends with SQLite's own interrupt (`sqlite3.OperationalError`);
@@ -61,7 +63,7 @@ def price_index(
         if late is not None:
             con.set_progress_handler(late, steps)
         require_table(con, "m_prices")
-        return PriceIndex(_written(con.execute(PRICES_SQL), look), today, look)
+        return PriceIndex(_written(con.execute(PRICES_SQL), look), today, look, in_order=in_order)
     except NotAMirrorError as e:
         return MirrorUnavailable("not_a_mirror", str(e))
     except sqlite3.Error as e:

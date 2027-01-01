@@ -1,5 +1,5 @@
 """Generate the oracle of what holdings are worth (S2532; INV-02; I-investments Finance meaning 1-4 and B.2a; the
-owner's decision of 2027-01-01, "2. A"): Beancount's own `units`, `cost()` and `value()` of every holding, and the
+owner's decisions of 2027-01-01, "2. A" and the one below): Beancount's own `units`, `cost()` and `value()` of every holding, and the
 figures the definitions give, written here from the specs and apart from the product (this file imports nothing of it).
 
 **The definitions, read for each case** (fix round 1: the first version shared two mistakes with the product):
@@ -9,7 +9,9 @@ figures the definitions give, written here from the specs and apart from the pro
 - *A price of a commodity* is a `price` line of it. The inverse is a way to read a rate of a pair somebody asks for, or
   of money; a line that prices another holding is none of this one's. So "the newest price" walks the lines
   (`stated`), and asks Beancount's price map nothing.
-- *Two currencies on the newest day*: no figure, but a recorded cost still is one ("UNDECIDED").
+- *Two currencies on the newest day*, when the currency paid in does not decide (the owner, 2027-01-01, "as recommended
+  for all 3"): the default currency (`operating_currency`) if one of the prices is in it; of several, the first one
+  listed; if none is, the line that comes last in the ledger, in Beancount's order of its entries.
 
 - `answers`: for each ledger, day, account and commodity: bean-query's units, its `cost(sum(position))` and its
   `value(sum(position), <day>)`, and the figures the definitions give, by currency (`FACTS`, in a line). Where the two differ, `kinds` says
@@ -60,13 +62,14 @@ KINDS = {
     "valued at cost": "Beancount gives the units; there is no price",
     "no recorded cost, priced": "Beancount gives the units; the newest price, or the lots' currency beside lots",
     "no recorded cost": "Beancount's cost is the units themselves; here it is not known",
-    "two currencies on the newest day": "no figure here but the cost; Beancount gives the units",
     "nothing held": "Beancount keeps positions whose units come to 0, with a cost",
 }
 SHAPES = {
     "no price, and some units without a cost": "lots valued at cost would be more units, or fewer, than are held",
     "a newer line prices the other holding of the pair": "read the other way round it would be the newest price",
-    "two currencies on the newest day": "and the currency paid in does not decide",
+    "two currencies on the newest day: the default one": "one is a default currency, and not the last line",
+    "two currencies on the newest day: the first default one": "both are, and the first listed is not the last line",
+    "two currencies on the newest day: the last line": "none is, and the currency paid in has no price",
 }
 type Money = dict[str, Decimal]
 type Figures = dict[str, dict[str, Any]]
@@ -88,10 +91,11 @@ DAYS = {
     ),
 }
 SEED = 2532
-DRAWN = ("one", "two", "three")
+DRAWN = {"one": ("USD",), "two": ("USD", "EUR"), "three": ()}
+"""Their default currencies, in their order."""
 ENTRIES = 180
 FIRST = datetime.date(2024, 1, 1)
-STEPS = 40
+STEPS = 30
 
 
 def text(number: Decimal) -> str:
@@ -121,6 +125,7 @@ class Ledger:
             raise SystemExit(msg)
         self.bql = beanquery.connect("beancount:", entries=self.entries, errors=errors, options=options)
         self.lines = [e for e in self.entries if isinstance(e, data.Price)]
+        self.operating: list[str] = options["operating_currency"]
         self.shapes: set[str] = set()
         """Those of the holding last asked for."""
 
@@ -130,41 +135,42 @@ class Ledger:
             f" WHERE date <= {day} GROUP BY account, currency ORDER BY account, currency"
         ).fetchall()
 
-    def stated(self, code: str, day: datetime.date) -> dict[str, tuple[datetime.date, Decimal]]:
+    def stated(self, code: str, day: datetime.date) -> dict[str, tuple[datetime.date, int, Decimal]]:
         """By currency, the last line up to `day` that says what `code` is worth: one that prices it, or one that prices
         money in it. Of one day the later line holds, and a line of it before one written the other way."""
-        found: dict[str, tuple[datetime.date, Decimal]] = {}
+        found: dict[str, tuple[datetime.date, int, Decimal]] = {}
         direct: set[tuple[str, datetime.date]] = set()
-        for e in self.lines:
+        for place, e in enumerate(self.lines):
             if e.date > day or e.currency == e.amount.currency:
                 continue
             if e.currency == code:
-                found[e.amount.currency] = (e.date, e.amount.number)
+                found[e.amount.currency] = (e.date, place, e.amount.number)
                 direct.add((e.amount.currency, e.date))
             elif e.amount.currency == code and e.currency in MONEY and e.amount.number != 0:
                 if (e.currency, e.date) not in direct:
-                    found[e.currency] = (e.date, Decimal(1) / e.amount.number)
+                    found[e.currency] = (e.date, place, Decimal(1) / e.amount.number)
         return found
 
-    def newest(self, code: str, day: datetime.date) -> list[tuple[str, datetime.date, Decimal]]:
-        """The prices of the newest day of `stated`: more than one when two currencies share it."""
-        found = [(currency, on, number) for currency, (on, number) in sorted(self.stated(code, day).items())]
-        last = max((on for _, on, _ in found), default=None)
-        newest = [one for one in found if one[1] == last]
+    def newest(self, code: str, day: datetime.date) -> tuple[str, datetime.date, Decimal]:
+        """The price of the newest day of `stated`, which has one."""
+        found = self.stated(code, day)
+        last = max(on for on, _, _ in found.values())
+        newest = {currency: (place, number) for currency, (on, place, number) in found.items() if on == last}
         pairs = {e.amount.currency for e in self.lines if e.currency == code and e.date <= day} - MONEY
-        if last is not None and any(
-            e.currency in pairs and e.amount.currency == code and last < e.date <= day for e in self.lines
-        ):
+        if any(e.currency in pairs and e.amount.currency == code and last < e.date <= day for e in self.lines):
             self.shapes.add("a newer line prices the other holding of the pair")
-        if len(newest) > 1:
-            self.shapes.add("two currencies on the newest day")
-        return newest
+        by_line = max(newest, key=lambda currency: newest[currency][0])
+        defaults = [currency for currency in self.operating if currency in newest]
+        chosen = defaults[0] if defaults else by_line
+        if len(newest) > 1 and (chosen != by_line or not defaults):
+            how = "the last line" if not defaults else "the first default one" if len(defaults) > 1 else "the default one"
+            self.shapes.add(f"two currencies on the newest day: {how}")
+        return chosen, last, newest[chosen][1]
 
     def figures(
         self, code: str, held: inventory.Inventory, day: datetime.date
     ) -> tuple[list[dict[str, Any]], set[str]]:
-        """What the definitions say of one holding, a part for each lot, and the kinds of difference it may show. A part
-        without `in` is not decided: two currencies share the newest day."""
+        """What the definitions say of one holding, a part for each lot, and the kinds of difference it may show."""
         self.shapes = set()
         units = added([p.units.number for p in held])
         if code in MONEY:
@@ -203,15 +209,11 @@ class Ledger:
                 continue
             if asked in stated:
                 currency = asked
-                on, number = stated[asked]
+                on, _, number = stated[asked]
             else:
-                newest = self.newest(code, day)
+                currency, on, number = self.newest(code, day)
                 if p.cost is not None:
                     kinds.add("priced in another currency")
-                if len(newest) > 1:
-                    kinds.add("two currencies on the newest day")
-                    continue
-                ((currency, on, number),) = newest
             value = exact(p.units.number, number)
             one |= {"in": currency, "value": value, "priced": True, "day": on}
             if p.cost is None:
@@ -221,15 +223,11 @@ class Ledger:
         return parts, kinds
 
 
-def undecided(parts: list[dict[str, Any]]) -> bool:
-    return any("in" not in p for p in parts)
-
-
 def total(parts: list[tuple[Any, dict[str, Any]]]) -> Figures:
     """The aggregate rule (B.2a) over the parts of some holdings, each with the holding it is of."""
     out: Figures = {}
-    for currency in sorted({p["in"] for _, p in parts if "in" in p} | {c for _, p in parts for c in p["paid"]}):
-        valued = [(of, p) for of, p in parts if p.get("in") == currency]
+    for currency in sorted({p["in"] for _, p in parts} | {c for _, p in parts for c in p["paid"]}):
+        valued = [(of, p) for of, p in parts if p["in"] == currency]
         paid = [(of, p) for of, p in parts if currency in p["paid"]]
         here = valued + [one for one in paid if one not in valued]
         securities = [(of, p) for of, p in valued if not p["money"]]
@@ -295,16 +293,6 @@ def answers(
                 continue
             parts, may = ledger.figures(code, held, day)
             shapes.update(ledger.shapes)
-            if undecided(parts):
-                known = all(p["cost"] is not None for p in parts)
-                figures = total([((account, code), p) for p in parts]) if known else {}
-                counts.update(["two currencies on the newest day"])
-                out.append({
-                    "day": day.isoformat(), "account": account, "commodity": code,
-                    "undecided": True, "costs": {c: one["cost"] for c, one in figures.items()} if known else None,
-                    "kinds": ["two currencies on the newest day"],
-                })  # fmt: skip
-                continue
             figures = total([((account, code), p) for p in parts])
             ours_value = {c: Decimal(f["value"]) for c, f in figures.items() if f["value"] and Decimal(f["value"]) != 0}
             ours_cost = {c: Decimal(f["cost"]) for c, f in figures.items() if f["cost"] and Decimal(f["cost"]) != 0}
@@ -330,9 +318,8 @@ def answers(
 MEASURES = ("value", "cost", "unrealized_gain")
 
 
-def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]] | None:
-    """The rows the step's spec asks for: its period, account and kind when asked, the currency and every figure; None
-    when it is refused, for a value or a gain nothing decides, or a cost not known of which nothing says where."""
+def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]]:
+    """The rows the step's spec asks for: its period, account and kind when asked, the currency and every figure."""
     end = datetime.date.fromisoformat(spec["as_of"])
     periods: list[tuple[str | None, datetime.date]] = [(None, end)]
     if "every" in spec:
@@ -358,8 +345,6 @@ def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]] | None:
                 kind if "account_kind" in spec["by"] else None,
             )
             parts, _ = ledger.figures(code, held, day)
-            if undecided(parts) and (asked != ["cost"] or any(p["cost"] is None for p in parts)):
-                return None
             groups.setdefault(key, []).extend(((account, code), p) for p in parts)
         for (account, kind), parts in groups.items():
             for currency, one in total(parts).items():
@@ -411,7 +396,7 @@ def steps(ledger: Ledger, name: str, rng: random.Random, count: int) -> list[dic
 # -- the drawn ledgers -------------------------------------------------------------------------------------------------
 
 
-def drawn(rng: random.Random) -> str:
+def drawn(rng: random.Random, operating: tuple[str, ...]) -> str:
     """Random buys, sales with and without `{}`, gifts, moves, shorts and prices, each line one Beancount books."""
     codes = ("AAA", "BBB", "CCC", "DDD", "EEE")
     accounts = {
@@ -421,7 +406,7 @@ def drawn(rng: random.Random) -> str:
         "Assets:Free": "NONE",
     }
     lines = [
-        'option "operating_currency" "USD"',
+        *(f'option "operating_currency" "{code}"' for code in operating),
         "; GENERATED by scripts/oracle/gen_holding_values_vectors.py. Do not edit.",
     ]
     lines += [f'2024-01-01 open {name} "{method}"' for name, method in accounts.items()]
@@ -461,9 +446,10 @@ def drawn(rng: random.Random) -> str:
                 lines.append(f"{day} price GBP {number + 1} {code}")
                 continue
             lines.append(f"{day} price {code} {number} {quote}")
-            if form > 0.85:
+            if form > 0.7:
                 other = rng.choice([one for one in ("USD", "EUR", "INR") if one != quote])
-                lines.append(f"{day} price {code} {number + 7} {other}")
+                inverse = code == "DDD" and rng.random() < 0.5
+                lines.append(f"{day} price GBP {number + 7} {code}" if inverse else f"{day} price {code} {number + 7} {other}")
             continue
         lines.append(f'{day} {rng.choice("***!")} "Entry {n}"')
         if what < 0.64:
@@ -513,7 +499,7 @@ def vectors() -> tuple[dict[str, Any], dict[str, str]]:
     rng = random.Random(SEED)
     ledgers: dict[str, Any] = {}
     made: list[dict[str, Any]] = []
-    texts = {name: drawn(rng) for name in DRAWN}
+    texts = {name: drawn(rng, operating) for name, operating in DRAWN.items()}
     for name, written in texts.items():
         path = FOLDER / name / "main.beancount"
         if "--stdout" not in sys.argv:
@@ -532,12 +518,13 @@ def vectors() -> tuple[dict[str, Any], dict[str, str]]:
         else:
             last = ledger.entries[-1].date
             days = sorted(
-                {FIRST + datetime.timedelta(days=rng.randrange((last - FIRST).days)) for _ in range(8)} | {last}
+                {FIRST + datetime.timedelta(days=rng.randrange((last - FIRST).days)) for _ in range(16)} | {last}
             )
         found, counts = answers(ledger, days, shapes if name != "hand" else Counter())
         every.update(counts)
         ledgers[name] = {
             "file": file,
+            "operating": ledger.operating,
             "counts": dict(sorted(counts.items())),
             "answers": found,
         }

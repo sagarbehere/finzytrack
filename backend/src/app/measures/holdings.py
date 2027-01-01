@@ -4,8 +4,8 @@ What a holding is worth, cost and gained is `app.domain.investments.valuation`'s
 postings it is asked with and for which days. A commodity is money or may be a security by the one predicate
 (`app.domain.securities.is_security`), with the mirror's marks.
 
-`Market` holds what every step of a run shares, read at the first step that holds a security and once: the marks and the
-ledger's prices as of the run's today."""
+`Market` holds what every step of a run shares, each read once and at the first need: the marks, and the ledger's prices
+as of the run's today."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class Market:
 
     def __init__(self, reader: Reader, operating: Sequence[str], today: date) -> None:
         self._reader = reader
-        self._operating = frozenset(operating)
+        self._operating = tuple(operating)
         self._today = today
         self._marks: Mapping[str, bool] | None = None
         self._prices: PriceIndex | None = None
@@ -57,14 +57,27 @@ class Market:
             self._marks = _read(self._reader.currency_marks(None))
         return not is_security(code, self._marks, self._operating)
 
-    def held(self, accounts: Sequence[str], codes: Sequence[str], last: date, look: Callable[[], None]) -> HeldOn:
-        """What `accounts` hold of `codes`, which are no money, on each day up to `last`."""
+    def held(
+        self,
+        accounts: Sequence[str],
+        codes: Sequence[str],
+        last: date,
+        look: Callable[[], None],
+        *,
+        costs_alone: bool = False,
+    ) -> HeldOn:
+        """What `accounts` hold of `codes`, which are no money, on each day up to `last`; `costs_alone`, when neither a
+        value nor a gain is read."""
         if not codes:
             return HeldOn((), None, look)
-        if self._prices is None:
-            self._prices = _read(self._reader.prices(self._today, look))
+
+        def prices() -> PriceIndex:
+            if self._prices is None:
+                self._prices = _read(self._reader.prices(self._today, look))
+            return self._prices
+
         postings = _read(self._reader.dated_units(accounts, codes, last.isoformat(), look))
-        return HeldOn(postings, Holdings(self._prices, self.is_money), look)
+        return HeldOn(postings, Holdings(prices, self.is_money, self._operating, costs_alone=costs_alone), look)
 
 
 class HeldOn:

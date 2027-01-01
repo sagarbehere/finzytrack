@@ -1,9 +1,10 @@
 """What a holding is worth, its cost and its gain (`app.domain.investments.valuation`; S2532, BC13; I-investments
-Finance meaning 1-4 and B.2a; the owner's decision of 2027-01-01, "2. A"). Each rule on its own, worked out by hand;
-Beancount's own figures are in `tests/investments/test_valuation_oracle.py`."""
+Finance meaning 1-4 and B.2a; the owner's decisions of 2027-01-01, "2. A" and "as recommended for all 3"). Each rule on
+its own, worked out by hand; Beancount's own figures are in `tests/investments/test_valuation_oracle.py`."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -11,7 +12,7 @@ from fractions import Fraction
 import pytest
 
 from app.domain.investments.lots import AtCost
-from app.domain.investments.valuation import Holdings, Part, Undecided, Worth, money, totals
+from app.domain.investments.valuation import Holdings, Part, Worth, money, totals
 from app.domain.prices import PriceIndex, WrittenPrice
 
 pytestmark = [
@@ -33,7 +34,9 @@ def is_money(code: str) -> bool:
 def index(*lines: str) -> PriceIndex:
     """Prices as a ledger writes them, `2026-02-02 VTI 110 USD`, in entry order."""
     rows = [line.split() for line in lines]
-    return PriceIndex([WrittenPrice(date.fromisoformat(d), b, Decimal(n), q) for d, b, n, q in rows], TODAY)
+    return PriceIndex(
+        [WrittenPrice(date.fromisoformat(d), b, Decimal(n), q) for d, b, n, q in rows], TODAY, in_order=True
+    )
 
 
 def at(units: str, cost: str | None = None, code: str = "VTI", label: str | None = None) -> AtCost:
@@ -42,15 +45,23 @@ def at(units: str, cost: str | None = None, code: str = "VTI", label: str | None
     return AtCost(ACCOUNT, code, units, number, currency, None if cost is None else date(2026, 1, 5), label)
 
 
-def parts(prices: PriceIndex, *postings: AtCost, day: date = DAY) -> list[Part]:
-    held = Holdings(prices, is_money)
+def parts(
+    prices: PriceIndex,
+    *postings: AtCost,
+    day: date = DAY,
+    default: Sequence[str] = ("USD",),
+    costs_alone: bool = False,
+) -> list[Part]:
+    held = Holdings(lambda: prices, is_money, default, costs_alone=costs_alone)
     for one in postings:
         held.add(one)
     return [part for account, code in held.names for part in held.parts(account, code, day)]
 
 
-def worth(prices: PriceIndex, *postings: AtCost, day: date = DAY) -> dict[str, Worth]:
-    return totals(parts(prices, *postings, day=day))
+def worth(
+    prices: PriceIndex, *postings: AtCost, day: date = DAY, default: Sequence[str] = ("USD",)
+) -> dict[str, Worth]:
+    return totals(parts(prices, *postings, day=day, default=default))
 
 
 def three(one: Worth) -> tuple[str | None, str | None, str | None]:
@@ -128,21 +139,78 @@ def test_lots_sold_out_name_no_currency_paid_in() -> None:
     assert {code: three(one) for code, one in got.items()} == {"USD": ("1320", None, None)}
 
 
-def test_two_currencies_priced_on_the_newest_day_are_not_chosen_between() -> None:
-    prices = index("2026-02-02 VTI 99 INR", "2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
-    with pytest.raises(Undecided) as got:
-        worth(prices, at("10"))
-    assert (got.value.commodity, got.value.day, got.value.currencies) == ("VTI", date(2026, 2, 3), ("EUR", "USD"))
-    with pytest.raises(Undecided):
-        worth(prices, at("10", "70 GBP"))
-    assert [part.unpriced for part in parts(prices, at("10"))] == [False], "it has two prices, not none"
-    cost = totals(parts(prices, at("10", "70 GBP")), costs_alone=True)
-    assert {code: (one.cost, one.gain) for code, one in cost.items()} == {"GBP": (700, None)}, "a cost needs no price"
-    for unknown in ((at("10"),), (at("10", "70 GBP"), at("1"))):
-        with pytest.raises(Undecided):  # in which total is this cost missing?
-            totals(parts(prices, *unknown), costs_alone=True)
-    assert three(worth(prices, at("10", "70 EUR"))["EUR"]) == ("900", "700", "200"), "the currency paid in decides"
-    assert three(worth(prices, at("10"), day=date(2026, 2, 2))["INR"])[0] == "990"
+TIED = ("2026-02-02 VTI 99 INR", "2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+
+
+@pytest.mark.parametrize(
+    ("default", "lines", "currency"),
+    [
+        (("USD",), TIED, "USD"),
+        (("EUR",), TIED, "EUR"),
+        (("USD", "EUR"), TIED, "USD"),
+        (("EUR", "USD"), TIED, "EUR"),
+        (("INR", "GBP", "USD"), TIED, "USD"),
+        ((), TIED, "EUR"),
+        (("INR",), TIED, "EUR"),
+        ((), (TIED[2], TIED[1]), "USD"),
+        (("INR",), ("2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR", "2026-02-03 VTI 111 USD"), "USD"),
+        ((), ("2026-02-03 VTI 90 EUR", "2026-02-03 USD 0.01 VTI"), "USD"),
+        ((), ("2026-02-03 USD 0.01 VTI", "2026-02-03 VTI 90 EUR"), "EUR"),
+        ((), ("2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR", "2026-02-03 USD 0.01 VTI"), "EUR"),
+        ((), ("2026-02-03 VTI 90 EUR", "2026-02-03 VTI 2 BTC", "2026-02-03 ETH 3 VTI"), "BTC"),
+    ],
+    ids=[
+        "the default currency",
+        "whichever it is",
+        "the first listed",
+        "in the order listed, not by name or line",
+        "the first listed that is priced that day",
+        "no default: the last line",
+        "a default priced on an older day only",
+        "the last line, the other way round",
+        "the last of one pair's lines",
+        "an inverse at its own line's place",
+        "and an inverse that comes first",
+        "an inverse beside a direct line of its pair does not count, nor its place",
+        "a line that prices another holding in it never counts",
+    ],
+)
+def test_of_two_currencies_on_the_newest_day(default: tuple[str, ...], lines: tuple[str, ...], currency: str) -> None:
+    """The owner, 2027-01-01: "as recommended for all 3": the ledger's first default currency that is priced on the day,
+    else the line that comes last. The same for units with no recorded cost and for some paid in a third currency."""
+    prices = index(*lines)
+    for bought in (at("10"), at("10", "70 GBP")):
+        [part] = parts(prices, bought, default=default)
+        assert (part.currency, part.price_date, part.gain) == (currency, date(2026, 2, 3), None)
+
+
+def test_the_currency_paid_in_decides_before_the_default_and_the_last_line() -> None:
+    got = worth(index(*TIED, "2026-02-03 VTI 101 USD"), at("10", "70 EUR"))
+    assert {code: three(one) for code, one in got.items()} == {"EUR": ("900", "700", "200")}
+
+
+def test_an_index_without_the_order_of_its_lines_never_guesses_one() -> None:
+    with pytest.raises(ValueError, match="order"):
+        PriceIndex([], TODAY).newest_on("VTI", DAY, is_money, ())
+
+
+def test_a_known_cost_asks_no_price() -> None:
+    """V-F1. A cost that is not known asks: its value's currency is that of the total it is missing from."""
+
+    def never() -> PriceIndex:
+        raise AssertionError
+
+    held = Holdings(never, is_money, ("USD",), costs_alone=True)
+    held.add(at("10", "70 GBP"))
+    held.add(at("1", "60 EUR"))
+    found = held.parts(ACCOUNT, "VTI", DAY)
+    assert not any(part.unpriced for part in found), "nobody asked"
+    got = totals(found)
+    assert {code: (one.cost, one.value) for code, one in got.items()} == {"GBP": (700, None), "EUR": (60, None)}
+    for postings in ((at("10"),), (at("10", "70 GBP"), at("1")), (at("10", "70 USD"), at("-9"))):
+        alone = totals(parts(index(*TIED), *postings, costs_alone=True))
+        whole = worth(index(*TIED), *postings)
+        assert {c: (w.cost, w.no_cost) for c, w in alone.items()} == {c: (w.cost, w.no_cost) for c, w in whole.items()}
 
 
 # -- which price -------------------------------------------------------------------------------------------------------
@@ -266,7 +334,7 @@ def test_units_that_come_to_0_are_nothing(postings: tuple[AtCost, ...]) -> None:
 
 
 def test_each_day_has_its_own_lots() -> None:
-    held = Holdings(index("2026-02-02 VTI 110 USD"), is_money)
+    held = Holdings(lambda: index("2026-02-02 VTI 110 USD"), is_money, ())
     held.add(at("10", "100 USD"))
     assert [part.value for part in held.parts(ACCOUNT, "VTI", DAY)] == [1100]
     held.add(at("-4", "100 USD"))

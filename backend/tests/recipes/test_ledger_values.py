@@ -308,29 +308,41 @@ def test_what_a_balance_refuses_a_value_does_and_in_its_own_name(r: Rig, more: d
     assert why in said(got["issues"][0])
 
 
-def test_two_currencies_of_one_day_are_refused_by_name(tmp_path: Path) -> None:
-    """S2532's question 1, until the owner answers: no figure rather than one chosen."""
+@pytest.mark.parametrize(
+    ("operating", "currency", "amount"),
+    [
+        (("USD",), "USD", "1100"),
+        (("INR", "EUR", "USD"), "EUR", "900"),
+        (("USD", "EUR"), "USD", "1100"),
+        ((), "EUR", "900"),
+    ],
+)
+def test_two_currencies_of_one_day_go_by_the_default_one_else_the_last_line(
+    tmp_path: Path, operating: tuple[str, ...], currency: str, amount: str
+) -> None:
+    """The owner, 2027-01-01: "as recommended for all 3", with the ledger's `operating_currency` in its order; on the
+    day and in a series."""
     prices = ("2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
-    got = held(tmp_path, ("Assets:B", "10", "VTI"), prices=prices).card(step(measure="value"))
-    assert [(i["code"], i["path"]) for i in got["issues"]] == [("BAD_ARG", "/widgets/0/steps/0/ledger/measure")]
-    assert "on 2026-02-03 VTI has a price in EUR and in USD, and nothing says which one counts" in said(
-        got["issues"][0]
-    )
+    r = held(tmp_path, ("Assets:B", "10", "VTI"), prices=prices, operating=operating)
+    for series in ({}, {"every": "month", "start": "2026-02-01", "as_of": "2026-02-28"}):
+        got = r.card(step(measure="value", **series))
+        assert (table(got, "currency", "value"), codes(got)) == ([(currency, amount)], [])
 
 
-def test_two_currencies_of_one_day_do_not_keep_a_cost_back(tmp_path: Path) -> None:
-    """Verifier V-F1: a cost needs no price. The value and the gain wait for the owner, in a series too."""
-    prices = ("2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+def test_a_known_cost_reads_no_price(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifier V-F1: a cost needs no price."""
+
+    def never(*_: Any) -> Any:
+        raise AssertionError
+
     marks = {**CASH, "GBP": True}
-    r = held(tmp_path, ("Assets:B", "10", "VTI", cost("70 GBP")), prices=prices, marks=marks)
+    r = held(tmp_path, ("Assets:B", "10", "VTI", cost("70 GBP")), prices=("2026-02-03 VTI 90 EUR",), marks=marks)
+    monkeypatch.setattr(Reader, "prices", never)
     for zeros in ("omit", "keep"):
         got = r.card(step(measure="cost", zeros=zeros))
         assert (table(got, "currency", "cost"), codes(got)) == ([("GBP", "700")], [])
     both = r.card(step(measure=["balance", "cost"]))
     assert table(both, "currency", "balance", "cost") == [("GBP", "0", "700"), ("VTI", "10", None)]
-    for more in ({"measure": "value"}, {"measure": "unrealized_gain"}, {"measure": ["cost", "value"]}):
-        for series in ({}, {"every": "month", "start": "2026-01-01"}):
-            assert codes(r.card(step(**more, **series))) == ["BAD_ARG"]
 
 
 def test_what_is_money_is_the_mirrors_mark(tmp_path: Path) -> None:
