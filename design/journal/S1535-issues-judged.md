@@ -9,7 +9,7 @@
   3. **What the rule infers that the data does not state:** nothing. `DomainError` declares `issues: tuple[Issue, ...]` and `Issue` two texts; a value is that or it is refused. Not inferred, so a limit: whether a text in `path` or `message` is ours.
   4. **Supported setups:** as §2.1: one window on the workspace, AI apps over `POST /mcp`, the assistant in process. An `Issue` subclass or a list of issues exists in no setup today; only our own later code can make one.
   5. **One mechanism:** none new.
-- **Goal:** every refusal an AI gets, with details or without, has issues that are exactly `Issue`, in the kernel's own copy; else `INTERNAL` and the log's `op.not_as_declared`.
+- **Goal:** every refusal `Dispatcher.call` gives an AI, with details or without, has issues that are exactly `Issue`, in the kernel's own copy; else `INTERNAL` and the log's `op.not_as_declared`.
 - **Where issues come from today** (every construction in `backend/src/app`, found by syntax tree: 17 in 10 files; no subclass of `Issue`, no other record put among them, each `issues=` a tuple; each `path` and `message` a plain text):
 
   | Source | Path | Message | Whose text |
@@ -37,7 +37,7 @@
 ## Decisions
 All by the agent.
 
-- **Every refusal an AI gets goes through `_refusal`,** also one with neither details nor issues: one rule with no shortcut to get wrong. It costs one short step on a worker thread, where the MCP server writes the refusal anyway.
+- **Every refusal that leaves `Dispatcher.call` for an AI goes through `_refusal`,** also one with neither details nor issues: one rule with no shortcut to get wrong. It costs one short step on a worker thread, where the MCP server writes the refusal anyway.
 - **The issues are judged as `tuple[Issue, ...]`,** what `DomainError` declares. A list is refused too, an empty one as well: it could grow after it was judged.
 - **The walk is not touched,** and the registry asks nothing new: `Issue` is one class of ours, held by a test.
 - **Inferences added:** none.
@@ -59,8 +59,25 @@ Built: `app.ops.dispatcher._refusal` with `_details` and `_issues`. Tests: W `te
 - **Population:** the 17 constructions of `Issue` in the brief's table, found by syntax tree, and every `issues=` beside them: all tuples of `Issue`. 9,710 tests of ops, mcp, api, architecture, importing and recipes pass with a strict dispatcher where they use one, so no real refusal is blocked there.
 - **Cost:** 0.1 ms for one issue, 1.9 ms for 1,000, 207 ms for 100,000 (one call's wrong fields; the 1 MiB request cap bounds them), on a worker thread.
 - **Stated limits:** the texts in a `path` and a `message` are not judged (the brief). Two such texts that are not ours go out unmarked today, neither of a statement file: BL-1584.
+- **Not judged, a stated limit:** the refusals the MCP server makes itself before it dispatches (access off, no key, an unknown tool, a `workspace` that is no text, busy): no details, fixed texts of ours. To judge them there, an issue not as declared would need its own `INTERNAL` answer and log line: more code than the one fixed text is worth (agent).
 - **New regexes:** none. **Dependencies:** none. **Contracts:** no change.
-- **Left for the landing:** the roadmap's row of `lane/import`, and BL-1583 to done.
+
+- **Merged:** `lane/import` at `320b0e53` (S1533).
+
+## Verifier
+- Round 1, head `5ade909d`: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). No confirming round (IMP-0157).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | d | "Every refusal an AI gets" was not true of those the MCP server makes before it dispatches. A stated limit, in shared-layer §2.1, `app.ops.window_only` and BL-1583. |
+
+## Security red team
+- Run 1, head `5ade909d`: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). It also found that pydantic's message quotes a whole nested value: added to BL-1584.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Low | d | P8's acceptance list named only `raw_line`. It asks for a canary in every cell and title, over every answer and refusal of P8's operations. |
+| RT-2 | Low | d | Point 11 named a cell's text, not what is made from one. It names both. |
 
 ## Retro
-- Build 80 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: S1531's brief listed the ways out of a refusal and left its issues out of the table. Process checks: ruff 1 catch / 0 false positive.
+- Build 80 min, fix 10 min, 1 verifier rounds, findings 0H/0M/3L. Cheaper gate: S1531's brief listed the ways out of a refusal and left its issues out of the table. Process checks: ruff 1 catch / 0 false positive.

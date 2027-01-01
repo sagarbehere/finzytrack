@@ -209,7 +209,7 @@ async def on_validation_error(request: Request, exc: Exception) -> JSONResponse:
 
 def _issue(e: Any) -> DomainIssue:
     """A located issue: the JSON pointer of the value (`/query/n`, `/body/postings/1/amount`) and pydantic's message
-    (the message names the rule, never the value sent)."""
+    (it names the rule, and never the value sent but at a wrong `kind`, which it quotes: BL-1584)."""
     loc: tuple[object, ...] = tuple(e.get("loc", ()))
     return DomainIssue(path=pointer(loc), message=str(e.get("msg", "")))
 
