@@ -181,7 +181,8 @@ class Accounts(BaseModel, extra="forbid", strict=True, frozen=True):
 class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     """Finzytrack's own figures by dimension, one row for each currency at least. `measure`: a name of the "measures"
     section, or a list of them; `by`: names of the "dimensions" section. `as_of` (today unless given) is a balance's
-    day, and that of "value", "cost" and "unrealized_gain", which take all that a balance takes; `from` and `to`
+    day, and that of "value", "cost" and "unrealized_gain", which take all that a balance takes and are never beside
+    "flow" (make two steps, on two cards); `from` and `to`
     (`as_of` unless given) a flow's first and last. `every` makes a series: a flow of each period,
     a balance at each one's end. `account_level`, with `by` "account": each posting counts in its account's ancestor at
     that depth, 1 being the accounts right below a root. `sign` "negated" turns every amount of the step. `future`
@@ -215,6 +216,17 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     def _each_once(cls, value: str | list[str] | None) -> str | list[str] | None:
         if isinstance(value, list) and len(set(value)) < len(value):
             msg = "it names one of them twice"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("measure")
+    @classmethod
+    def _of_one_time(cls, value: str | list[str]) -> str | list[str]:
+        """The owner, 2027-01-01: "B" (S2532): on one line the two gave figures of 0 that were none."""
+        held = next((one for one in HELD[1:] if one in value), None)
+        if "flow" in value and held is not None:
+            both = f'"flow" is over time, "{held}" on a day'  # an issue repeats at most 120 characters of this
+            msg = f'{both}: make two steps and two cards, "Moved this year" and "What I hold"'
             raise ValueError(msg)
         return value
 

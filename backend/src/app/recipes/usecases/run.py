@@ -63,7 +63,7 @@ from app.mirror.schema_only import Passed
 from app.recipes.core import functions, plan
 from app.recipes.core.drawn import can_draw, lines
 from app.recipes.core.frames import Cell, Column, Frame, Pivot, PivotLine, typed
-from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
+from app.recipes.core.issues import MAX_ECHO, Code, Issue, Parts, cut_middle, issue
 from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.core.params import MAX_SENT, Ledger, Option, Resolved, bind, period_of, resolve, written
 from app.recipes.core.tokens import TOKEN, inner
@@ -124,7 +124,7 @@ TEXTS: Final = "bytes of options, parameters and help to answer"
 NAMED: Final = 5
 """The most commodities a card's note names."""
 PAIRED: Final = 3
-"""The most of them with their two currencies: an argument of a note is cut at 120 characters."""
+"""The most of them with their two currencies, and no more than fit in an argument of a note (`MAX_ECHO`)."""
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -683,7 +683,9 @@ class _Steps:
         if got.elsewhere is not None:
             day, count, each = got.elsewhere
             said = [f"{code} ({paid}, valued in {valued})" for code, paid, valued in each[:PAIRED]]
-            names = ", ".join(said) + (" ..." if len(each) > PAIRED else "")
+            while len(said) > 1 and len(", ".join(said) + " ...") > MAX_ECHO:
+                said.pop()
+            names = ", ".join(said) + (" ..." if len(each) > len(said) else "")
             notes.append(issue(Code.VALUED_ELSEWHERE, at, count=count, date=day.isoformat(), names=names))
         counts = (
             (Code.SCHEDULED_INCLUDED, got.scheduled),

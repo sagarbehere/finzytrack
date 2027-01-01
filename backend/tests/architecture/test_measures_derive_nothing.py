@@ -13,7 +13,9 @@
 
 **Stated limits**, the reviews' (EP-32): a whole number taken from an amount (`value - 1`,
 `-(value + 0)`), a sign taken away
-(`abs`) or written in a text (`Decimal(f"-{cost}")`), two amounts added with `+`
+(`abs`) or written in a text (`Decimal(f"-{cost}")`), an amount rounded or cut by `int`, `to_integral_value`,
+`remainder_near`, `copy_sign` or a text's format (`f"{value:.2f}"`), a class made again by `type(worth)(...)` or
+`worth._replace(...)`, two amounts added with `+`
 or in a list filled line by line, a figure read off a `Worth` and shown under another name, a class handed on by a name
 of its own (`made = Worth`), what a module of `app.mirror` has under its own name, and a helper of another package that
 does the work."""

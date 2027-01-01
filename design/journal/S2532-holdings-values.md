@@ -32,6 +32,7 @@
 - Invariants touched: INV-02, INV-06, INV-07, INV-10, INV-22.
 - Kind and weight: product code (shipped); **Full** (a new finance meaning): verifier and finance red team; mutants.
 - Write path: none. Dependencies added: none. Boards: none.
+- **Supported setups** (IMP-0157, named in fix round 4): one GUI window per workspace (EP-34); a local sidecar that answers or stops; a ledger the engine has built whole, in one mirror generation. An AI app through MCP asks the same operations. A finding that needs anything else is a stated limit or a row.
 - Acceptance tests: bean-query's `units`, `cost` and `value` of every account and holding on a hand-written and on random ledgers, every difference declared and counted by kind; the running example; M-NC, M-DP, T11, D6, D23. Must not pass: any of the three computed under `app/measures`; a future price used; an unpriced holding missing or worth 0; an unknown gain shown as 0; two figures for one holding and day; 100 USD in a bank worth 8,400 INR.
 - Expected doc impact: I-investments B.2a (the decision), B-core B.4 as built, the catalog and its contract, `NOT_BUILT`, the issue codes `NO_PRICE` and `VALUED_AT_COST`, the capability row, the backlog, ARCHITECTURE. User docs: none (BC22).
 - Neighbours: (1) ways in: `run`, `check_only`, `validate`, HTTP and MCP; the mirror's price reader, until now SQL's alone. (2) shared: `lots_of` (Investments' D1 and D2), `own_figures` and `held_over` (a balance and money's value are one figure), the run's stop and deadline, one price index for a run whatever its cards. (3) silent: a ledger without holdings reads no price; money held gives no note.
@@ -189,6 +190,33 @@ The owner, 2027-01-01, verbatim: **"All as recommended"**: A to both.
 - **The red team's comparison** (`gen.py`, `model.py`, `cmp.py`), run again with both rules stated in a copy and a flow or a balance beside the measures of holdings in a third of its steps, in the runs of the functions too: 480 ledgers, 12,480 steps (2,413 mixed), 382,767 rows, 15,848 function runs (5,634 mixed), 1,540 steps with the new note, its count, day and first name compared. One difference, no figure of this slice: a `balance` of 0.00 EUR whose `closed_included` is 32,625.20 has a row (S2522's rule).
 - Self-mutation, the changed lines only: 20 loosening mutants, 14 killed at first; the other six each showed a property with no test, and the tests added for them kill all six.
 - New regexes, dependencies: none. Contracts: the code `VALUED_ELSEWHERE`, the words of `additive`. A first form looked through all holdings for each row of a balance; 2,000 holdings beside a balance over 144 months take 2.1 s now.
+
+## Verifier, round 4
+- Round 4, head 65234c74: the finance red team FAIL (2 High, 2 Medium, 2 Low), the verifier FAIL (1 High, 1 Medium, 5 Low). Round 3's 0 for a currency an account is out of was a false 0 elsewhere. No other cell of 1.1 million differed from the red team's model, and the note was right in every case.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R4-F1, R4-F4 | High, Medium | b | An emptied bank's 0 made an added value (and cost) of 0 beside what the step itself calls not known. The mix with `flow` is refused (the owner, "B"). |
+| R4-F2, V4-F1 | High | b | 10 VTI held read 0 / 0 / 0 in every month without a posting. The same. |
+| R4-F3, V4-F1 (second shape), V4-F2 | Medium | b | Without `flow`, a series with its zeros: one rule for a kept cell, of its own day (`_unsaid`), no memory of other periods: `test_units_with_no_recorded_cost_are_no_0_in_any_month_kept`, `test_a_price_that_comes_later_empties_no_earlier_month`. |
+| R4-F5 | Low | c | `tests/recipes/test_ledger_cell_kinds.py`, with its population asserted. |
+| R4-F6, V4-F5 | Low | d, c | The note's names end between two pairs; exactly three have no dots. |
+| V4-F3 | Low | d | B.4's limit in its true width. |
+| V4-F4 | Low | c | The guard's seven forms are stated limits. |
+| V4-F6 | Low | d | "1 holdings": no note has a way to say one ("1 commodities" too), so they stay alike. |
+| V4-F7 | Low | d | The catalog says when a cell of `value` or `cost` is empty. |
+
+Options note: the owner was asked again, 2027-01-01, before this round; option B removes the case:
+- "On cards that show money moved (`flow`) beside value, cost and gain: 10 VTI bought in January read value 0, cost 0, gain 0 from February on, on a monthly card that keeps empty months; and a bank account of 1,000 USD emptied to buy shares with only a EUR price gives an added-up USD line of value 0, cost 1,000."
+- A: "patch the zeros again." **B (recommended; the removing option)**: "don't allow that mix on one card, and say so clearly to whoever builds it. Two cards side by side: "moved this year" and "what I hold". It can come back later as a properly designed feature that joins two tables." C: go back to the previous version.
+
+The owner, 2027-01-01, verbatim: **"B"**. It replaces his answer 1 of round 3.
+
+## Decisions, fix round 4
+- **The refusal stands at `measure`** and says what to do; an issue repeats at most 120 characters of a rule, so it is one short sentence: "This value is not allowed here: "flow" is over time, "cost" on a day: make two steps and two cards, "Moved this year" and "What I hold"." The names of `measure` take no token, so no parameter reaches the mix.
+- **A cell's rule** (`_unsaid`) also keeps the 0 out of the row of a commodity held (10 VTI beside a `balance` are not worth 0 VTI).
+- **The oracle of the cells' kinds** (`test_ledger_cell_kinds.py`) was written from B.4 and failed before the code was changed. On 80 books every cell of both settings of `zeros` is its.
+- **Open, for the orchestrator, found with it and not patched**: with `zeros: "keep"`, what a function adds by account can still be 0 where the step's own cell is empty, in 37 of 80 books. The bank emptied for 10 VXUS with a EUR price alone: its kept row is a true 0, the broker's value in USD is empty, so the added USD line is value 0, cost 1,000 (R4-F1 without `flow`). For units with no recorded cost it is 0 / 0 / 0. No rule for a cell closes this: each row is right, and the row that would say "not known" is not there. With the zeros left out it never happens (the same books), and `test_what_a_function_adds_is_the_steps_own_or_empty_where_the_limit_says` holds that alone.
 
 ## Retro
 - Build 110 min, fix 260 min, 3 verifier rounds, findings 4H/7M/11L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

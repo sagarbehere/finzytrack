@@ -5,10 +5,8 @@ worked out by hand; today is 2026-12-14."""
 
 from __future__ import annotations
 
-import random
 import sqlite3
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +16,7 @@ from app.measures.holdings import HeldOn
 from app.mirror.reader import Reader
 from app.recipes.usecases.run import Stopped, _TimeUp  # pyright: ignore[reportPrivateUsage]
 from tests.recipes.holdings_support import CASH, Held, cost
-from tests.recipes.ledger_support import NOW, Txn, board, card, rig, step, table, txn
+from tests.recipes.ledger_support import NOW, board, card, rig, step, table, txn
 from tests.recipes.run_support import GEN1, Rig, codes, fn, said
 
 pytestmark = [
@@ -75,7 +73,7 @@ def test_every_measure_by_account_and_the_types_of_its_columns(r: Rig) -> None:
 
 def test_the_measures_come_in_the_order_written_and_say_the_same_alone(r: Rig) -> None:
     """Two figures for one holding and day must not pass: each measure alone, in any order, beside a balance."""
-    for asked in ([ALL[2], ALL[0]], ["cost"], ["unrealized_gain"], ["balance", *ALL], ["flow", "cost", "value"]):
+    for asked in ([ALL[2], ALL[0]], ["cost"], ["unrealized_gain"], ["balance", *ALL]):
         got = r.card(step(measure=asked, by=["account"], accounts=BROKER))
         usd = [row for row in table(got, "currency", *(m for m in asked if m in ALL)) if row[0] == "USD"]
         figure = {"value": "500.00", "cost": "400.00", "unrealized_gain": "100.00"}
@@ -454,7 +452,7 @@ def test_an_emptied_account_costs_nothing_in_its_currency_and_says_so_only_when_
     whole = [("USD", None, "1000", None), ("EUR", "900", None, None)]
     assert table(r.card(step(measure=ALL, accounts=WORTH)), "currency", *ALL) == whole
     kept = r.card(step(measure=ALL, accounts=WORTH, zeros="keep"))
-    assert table(kept, "currency", *ALL) == [*whole, ("INR", "0", "0", "0")]
+    assert table(kept, "currency", *ALL) == [*whole, ("INR", None, None, None)], "VTI is valued out of its place"
     alone = {"under": ["Assets:C"]}
     assert r.card(step(measure=ALL, by=["account"], accounts=alone))["frame"]["rows"] == []
     only = r.card(step(measure=ALL, by=["account"], accounts=alone, zeros="keep"))
@@ -471,102 +469,49 @@ def test_what_is_held_and_owed_to_the_cent_is_a_true_0(tmp_path: Path) -> None:
 @pytest.mark.parametrize("paid", [None, "100 USD"])
 def test_zeros_kept_are_no_figure_of_what_is_valued_in_another_currency_then(tmp_path: Path, paid: str | None) -> None:
     """Red team R2-F4: priced in USD, in EUR in February, and in USD again. In February it is 900 EUR and not 0 USD,
-    whether its cost is known or not; in December, before it was bought, 0 is true."""
+    whether its cost is known or not; in December, before it was bought, 0 is true. So is 0 EUR in the months when it
+    is worth what was paid for, in USD; of units with no recorded cost no 0 is said."""
     leg = ("Assets:C", "10", "VTI") if paid is None else ("Assets:C", "10", "VTI", cost(paid))
     days = ("2026-01-05 VTI 100 USD", "2026-02-05 VTI 90 EUR", "2026-03-05 VTI 110 USD")
     r = held(tmp_path, leg, prices=days if paid is None else days[1:])
     got = r.card(step(measure="value", every="month", start="2025-12-01", as_of="2026-03-31", zeros="keep"))
+    eur = None if paid is None else "0"
     assert table(got, "period", "currency", "value") == [
         ("2025-12", "USD", "0"),
         ("2025-12", "EUR", "0"),
         ("2026-01", "USD", "1000"),
-        ("2026-01", "EUR", None),
+        ("2026-01", "EUR", eur),
         ("2026-02", "USD", None),
         ("2026-02", "EUR", "900"),
         ("2026-03", "USD", "1100"),
-        ("2026-03", "EUR", None),
+        ("2026-03", "EUR", eur),
     ]
 
 
-MOVED = (
-    txn("2026-01-02", ("Assets:Old", "5000.00", "USD"), ("Income:Salary", "-5000.00", "USD")),
-    txn("2026-02-02", ("Assets:Broker", "10", "VTI", cost("400 USD")), ("Assets:Old", "-4000.00", "USD")),
-    txn("2026-03-02", ("Assets:New", "1000.00", "USD"), ("Assets:Old", "-1000.00", "USD")),
-)
-"""The owner's example: the old bank is emptied; the new one holds 1,000.00 and the broker what cost 4,000."""
-
-
-@pytest.mark.parametrize("beside", ["flow", "balance"])
-def test_an_account_that_holds_nothing_costs_and_gains_0(tmp_path: Path, beside: str) -> None:
-    """The owner, 2027-01-01, "All as recommended": the total is 5,000, by every way of adding, and the step's own."""
-    r = rig(tmp_path, Held(txns=MOVED, prices=("2026-03-03 VTI 450 USD",)))
-    more = {"start": "2026-02-15"} if beside == "flow" else {}
-    for zeros in ("omit", "keep"):
-        rows = step(measure=[beside, *ALL], by=["account"], accounts=WORTH, zeros=zeros, **more)
-        if beside == "flow" or zeros == "keep":
-            assert ("Assets:Old", "0", "0", "0") in table(r.card(rows), "account", *ALL)
-        own = table(r.card(step(measure=[beside, *ALL], accounts=WORTH, zeros=zeros, **more)), "currency", *ALL)
-        assert own[0] == ("USD", "5500.00", "5000.00", "500")
-        group = r.card(rows, fn("f", "groupBy", "main", key="currency", sum=["cost", "unrealized_gain"]))
-        assert table(group, "currency", "cost", "unrealized_gain")[0] == ("USD", "5000.00", "500")
-        total = r.card(rows, fn("f", "appendTotal", "main", field="cost", labelField="account"))
-        assert ("Total", "USD", "5000.00") in table(total, "account", "currency", "cost")
-
-
-def test_what_holds_something_of_another_place_is_not_nothing(tmp_path: Path) -> None:
-    """Round 2's R2-F1 and R2-F4 stay closed beside a flow: 1,000 USD paid out for units whose cost nobody recorded,
-    worth 900 EUR, are no 0 USD; nor are 10 VTI worth 0 VTI."""
-    out = ("Assets:B", "-1000.00", "USD")
-    paid = txn("2026-01-02", ("Assets:B", "1000.00", "USD"))
-    whole = step(measure=["flow", *ALL], by=["account"], accounts=WORTH, start="2026-01-05")
-    for n, (leg, usd, eur) in enumerate(
-        (
-            (("Assets:B", "10", "VTI"), (None, None, None), ("900", None, None)),
-            (("Assets:B", "10", "VTI", cost("100 USD")), (None, "1000", None), ("900", None, None)),
-        )
-    ):
-        (tmp_path / str(n)).mkdir()
-        txns = (paid, txn("2026-01-05", leg, out))
-        r = rig(tmp_path / str(n), Held(txns=txns, prices=("2026-02-01 VTI 90 EUR",)))
-        got = {row[0]: row[1:] for row in table(r.card(whole), "currency", *ALL)}
-        assert got == {"USD": usd, "EUR": eur, "VTI": (None, None, None)}
-
-
-def test_a_currency_an_account_is_out_of_is_0_beside_what_it_holds_in_another(tmp_path: Path) -> None:
-    """Every cost is known: the broker holds what was bought for USD and has spent its EUR, the bank holds 80 EUR."""
+def test_units_with_no_recorded_cost_are_no_0_in_any_month_kept(tmp_path: Path) -> None:
+    """Red team R4-F3: 1,000 USD spent on 10 VTI whose cost nobody recorded, priced in EUR. In March and April, without
+    a posting, as in February: not 0 USD."""
     txns = (
-        txn("2026-01-02", ("Assets:B", "50.00", "EUR"), ("Assets:B", "1", "VTI", cost("100 USD"))),
-        txn("2026-02-02", ("Assets:B", "-50.00", "EUR"), ("Assets:C", "80.00", "EUR")),
+        txn("2026-01-02", ("Assets:B", "1000.00", "USD")),
+        txn("2026-02-05", ("Assets:B", "10", "VTI"), ("Assets:B", "-1000.00", "USD")),
     )
-    r = rig(tmp_path, Held(txns=txns, prices=("2026-02-01 VTI 110 USD",)))
-    rows = step(measure=["flow", "cost"], by=["account"], accounts=WORTH, start="2026-02-01")
-    got = r.card(rows, fn("f", "groupBy", "main", key="currency", sum=["cost"]))
-    assert (sorted(table(got, "currency", "cost")), codes(got)) == ([("EUR", "80.00"), ("USD", "100")], [])
+    r = rig(tmp_path, Held(txns=txns, prices=("2026-02-06 VTI 90 EUR",)))
+    got = r.card(step(measure=ALL, zeros="keep", every="month", start="2026-01-01", as_of="2026-04-30"))
+    cells = {row[:2]: row[2:] for row in table(got, "period", "currency", *ALL)}
+    assert cells["2026-01", "USD"] == ("1000.00", "1000.00", "0")
+    assert cells["2026-01", "EUR"] == ("0", "0", "0")
+    for month in ("2026-02", "2026-03", "2026-04"):
+        assert cells[month, "USD"] == (None, None, None)
+        assert cells[month, "EUR"] == ("900", None, None)
 
 
-@pytest.mark.parametrize(
-    "odd",
-    [
-        [("Assets:B", "6", "VXUS", cost("100 USD"))],
-        [("Assets:B", "6", "VOO", cost("100 USD")), ("Assets:B", "-1", "VOO")],
-    ],
-    ids=["paid in USD and valued in EUR", "some units with no recorded cost"],
-)
-def test_one_holding_out_of_its_place_keeps_every_0_back(tmp_path: Path, odd: list[Any]) -> None:
-    """Beside VTI, paid and valued in USD: INR moved through the account are then no cost of 0 INR."""
-    txns = (
-        txn("2026-01-05", ("Assets:B", "10", "VTI", cost("100 USD")), *odd),
-        txn("2026-02-02", ("Assets:B", "50.00", "INR")),
-        txn("2026-02-03", ("Assets:B", "-70.00", "INR")),
-        txn("2026-02-04", ("Assets:B", "20.00", "INR"), ("Assets:C", "20.00", "INR")),
-    )
-    prices = ("2026-01-09 VTI 120 USD", "2026-01-09 VOO 120 USD", "2026-01-09 VXUS 90 EUR")
-    for n, (book, zero) in enumerate(((txns, None), ((txn("2026-01-05", txns[0].legs[0]), *txns[1:]), "0"))):
-        (tmp_path / str(n)).mkdir()
-        r = rig(tmp_path / str(n), Held(txns=book, prices=prices))
-        got = r.card(step(measure=["flow", *ALL], by=["account"], accounts=WORTH, start="2026-02-03"))
-        cells = {row[:2]: row[2:] for row in table(got, "account", "currency", *ALL)}
-        assert cells["Assets:B", "INR"] == (zero, zero, zero)
+def test_a_price_that_comes_later_empties_no_earlier_month(tmp_path: Path) -> None:
+    """Verifier V4-F2: in January every cost is known and stands in the currency paid."""
+    legs = [("Assets:A", "1", "VTI", cost("3 USD")), ("Assets:B", "1", "BTC", cost("4 EUR"))]
+    r = held(tmp_path, *legs, prices=("2026-02-10 BTC 5 USD",))
+    rows = step(measure=ALL, by=["account"], zeros="keep", every="month", start="2026-01-01", as_of="2026-02-28")
+    got = r.card(rows, fn("f", "groupBy", "main", key=["period", "currency"], sum=["cost"]))
+    assert table(got, "period", "currency", "cost")[:2] == [("2026-01", "USD", "3"), ("2026-01", "EUR", "4")]
 
 
 def test_zeros_kept_say_no_0_of_a_commodity_held(tmp_path: Path) -> None:
@@ -577,60 +522,6 @@ def test_zeros_kept_say_no_0_of_a_commodity_held(tmp_path: Path) -> None:
         ("USD", "0", "2500.00", "1000", "1500.00"),
         ("VTI", "10", None, None, None),
     ]
-
-
-def test_an_added_total_is_the_steps_own_or_empty_where_the_limit_says(tmp_path: Path) -> None:
-    """Over random books (V3-F1): cost, gain and value, alone and beside a flow or a balance, zeros kept or not. An
-    added total is the step's own; or it is empty where that is too, or where some holding then has an unknown cost,
-    no price, or a value in another currency than it was paid in (B.4's stated limit)."""
-    rng = random.Random(2532)  # noqa: S311 (a fixed seed)
-    same = empty = 0
-    for n in range(25):
-        txns: list[Txn] = []
-        for _ in range(rng.randrange(4, 12)):
-            account = rng.choice(["Assets:A", "Assets:B", "Assets:B:X", "Liabilities:C"])
-            day = f"2026-0{rng.randrange(1, 4)}-{rng.randrange(1, 28):02}"
-            if rng.random() < 0.45:
-                leg: Any = (account, rng.choice(["5.00", "-5.00"]), rng.choice(["USD", "EUR"]))
-            else:
-                paid = rng.choice([None, "2 USD", "3 USD", "3 USD", "4 EUR"])
-                leg = (account, rng.choice(["1", "2", "-1"]), rng.choice(["VTI", "BTC"]))
-                leg = leg if paid is None else (*leg, cost(paid))
-            txns.append(txn(day, leg))
-        pairs = [(c, q) for c in ("VTI", "BTC") for q in ("USD", "EUR") if rng.random() < 0.6]
-        prices = tuple(f"2026-01-01 {c} {rng.randrange(1, 9)} {q}" for c, q in pairs)
-        (tmp_path / str(n)).mkdir()
-        r = rig(tmp_path / str(n), Held(txns=txns, prices=prices))
-        asked: list[tuple[list[str], str]] = [
-            (["flow", *ALL], "omit"), (["flow", "cost"], "omit"), (["balance", *ALL], "omit"), (ALL, "omit"),
-            (["flow", *ALL], "keep"), (["cost"], "keep"),
-        ]  # fmt: skip
-        cards: list[dict[str, Any]] = []
-        for at, (measures, zeros) in enumerate(asked):
-            spec: dict[str, Any] = {"measure": measures, "zeros": zeros}
-            spec |= {"start": "2026-02-15"} if "flow" in measures else {}
-            shown = [m for m in measures if m in ALL]
-            rows = step(by=["account"], **spec)
-            add = fn("f", "groupBy", "main", key="currency", sum=shown)
-            cards += [card(f"own{at}", step(**spec)), card(f"sum{at}", rows, add), card(f"rows{at}", rows)]
-        cards.append(card("held", step(measure=ALL, by=["account"])))
-        answers = r.run(board(*cards))["widgets"]
-        odd = [row for row in table(answers[-1], "currency", *ALL) if row[3] is None]
-        for at, (measures, _) in enumerate(asked):
-            shown = [m for m in measures if m in ALL]
-            own: dict[str, Any] = {row[0]: row[1:] for row in table(answers[3 * at], "currency", *shown)}
-            for currency, *sums in table(answers[3 * at + 1], "currency", *shown):
-                for m, whole, added in zip(shown, own.get(currency, ["0"] * len(shown)), sums, strict=True):
-                    if whole is not None and added is None:
-                        if currency not in ("VTI", "BTC"):  # what is held of them is worth and cost something else
-                            assert odd, (n, measures, currency, m, whole)
-                            assert m != "value", (n, measures, currency, whole)
-                        empty += 1
-                    else:
-                        assert (whole is None) == (added is None), (n, measures, currency, m, whole, added)
-                        assert Decimal(whole or 0) == Decimal(added or 0), (n, measures, currency, m)
-                        same += 1
-    assert same > 20 * empty
 
 
 ELSEWHERE = [
@@ -655,6 +546,24 @@ def test_a_holding_valued_in_another_currency_than_paid_is_named(tmp_path: Path,
         " (USD, valued in EUR)."
     )
     assert codes(r.card(step(measure="cost"))) == [], "a cost reads no price"
+
+
+def test_three_names_are_all_of_them_and_say_no_more(tmp_path: Path) -> None:
+    """Verifier V4-F5."""
+    legs = [("Assets:A", "1", f"H{n}", cost("5 USD")) for n in range(3)]
+    got = held(tmp_path, *legs, prices=tuple(f"2026-02-01 H{n} 9 EUR" for n in range(3))).card(step(measure="value"))
+    [one] = got["issues"]
+    assert one["args"]["names"] == "H0 (USD, valued in EUR), H1 (USD, valued in EUR), H2 (USD, valued in EUR)"
+
+
+def test_long_names_are_cut_between_them(tmp_path: Path) -> None:
+    """Red team R4-F6: an argument of a note is cut at 120 characters, and then within a pair."""
+    names = ["VANGUARD-TOTAL-INTL-BND", "VANGUARD-TOTAL-INTL-STK", "VANGUARD-TOTAL-WORLD-ST"]
+    legs = [("Assets:A", "1", name, cost("5 USD")) for name in names]
+    got = held(tmp_path, *legs, prices=tuple(f"2026-02-01 {n} 9 EUR" for n in names)).card(step(measure="value"))
+    [one] = got["issues"]
+    assert one["args"]["count"] == 3
+    assert one["args"]["names"] == ", ".join(f"{name} (USD, valued in EUR)" for name in names[:2]) + " ..."
 
 
 def test_only_what_has_no_price_in_the_currency_paid_is_named_and_three_of_many(tmp_path: Path) -> None:
@@ -697,6 +606,29 @@ def test_a_day_no_calendar_has_is_refused_before_a_price_is_asked(r: Rig, measur
         got = r.card(step(measure=measure, **more))
         assert got["status"] == "error"
         assert "the calendar has no such day" in said(got["issues"][0])
+
+
+@pytest.mark.parametrize("measure", [["flow", one] for one in ALL] + [["unrealized_gain", "balance", "flow"]])
+def test_what_moved_and_what_is_held_are_not_of_one_step(r: Rig, measure: list[str]) -> None:
+    """The owner, 2027-01-01: "B". The run, `check_only` and `validate` refuse it at `measure`, and say what to do;
+    also where the other keys come from parameters. Each alone runs, and a balance beside either."""
+    for spec in ({}, {"from": "{{params.day}}", "zeros": "keep", "every": "month"}):
+        drawn = card("card", {"id": "main", "kind": "ledger", "ledger": {"measure": measure, **spec}})
+        doc = {**board(drawn), "params": [{"name": "day", "type": "date", "default": "2026-01-01"}]}
+        found = [r.run(doc, check_only=only)["widgets"][0] for only in (False, True)]
+        assert [(one["status"], one["frame"]) for one in found] == [("error", None)] * 2
+        issues = [one["issues"] for one in found]
+        checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+        for got in (*issues, [one for one in checked if one["severity"] == "error"]):
+            [one] = got
+            assert (one["code"], one["path"]) == ("BAD_VALUE", "/widgets/0/steps/0/ledger/measure")
+            held = next(name for name in ALL if name in measure)
+            assert said(one) == (
+                f'This value is not allowed here: "flow" is over time, "{held}" on a day: make two steps and two cards,'
+                ' "Moved this year" and "What I hold".'
+            )
+    for fine in (["flow"], ["flow", "balance"], ["balance", measure[0] if measure[0] != "flow" else measure[1]]):
+        assert r.card(step(measure=fine))["status"] == "ok"
 
 
 @pytest.mark.parametrize(
