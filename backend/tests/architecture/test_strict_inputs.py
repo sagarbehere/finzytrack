@@ -19,7 +19,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Annotated, Any, Final, Literal, TypeAliasType, get_args, get_origin
 
-import pytest
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool, StrictInt, TypeAdapter, ValidationError
 
 from app.main import REGISTRY
@@ -129,9 +128,8 @@ def wrong(model: type[BaseModel]) -> set[str]:
 INPUTS = [op for op in REGISTRY.ops if op.kind in ("stage", "propose")]
 
 
-@pytest.mark.parametrize("op", INPUTS, ids=lambda op: op.name)
-def test_no_stage_or_propose_takes_a_value_of_another_kind(op: Any) -> None:
-    assert wrong(op.input) - KNOWN.keys() == set()
+def test_no_stage_or_propose_takes_a_value_of_another_kind() -> None:
+    assert {op.name: found for op in INPUTS if (found := wrong(op.input) - KNOWN.keys())} == {}
 
 
 def test_every_known_exception_is_still_one_and_none_is_imports() -> None:
