@@ -301,7 +301,7 @@ def _plain(value: object) -> object:
 
 SURROGATE_RULE: Final = "it holds a character that is not valid Unicode (a lone surrogate)"
 TOO_LARGE: Final = "it holds a number too large to read"
-DEPTH_RULE: Final = f"a dashboard is nested at most {MAX_DEPTH} levels deep"
+DEPTH_RULE: Final = "a dashboard is nested at most 64 levels deep"  # MAX_DEPTH (test_stated_limits.py holds them equal)
 MAX_WHOLE_DIGITS: Final = 4300
 """Python's own limit on reading a whole number's digits; a longer one is a number too large (S2500 RT-L3)."""
 MAX_ISSUE_BYTES: Final = 256 * 1024

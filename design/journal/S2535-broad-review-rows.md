@@ -37,7 +37,7 @@
 | BR-30, the catalog's half | Open in the checker; the run already refused such a day in a `ledger` step (S2522), and no other function with a date is built | Every date of the catalog is held to `is_date`; the run's own second test of it is gone |
 | BR-36 | Done by S2520: an AI app's connection that closes sets `left` (B.7 "As built, for AI apps"); `notifications/cancelled` is BL-2526 | Closed |
 | BR-44 | `is_amount` and its cap had moved to `app.domain.money` (S2533), still a second reading of the notation and a second 128 | `is_amount` reads `PLAIN_NOTATION`; one `MAX_AMOUNT`, twice `MAX_AMOUNT_DIGITS`, also the operations' |
-| BR-45 | "60 seconds" is the issue's own `{seconds}` since S2524; "64 MB" is Import's and the drafts' (orchestrator A's, each with its details) | `RUN_BUSY` names no number; 512 KiB, 128 characters and 64 levels are written from their constants; each other number in our words is held to its constant by a test. The process's own `QueryLimits()`: BL-2546 |
+| BR-45 | "60 seconds" is the issue's own `{seconds}` since S2524; "64 MB" is Import's and the drafts' (orchestrator A's, each with its details) | `RUN_BUSY` names no number; 512 KiB and 128 characters are written from their constants; each other number in our words is held to its constant by a test. The process's own `QueryLimits()`: BL-2546 |
 | BR-69 | Open | B.7 says what is built: one step after the other |
 | BR-74 | Open | `RecipeProblem.code` is a closed list, held equal to the registry; the contract names the codes |
 | BR-75 | Open | One shape in B.11's table, the built one |
@@ -51,7 +51,8 @@
   - C: sort each currency by itself, as a `pivot` does, and refuse `where`. No error, but "the first 5" is then five of one currency.
 
 ## Golden changes
-- `test_ledger_facts.py::test_a_day_no_calendar_has_is_an_error_at_its_place`: `BAD_ARG` is `BAD_VALUE`: the arguments' model says it now, as it does of every other wrong value.
+- `test_ledger_facts.py::test_a_day_no_calendar_has_is_an_error_at_its_place`, `test_ledger_step.py::test_dates_that_make_no_range_are_errors` (its day that is none): `BAD_ARG` is `BAD_VALUE`: the arguments' model says it now, as it does of every other wrong value.
+- `test_run.py::test_sql_over_a_step_and_a_costly_statement_say_why`: the words name memory alone.
 - `contracts/dashboard-catalog.json` (two functions' words), `contracts/openapi.json` and the window's types (the codes of `RecipeProblem`).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)

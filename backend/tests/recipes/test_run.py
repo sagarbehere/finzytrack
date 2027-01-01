@@ -164,7 +164,7 @@ def test_sql_over_a_step_and_a_costly_statement_say_why(rig: Rig) -> None:
     assert over["issues"][0]["path"] == "/widgets/0/steps/1/sql"
     costly = rig.card(sql("main", f"{CHAIN} SELECT x FROM a29"))
     assert codes(costly) == ["SQL_REFUSED"]
-    assert "more time or memory" in said(costly["issues"][0])
+    assert "more memory" in said(costly["issues"][0])
 
 
 def test_a_run_asks_for_a_passed_statement_only() -> None:

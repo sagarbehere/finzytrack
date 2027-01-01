@@ -169,13 +169,10 @@ class Cache(Protocol):
     def put(self, key: tuple[str, str], value: object, weight: int) -> None: ...
 
 
-TOO_LARGE: Final = f"it is larger than {MAX_RECIPE_BYTES // 1024} KiB, more than any dashboard needs"
-
-
-def why_unreadable(why: Unreadable, too_large: str = TOO_LARGE) -> str:
+def why_unreadable(why: Unreadable, too_large: str | None = None) -> str:
     match why:
         case "too_large":
-            return too_large
+            return too_large or f"it is larger than {MAX_RECIPE_BYTES // 1024} KiB, more than any dashboard needs"
         case "not_a_file":
             return "it is not a regular file (a link, a folder or a pipe)"
         case "unreadable":

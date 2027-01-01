@@ -15,6 +15,7 @@ from app.recipes import operations, run_operation
 from app.recipes.agent_answer import AgentLimits
 from app.recipes.core.issues import specs
 from app.recipes.format.theme import MIN_CONTRAST
+from app.recipes.usecases import themes
 from app.recipes.usecases.check import DEPTH_RULE, MAX_DEPTH, MAX_RECIPE_BYTES
 from app.recipes.usecases.store import MAX_FILES, MAX_ID, not_shown_words, why_unreadable
 
@@ -46,6 +47,7 @@ def test_each_number_of_an_issues_words_is_known() -> None:
 
 def test_the_words_of_a_file_not_shown_and_of_the_depth_name_their_limits() -> None:
     assert f" {MAX_RECIPE_BYTES / 1024:g} KiB" in why_unreadable("too_large")
+    assert f" {themes.MAX_THEME_BYTES / 1024:g} KiB" in themes.TOO_LARGE
     assert f" {MAX_ID} characters" in not_shown_words("ID_TOO_LONG")[0]
     assert f" {MAX_DEPTH} levels" in DEPTH_RULE
 
