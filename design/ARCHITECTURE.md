@@ -140,7 +140,8 @@ backend/src/app/
                  get_balance_tolerance; ADR-0024's amendment of 2026-12-14, S0328),
                  the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
                  the five canonical account kinds' one display order (S0251),
-                 balances.py (S2521): the exact figures of `accounts.balances` and `per_commodity`,
+                 balances.py (S2521, S2522): the exact figures of `accounts.balances`, `per_commodity`,
+                 each account's own figure (`own_figures`), for the measures too,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
                  checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
@@ -346,8 +347,8 @@ backend/src/app/
                  `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
-                 (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,
-                 BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
+                 (the price lookup is built, S2527: `prices.py`, read from the mirror by `mirror/prices.py`,
+                 which also gives SQL its `price_asof`; `convert` and the I Bond rule; BL-0651, BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
                  amounts with their attribution, a deposit's principal and interest, XIRR for given flows;
                  BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
                  defined by `specs/verticals/I-investments.md` B.2a; the
@@ -382,12 +383,13 @@ backend/src/app/
                  (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed runs, in
                  `mirror/run_apart.py`'s process), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
                  `run_operation.py` (`dashboards.run`; an AI app's answer shortened by `agent_answer.py`, S2520).
-                 Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
-                 B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
-                 (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
-                 dashboards, Budgets and Investments; `PriceIndex` and the budget resolver are pure, in `domain/`,
-                 as the balance functions are (shared with `accounts.balances`; S2521, BL-0630); the measures register,
-                 name and shape the domain modules' atoms and derive none (ADR-0077, EP-32)
+                 Built (S2522, BC12a): the `ledger` step, its spec in `catalog/ledger.py`, its figures in a run by
+                 `usecases/figures.py`, which asks `measures/`
+  measures/      KERNEL, between the slices and `ops` (S2522; `specs/verticals/B-dashboards-core.md` B.4): the
+                 dashboards' `balance` and `flow` by dimension (`ledger.py`), what a posting, its transaction
+                 and its account say (`facts.py`, S2533) and a series' periods (`periods.py`); it reads `mirror` and calls `domain`, never a slice, and derives no amount itself
+                 (ADR-0077, EP-32). Budgets and Investments are to import it too; the budget resolver is
+                 planned as pure, in `domain/`, as the balance functions and `PriceIndex` are (BL-0630)
   investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event
                  writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's
                  cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
@@ -397,7 +399,7 @@ backend/src/app/
                  `investments/layouts.py`, `investments.layouts` (its rule: `domain/investments/layouts.py`)
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
                  price writes through the contract (sidecar as member file); the lookup and rate rule
-                 are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is
+                 are `domain/prices` (I-investments B.2a; the slice's home of `prices.*` is
                  the Investments design's B.1)
   builders/      Planned (I-investments [JR2-T13], [R15-T9]): a layer between the slices and `ops`,
                  holding the `txn.batch` step encoder and Accounts' `open`, `balance` and `close`
@@ -650,7 +652,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 
 import-linter holds these contracts, in the main sidecar (`backend/.importlinter`) and in the engine (`engine/.importlinter`, S1018), run by the pre-push hook and CI, each with planted violations in its package's `tests/architecture/test_contracts.py` (`PROCESS.md` (structural checks)). There are no silent exemptions: the exceptions are listed below, each with its contract and backlog row.
 
-1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `builders` > `ops` > `boot` > `workspaces` > `categorizer` > `mirror` > `platform` > `domain` in the main sidecar (`builders` since S2006: the engine write requests several slices share, shared-layer §7.1, `app.builders.balance` the first; `categorizer` since S1514: under `workspaces`, whose container will hold its model, BL-1560; S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
+1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `builders` | `measures` > `ops` > `boot` > `workspaces` > `categorizer` > `mirror` > `platform` > `domain` in the main sidecar (`builders` since S2006: the engine write requests several slices share, shared-layer §7.1, `app.builders.balance` the first; `measures` since S2522: the figures of the dashboards' `ledger` step; the two are siblings; `categorizer` since S1514: under `workspaces`, whose container will hold its model, BL-1560; S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
    **In the engine** (S1018, BL-1033; contract `engine-layers`): `__main__` > `protocol` > `ledger` (the jobs and the ledger's own parts: they publish and read the mirror) > `mirror` (build, store, publish; its row builders) > `kernel` (the values both use, §2.2's tree) > `fs` | `tla`. The Beancount port is the bottom layer: every module may import it, and it imports no engine module (`port-at-the-bottom`). Exception: it is filed under `ledger/` (INV-02's gateway tooling names that path), so the layers contract carries one ignore line for it (BL-1063 moves it).
 2. **Per-slice layers**, for every slice: `operations` > `usecases` > `core` (S0228: `operations.py` replaces the planned `http.py`), a layer a slice does not have yet optional (contract `slice-layers`, S1018; its containers are the slices' line of rule 1, held equal by a test). Other modules of a slice sit beside these layers; the contract checks that no named layer reaches a higher one through them. No slice has a `schemas` module: its Pydantic models are declared in `operations.py`.
 3. **Purity (forbidden):** no `*.core` module and no `domain` module may import `fastapi`, `pydantic`, `sqlite3`, `httpx`, `portalocker`, `os`, `pathlib`, `subprocess`, `socket`, `time`, `random`, `secrets`, `uuid`, `beancount` or `app.platform.adapters`, directly or through another module (contracts `domain-pure`, `cores-pure`, S1018; a test fails on a `*.core` of `app` that is under neither it nor a listed exception). Pydantic stays at the edges (EP-06). Exception: `app.boot.core` reads the platform's outcome types from modules that do I/O, so only its own imports are held (`boot-core-direct`, its `PurePath` allowed; BL-1064). **In the engine** (`cores-pure`): the kernel and every `core` package import no module of `ledger` or `mirror` outside their own package (by name, so a new one is held at once) but the port, and `ledger.core` may read `mirror.core` (the row builders); no module of `fs` but the port's values (`fs.port`, `fs.pathmodel`, held pure by the same contract), no `protocol`, and none of `pydantic`, `sqlite3`, `os`, `pathlib`, `shutil`, `tempfile`, `subprocess`, `socket`, `threading`, `signal`, `ctypes`, `fcntl`, `time`, `random`, `secrets`, `uuid` (the file-system port's fixed uuid5 namespace is the one allowed `uuid` use). Beancount itself is rule 4's. Stated limit: an import contract cannot tell a date type from a clock read, so a clock or file read through an allowed standard module (`datetime.now()`, `glob.glob`, `io.open`) is not caught (BL-1065).
@@ -658,7 +660,7 @@ import-linter holds these contracts, in the main sidecar (`backend/.importlinter
 5. **Slice independence:** slices do not import each other, except these declared edges, each with an ADR reference in the contract file:
    - `investments → importing.usecases` (the holdings reconciliation reuses the matcher and the report shape, ADR-0032); planned instead by the Investments design (ADR-0032 amendment of 2026-12-15 (e)): `investments → importing.core` and `investments → platform.sessions`, no `investments → transactions` edge (the step encoder is in `builders/`), the calculations in `domain/`;
    - `ai → <slice>.capabilities` (declarations only);
-   - `recipes → budgets.core`, `recipes → investments.core` (measures of the `ledger` step); planned instead by the B-core design (B.4, BC12a): no such edge, the measures are the package `measures/` below the slices (rule 1 gains `(slices) > measures > ops`), with `PriceIndex`, the budget resolver and the balance fold in `domain/`;
+   - `recipes → budgets.core`, `recipes → investments.core` (measures of the `ledger` step): no such edge, since the measures are the package `measures/` below the slices (rule 1; S2522), with the balance functions in `domain/`, and `PriceIndex` and the budget resolver planned there;
    - `importing → accounts.usecases` (anchor-account resolution; the Profile).
 6. **Nothing imports `api` or `main`.**
 7. **`content` is pure** (S0027): no `app.platform`, kernel or edge package above it, and none of rule 3's I/O, clock or randomness modules. The demo generator writes ledger text only; its Beancount checks run in the oracle environment (ADR-0054).

@@ -28,8 +28,12 @@ from app.recipes.core.issues import Code, issue
 from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.usecases import run as run_module
 from app.recipes.usecases.check import MAX_DEPTH, check_value, issue_size
-from app.recipes.usecases.run import ISSUES_PART, Asked, Ran, RecipeInvalid, RunDeadline, RunLimits, Stopped, run
-from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, sql
+from app.recipes.usecases.contained import Contained
+from app.recipes.usecases.run import ISSUES_PART, Asked, CardRun, Ran, RunLimits, Stopped, run
+from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, many_cells, sql
+
+ONE_COLUMN = {"name": "x", "type": "number", "currency_column": None, "day_column": None, "additive": False}
+"""The column of `rows`, as the answer has it."""
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.inv("INV-10")]
 
@@ -66,8 +70,13 @@ def ran(
     asked = Asked(widgets=widgets, params=params or {})
     return run(
         check_value(doc), (), asked, choices, str(path), SqlChildren().until(stopped), date(2026, 12, 29),
-        limits, clock() + limits.run_s, clock,
+        limits, clock() + limits.run_s, clock, Contained(),
     )  # fmt: skip
+
+
+def told(ran: Ran) -> list[tuple[str, list[str]]]:
+    """Each card's status, and the codes it says."""
+    return [(one.status, [i.code.value for i in one.issues]) for one in ran.cards]
 
 
 def rows(n: int, cell: str = "x") -> str:
@@ -88,9 +97,9 @@ def test_statements_in_one_run_a_shared_one_counted_once(path: Path) -> None:
     limits = RunLimits(statements=3)
     assert [c.status for c in ran(path, board(*cards, steps=shared), limits).cards] == ["ok"] * 6
     more = board(*cards, card("one", sql("m", "SELECT 1 AS x")), steps=shared)
-    with pytest.raises(RecipeInvalid) as refused:
-        ran(path, more, limits)
-    assert [(i.code.value, i.args["count"], i.args["limit"]) for i in refused.value.issues] == [("TOO_MANY", 4, 3)]
+    got = ran(path, more, limits)  # S2524: the last card's, and no other's
+    assert told(got) == [("ok", [])] * 6 + [("error", ["TOO_MANY"])]
+    assert got.cards[-1].issues[0].args == {"count": 4, "limit": 3, "what": "SQL statements to run at once"}
     assert ran(path, more, limits, widgets=frozenset({"one"})).cards[0].status == "ok"  # only what the run runs
 
 
@@ -101,13 +110,13 @@ def test_many_fast_steps_stop_at_the_deadline(path: Path, monkeypatch: pytest.Mo
 
     def slow(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         seen.append(min(kwargs["timeout_s"], kwargs["until"] - clock.at))
-        clock.at += 1
-        return real(self, *args, **kwargs)
+        got = real(self, *args, **kwargs)
+        clock.at += 1  # after it: the thread that ends a slow query reads this clock too, and the last one ends at 60
+        return got
 
     monkeypatch.setattr(RunSql, "query", slow)
     doc = board(*(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x")) for i in range(200)))
-    with pytest.raises(RunDeadline):
-        ran(path, doc, clock=clock)
+    assert told(ran(path, doc, clock=clock)) == [("ok", [])] * 60 + [("error", ["RUN_DEADLINE"])] * 140  # S2524
     assert len(seen) == 60
     assert seen[0] == 30.0  # one query's own limit
     assert seen[-1] == 1.0  # what is left of the run
@@ -125,8 +134,7 @@ def test_functions_alone_stop_at_the_deadline(path: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(functions, "apply", slow)
     steps = [sql("s0", "SELECT 1 AS x"), *(fn(f"s{i}", "firstRow", f"s{i - 1}") for i in range(1, 50))]
-    with pytest.raises(RunDeadline):
-        ran(path, board(card("c", *steps)), RunLimits(run_s=5), clock)
+    assert told(ran(path, board(card("c", *steps)), RunLimits(run_s=5), clock)) == [("error", ["RUN_DEADLINE"])]
     assert len(calls) == 5
 
 
@@ -142,8 +150,7 @@ def test_a_slow_query_is_its_cards_and_the_runs_end_is_the_runs(path: Path, monk
         ["RUN_TIMEOUT"],
         {"seconds": 30},
     )
-    with pytest.raises(RunDeadline):
-        ran(path, doc, RunLimits(run_s=10))
+    assert told(ran(path, doc, RunLimits(run_s=10))) == [("error", ["RUN_DEADLINE"])]
 
 
 def test_a_query_without_end_is_stopped_in_time(path: Path) -> None:
@@ -180,8 +187,7 @@ def test_the_parameters_of_each_card_are_read_within_the_time(path: Path, monkey
 
     monkeypatch.setattr(run_module, "resolve", slow)
     doc = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x")) for i in range(9)))
-    with pytest.raises(RunDeadline):
-        ran(path, doc, RunLimits(run_s=5), clock)
+    assert told(ran(path, doc, RunLimits(run_s=5), clock)) == [("error", ["RUN_DEADLINE"])] * 9
     assert len(read) == 5
 
 
@@ -223,13 +229,13 @@ def test_all_frames_share_one_memory(path: Path) -> None:
     text = rows(1000)
     one = ran(path, board(card("a", sql("s", text)))).cards[0]
     assert (one.status, len(one.rows)) == ("ok", 1000)
-    # room for the first frame and a little more: the second card's is cut, the third has none left
+    # room for two frames and a little more: the third card's is cut, the fourth has none left
+    doc = board(*(card(f"c{i}", sql(f"s{i}", text)) for i in range(4)))
+    first, second, third, fourth = ran(path, doc, RunLimits(frames_bytes=200_000)).cards
+    assert (first.truncated, second.truncated, third.truncated) == (False, False, True)
+    assert 0 < len(third.rows) < 1000
+    assert (fourth.status, fourth.rows) == ("error", ())
     limits = RunLimits(frames_bytes=130_000)
-    doc = board(*(card(f"c{i}", sql(f"s{i}", text)) for i in range(3)))
-    first, second, third = ran(path, doc, limits).cards
-    assert (first.truncated, second.truncated) == (False, True)
-    assert 0 < len(second.rows) < 1000
-    assert (third.status, third.rows) == ("error", ())
     steps = [sql("s0", text), *(fn(f"s{i}", "sortBy", f"s{i - 1}", field="x") for i in range(1, 40))]
     (chain,) = ran(path, board(card("c", *steps)), limits).cards
     assert (chain.status, [i.code.value for i in chain.issues]) == ("error", ["BAD_ARG"])
@@ -244,9 +250,16 @@ def test_each_query_is_given_the_memory_that_is_left(path: Path, monkeypatch: py
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(RunSql, "query", spy)
-    ran(path, board(*(card(f"c{i}", sql(f"s{i}", rows(100))) for i in range(3))))
-    assert given[0] == RunLimits().frames_bytes
-    assert given[0] > given[1] > given[2] > 0
+    shared = [sql(f"s{i}", rows(100)) for i in range(3)]
+    ran(path, board(*(card(f"c{i}", output=f"s{i}") for i in range(3)), steps=shared))
+    assert given == [RunLimits().frames_bytes // 2] * 3  # S2524: one shared step takes at most half too
+    given.clear()
+    ran(path, board(card("c", fn("f", "firstRow", "s0")), steps=shared[:1]))
+    assert given == [RunLimits().frames_bytes]
+    given.clear()  # S2524: a card's own steps have half of it while others run too, and all alone
+    ran(path, board(*(card(f"c{i}", sql(f"s{i}", rows(100))) for i in range(2))))
+    ran(path, board(card("c", sql("s", rows(100)))))
+    assert given == [RunLimits().frames_bytes // 2] * 2 + [RunLimits().frames_bytes]
 
 
 def test_no_answer_is_larger_than_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,7 +309,7 @@ def test_the_last_row_fits_exactly_or_not_at_all(path: Path) -> None:
     both = 50 * (2 * row + sys.getsizeof(1))  # the query's rows and cells, then the function's rows over those cells
     assert (kept(frames_bytes=both), kept(frames_bytes=both - 1)) == (50, 49)
     doc = board(card("a", output="s"), steps=[sql("s", rows(50))])
-    column = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    column = len(json.dumps([ONE_COLUMN]))
     frame = column + sum(len(json.dumps([c])) + 1 for c in cells)
     exact = bisect_left(range(4 * frame), 50, key=lambda n: kept(answer_bytes=n) if n >= frame else 0)
     assert kept(answer_bytes=exact - 2) == 49
@@ -379,7 +392,7 @@ def test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly(
     monkeypatch.setattr(run_module._Answer, "card", carded)  # pyright: ignore[reportPrivateUsage]
     doc = board(*(card(f"c{i}", output="s") for i in range(5)), steps=[sql("s", rows(200))])
     cards = ran(path, doc, RunLimits(answer_bytes=5000)).cards
-    head = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    head = len(json.dumps([ONE_COLUMN]))
     room = rooms[0]
     expected: list[int] = []
     for _ in cards:
@@ -437,9 +450,9 @@ def test_the_options_of_all_lists_are_counted_each_list_once(path: Path) -> None
     assert {c.status for c in ran(path, board(*alike), limits).cards} == {"ok"}
     apart = [card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x"), params=[years(2000 + i)]) for i in range(4)]
     assert {c.status for c in ran(path, board(*apart[:3]), limits).cards} == {"ok"}
-    with pytest.raises(RecipeInvalid) as refused:
-        ran(path, board(*apart), limits)
-    assert refused.value.issues[0].args["count"] == 400
+    got = ran(path, board(*apart), limits)
+    assert told(got) == [("ok", [])] * 3 + [("error", ["TOO_MANY"])]
+    assert got.cards[-1].issues[0].args["count"] == 400
 
 
 def test_a_generated_list_is_as_short_as_a_written_one(path: Path) -> None:
@@ -464,3 +477,90 @@ def test_the_mirrors_memory_used_up_is_the_runs_and_never_a_cards(
 
     monkeypatch.setattr(RunSql, "query", none_left)
     assert rig.refused(board(card("a", sql("s", "SELECT 1 AS x"))))[1]["code"] == "MIRROR_UNAVAILABLE"
+
+
+# -- a pivot (S2526) ---------------------------------------------------------------------------------------------------
+
+
+def pivot_of(*cells: Any) -> dict[str, Any]:
+    return card("p", *many_cells(*cells), visualization={"type": "pivot"})
+
+
+def one(path: Path, doc: dict[str, Any], limits: RunLimits | None = None) -> CardRun:
+    (got,) = ran(path, doc, limits or RunLimits(), time.monotonic).cards
+    return got
+
+
+def test_a_pivot_is_whole_or_an_error_never_cut(path: Path) -> None:
+    """Must not pass: a table whose missing cells read as "nothing there"."""
+    doc = board(pivot_of(999))
+    whole = one(path, doc)
+    assert (whole.status, whole.truncated, len(whole.rows)) == ("ok", False, 999 + 100 + 10 + 1)
+    assert whole.pivot is not None
+    sent = len(json.dumps(whole.pivot, ensure_ascii=False).encode())
+    for limits in (RunLimits(answer_bytes=sent), RunLimits(frames_bytes=250_000)):
+        got = one(path, doc, limits)
+        assert (got.status, got.frame, got.rows, got.pivot) == ("error", None, (), None)
+        assert ["do not fit" in str(issue.args["rule"]) for issue in got.issues] == [True]
+
+
+def test_a_pivot_is_whole_or_an_error_at_any_room(path: Path) -> None:
+    doc = board(pivot_of(300))
+    whole = one(path, doc)
+    sent = len(json.dumps([whole.pivot, whole.rows], ensure_ascii=False).encode())
+    seen = [one(path, doc, RunLimits(answer_bytes=sent * n // 16)) for n in range(8, 32, 2)]
+    assert {(got.status, len(got.rows)) for got in seen} == {("error", 0), ("ok", len(whole.rows))}
+
+
+def test_a_pivot_takes_the_memory_of_its_rows_and_its_table(path: Path) -> None:
+    query, made = many_cells(300)
+    doc = board(card("p", query, made, visualization={"type": "pivot"}))
+    got = one(path, doc)
+    source = one(path, board(card("q", query)))
+    assert got.frame is not None
+    assert source.frame is not None
+
+    def cells(rows: Any) -> int:
+        return sum(sys.getsizeof(cell) for row in rows for cell in row)
+
+    def places(rows: Any) -> int:
+        return sum(SLOT + sys.getsizeof(row) for row in rows)
+
+    read, pivoted = source.frame.rows, got.frame.rows
+    needed = places(read) + cells(read) + 2 * places(pivoted) + cells(pivoted)
+    assert one(path, doc, RunLimits(frames_bytes=needed)).status == "ok"
+    assert one(path, doc, RunLimits(frames_bytes=needed - 1)).status == "error"
+
+
+def test_what_is_sent_of_a_pivot_is_counted(path: Path) -> None:
+    """The room taken is at least the bytes of what the window, or an AI app, gets."""
+    doc = board(pivot_of(500))
+    whole = one(path, doc)
+    needed = max(
+        len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode()) for part in (whole.pivot, whole.rows)
+    )
+    room = needed * 8 // 7  # an eighth is kept for the issues
+    assert one(path, doc, RunLimits(answer_bytes=room)).status == "error"
+    assert one(path, doc, RunLimits(answer_bytes=room * 4)).status == "ok"
+
+
+def test_each_card_that_draws_a_pivot_is_counted_whole(path: Path) -> None:
+    query, made = many_cells(300)
+    cards = (card(f"c{i}", output="f", visualization={"type": "pivot"}) for i in range(20))
+    got = ran(path, board(*cards, steps=[query, made]), RunLimits(answer_bytes=300_000), time.monotonic).cards
+    drawn = [one for one in got if one.status == "ok"]
+    sent = sum(
+        len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode())
+        for one in drawn
+        for part in (one.pivot, one.rows)
+    )
+    assert 1 < len(drawn) < 20
+    assert sent <= 300_000 * 7 // 8
+
+
+def test_ten_thousand_cells_that_share_no_row_or_column_stay_small(path: Path) -> None:
+    """As a grid they would be 100 million cells."""
+    start = time.monotonic()
+    got = one(path, board(pivot_of(10_000, "x", "x")))
+    assert (got.status, len(got.rows)) == ("ok", 30_001)
+    assert time.monotonic() - start < 10

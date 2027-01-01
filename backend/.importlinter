@@ -15,6 +15,7 @@ include_external_packages = True
 # S0228 (shared-layer §2.2): main → api → mcp → slices → builders (S2006, shared-layer §7.1) → ops → boot → workspaces → categorizer → mirror → platform →
 # domain (`categorizer`: S1514, below the slices that call it and the container that will hold its model); the
 # slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
+# S2522 (B-core B.4, ADR-0077): `app.measures` sits between the slices, which call it, and `ops`; it imports none.
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
 layers =
@@ -22,7 +23,7 @@ layers =
     app.api
     app.mcp
     app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes | app.investments
-    app.builders
+    app.builders | app.measures
     app.ops
     app.boot
     app.workspaces

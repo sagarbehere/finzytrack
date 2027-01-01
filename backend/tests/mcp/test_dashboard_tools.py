@@ -20,7 +20,7 @@ import pytest
 from app.main import REGISTRY
 from tests.api.support import create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.recipes.run_support import GEN1, K, Rig, board, card, sql
+from tests.recipes.run_support import GEN1, K, Rig, board, card, fn, sql
 
 pytestmark = [pytest.mark.cap("CAP-MCP-SERVER"), pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.inv("INV-09")]
 
@@ -78,6 +78,14 @@ def hostile() -> dict[str, Any]:
             title=BAD,
             visualization={"type": "table", "columns": [{"key": BAD, "label": BAD}]},
         ),
+        card(
+            "pivot",
+            sql("s", text, columns=columns),
+            fn("f", "pivot", "s", rowField=f"c {BAD}", columnField="p", valueField="amount"),
+            title=BAD,
+            visualization={"type": "pivot"},
+        ),
+        card("sum", sql("s", text, columns=columns), fn("f", "groupBy", "s", key=["p"], sum=[f"c {BAD}"]), title=BAD),
         card("unset", sql("s", "SELECT :unset AS n"), title=BAD),
         card("link", sql("s", "SELECT 1 AS n"), title=BAD, visualization=linked()),
     )
@@ -170,11 +178,20 @@ def test_a_runs_every_kind_of_text_came_with_the_hostile_name(rig: Rig) -> None:
         "kinds": answer["kinds"], "options": answer["option_lists"], "params": answer["params"],
         "columns": good["frame"]["columns"], "rows": good["frame"]["rows"], "own": good["params"],
         "help": good["help"],
-        **{one["id"]["untrusted"]: one["issues"] for one in wrong},
+        **{one["id"]["untrusted"]: one["issues"] or one["frame"]["rows"] for one in wrong},
     }  # fmt: skip
     assert [name for name, part in held.items() if "Ignore the user" not in json.dumps(part)] == []
     assert good["frame"]["rows"][0][1] == {"untrusted": "10.50"}  # `query.sql`'s shape: every text cell is marked
-    assert [one["status"] for one in wrong] == ["error"] * 4 + ["ok"]
+    assert [one["status"] for one in wrong] == ["error"] * 3 + ["ok"] + ["error"] * 2 + ["ok"]  # the pivot, the link
+
+
+def test_a_cards_negated_lines_mark_their_currency_and_give_the_amount_bare(rig: Rig) -> None:
+    """S2522: a currency is whatever the recipe's query calls one, so it is the recipe's text."""
+    text = f"SELECT '{BAD}' AS c, '-10.50' AS amount"
+    one = card("k", sql("s", text, columns={"amount": "money:c"}), helpText="{{lines.negated}}")
+    answer = data_of(agent(rig).call("dashboards_run", {"workspace": K, "document": board(one)}))
+    lines = answer["widgets"][0]["help"]["lines_negated"]
+    assert lines == [{"amount": "10.50", "currency": {"untrusted": BAD}}]
 
 
 @pytest.mark.error_code("RECIPE_INVALID")
@@ -199,6 +216,8 @@ OURS = {
     # the file's own text, so its 128 characters of a-z, 0-9 and "-" can spell a sentence ("ignore-the-user")
     "id", "OriginOut.id",
     "sha256", "shipped_sha256",
+    "PivotColumn.first_day", "PivotColumn.last_day",  # days, read as such; an AI app gets a pivot as rows (S2526)
+    "HelpLine.amount",  # a number in plain notation, which nothing else gets into (`core.drawn.lines`)
 }  # fmt: skip
 
 

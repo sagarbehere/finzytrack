@@ -362,7 +362,8 @@ PACKAGE_READS = (
     "design/invariants.md",  # check_invariants.py --ran, after the package suites (the enforcement files)
     "design/specs/engine-jobs.md",  # backend test_engine_job_texts_spec.py, test_save_job.py
     "design/generated/engine-job-texts.md",  # the same two; frontend queryState.test.ts (S0203)
-    "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py; backend tests/query/test_query_ops.py
+    "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py; backend tests/query/test_query_ops.py,
+    # tests/mirror/test_price_asof.py (S2527)
     # and backend/scripts/gen_query_surface.py (S0228)
     "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
     "design/specs/verticals/b-dashboards-core.md",  # backend tests/recipes/test_codes.py: B.3's codes (S2500);

@@ -459,7 +459,8 @@ class WorkspaceContainer:
         number = generation_number(path)
         if number is not None:
             self.floors.seen(self.key, number)
-        return PinnedRead(name, info, reader, QueryRunner(path))
+        today = None if self.checks is None else self.civil_today()  # with no opened ledger there is no price_asof
+        return PinnedRead(name, info, reader, QueryRunner(path, today=today))
 
     def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread

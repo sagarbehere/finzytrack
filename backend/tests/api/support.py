@@ -38,6 +38,7 @@ from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
+from app.platform.observability.events import RECIPE_PART_FAILED
 from app.workspaces.access import Access, Current, NotOpen, Open, WorkspaceKey
 from app.workspaces.switch import initial as initial_switch
 
@@ -140,9 +141,13 @@ class FixedEngine:
 @dataclass
 class RecordingLog:
     lines: list[tuple[Event, dict[str, object]]] = field(default_factory=lambda: [])
+    failures_expected: bool = False
+    """Without it, a fault contained to one part of an answer (S2524) fails the call: no test passes over a bug."""
 
     def __call__(self, event: Event, /, **fields: object) -> None:
         self.lines.append((event, fields))
+        if event is RECIPE_PART_FAILED and not self.failures_expected:
+            raise AssertionError(fields["exception"])
 
 
 @dataclass

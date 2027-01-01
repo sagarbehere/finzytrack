@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.domain.balances import HeldAt, PostingAmount, Sums, figures_of, per_commodity
+from app.domain.balances import HeldAt, PostingAmount, Sums, figures_of, own_figures, per_commodity
 
 FOOD = "Expenses:Food"
 
@@ -36,3 +36,27 @@ def test_what_was_pending_before_the_period_is_not_in_its_figures(
 def test_the_sums_per_commodity_come_by_code() -> None:
     amounts = [PostingAmount("Assets", c, n) for c, n in (("USD", "1.00"), ("EUR", "2.00"), ("USD", "0.50"))]
     assert per_commodity(amounts) == [("EUR", Decimal("2.00")), ("USD", Decimal("1.50"))]
+
+
+BANK = "Assets:Bank"
+CHECKING = "Assets:Bank:Checking"
+
+
+@pytest.mark.inv("INV-06")
+def test_each_accounts_own_figure_under_the_basis_the_caller_names() -> None:
+    """S2522: a dashboard's `balance` of an Income account is its balance, though `accounts.balances` shows its period.
+    Bank holds 1,205.00 with Checking's 1,200.00, pending ones counted: 5.00 is its own."""
+    parent = {BANK: None, CHECKING: BANK, "Income:Salary": None}
+    held = {
+        BANK: [HeldAt("USD", Sums(9, "1205.00", "1250.00"), None)],
+        CHECKING: [HeldAt("USD", Sums(8, "1200.00", "1245.00"), None)],
+        "Income:Salary": [HeldAt("USD", Sums(7, "-900.00", "-900.00"), Sums(3, "-300.00", "-300.00"))],
+    }
+    own = own_figures([BANK, CHECKING, "Income:Salary", "Assets:Empty"], "balance", held, parent)
+    assert own == {
+        BANK: {"USD": Decimal("5.00")},
+        CHECKING: {"USD": Decimal("1200.00")},
+        "Income:Salary": {"USD": Decimal("-900.00")},
+        "Assets:Empty": {},
+    }
+    assert own_figures(["Income:Salary"], "period", held, parent) == {"Income:Salary": {"USD": Decimal("-600.00")}}

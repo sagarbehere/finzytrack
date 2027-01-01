@@ -158,7 +158,7 @@ def test_a_childs_job_is_ended_with_it_and_then_closed(monkeypatch: pytest.Monke
         return Job()
 
     monkeypatch.setattr(apart, "_job_of", job_of)
-    child = Apart.start("prepare", str(1 << 24), SqlChildren(), time.monotonic)
+    child = Apart.start("prepare", [str(1 << 24)], SqlChildren(), time.monotonic)
     assert child is not None
     child.limit(time.monotonic())
     assert wait_until(lambda: child.why == "timeout")

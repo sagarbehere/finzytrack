@@ -10,7 +10,8 @@ Spec, as the tests read it:
 - B.1 `origin`: "a workspace file with a shipped `id` and no `origin` has the version the shipped manifest finds for its
   bytes, else 0".
 - B.3 / [OWN-Q2] / T24: "the file named `<id>.json` opens; the other is listed ... and does not open. When neither is
-  named `<id>.json`, the one whose file name sorts first opens".
+  named `<id>.json`, the one whose file name sorts first opens". And before it (the owner, BL-2532, S2525): "of two
+  dashboard files with one id, the undamaged one opens"; that rule "decides only when both are fine or both damaged".
 - B.3: list and get "read from a bounded cache keyed by `(file sha256, catalog version)`".
 - BC4's row: "a format 2 workspace file is listed, not opened, until BC3a".
 """
@@ -19,15 +20,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
 
+from app.platform.observability.events import Event
+from app.recipes.core.dashboard_links import Target
 from app.recipes.core.shipped import Pack, build
 from app.recipes.usecases import check as check_module
 from app.recipes.usecases import store as store_module
 from app.recipes.usecases.check import Checked
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import FolderEntry, NotShipped, Store, Unknown, Unreadable
 from app.workspaces.recipe_cache import RecipeCache
 from tests.recipes.store_support import OLD, SHIPPED, SHIPPED_TEXT, dash, pack, raw
@@ -241,6 +245,215 @@ def test_a_flagged_file_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store_module, "check_text", spy)
     store(f("a.json", dash("travel", "A")), f("b.json", dash("travel", "B"))).entries()
     assert "B" not in checked
+
+
+def damaged(title: str) -> dict[str, Any]:
+    return {**dash("travel", title), "widgets": [5]}
+
+
+NEWER = {**dash("travel", "Newer"), "schemaVersion": 99}
+
+
+@pytest.mark.parametrize(
+    "bad", [damaged("Bad"), {**dash("travel", "Bad"), "zzz": 1}, NEWER], ids=["card", "frame", "newer"]
+)
+@pytest.mark.parametrize(
+    ("first", "second"), [("travel.json", "z.json"), ("Travel.json", "z.json"), ("a.json", "b.json")]
+)
+def test_the_undamaged_one_of_two_files_opens_whatever_their_names(
+    bad: dict[str, Any], first: str, second: str
+) -> None:
+    """Must not pass: `a.json`, broken, and `b.json`, right, with one id, and the broken one served."""
+    s = store(f(first, bad), f(second, dash("travel", "Good")))
+    assert json.loads(s.served("travel").text)["title"] == "Good"
+    assert (one(s, "travel").path, one(s, "travel").status) == (second, "ok")
+    (flagged,) = [e for e in s.entries() if e.duplicate_of is not None]
+    assert (flagged.path, flagged.duplicate_of, flagged.not_shown and flagged.not_shown.code) == (
+        first,
+        second,
+        "DUPLICATE_ID",
+    )
+    assert s.targets()["travel"] == store(f("travel.json", dash("travel", "Good"))).targets()["travel"]
+
+
+def test_of_two_damaged_files_and_of_two_fine_ones_the_name_decides() -> None:
+    card = dash()["widgets"][0]
+    warned = {**dash("travel", "Warned"), "widgets": [card, {**card, "id": "over"}]}  # two cards in one place
+    assert one(store(f("a.json", warned)), "travel").status == "warnings"
+    for a, b in (
+        (damaged("A"), damaged("B")),
+        (dash("travel", "A"), dash("travel", "B")),
+        (warned, dash("travel", "B")),
+    ):
+        assert one(store(f("a.json", a), f("travel.json", b)), "travel").path == "travel.json"
+        assert one(store(f("a.json", a), f("b.json", b)), "travel").path == "a.json"
+
+
+BROKEN_FRAME: dict[str, Any] = {**dash("travel", "Frame"), "zzz": 1}
+
+
+TOKEN_TITLE = dash("travel", "{{params.x}}")
+"""An error of the frame that leaves a document (B.3: a token in its title stops the dashboard)."""
+
+
+@pytest.mark.parametrize("hidden", [BROKEN_FRAME, TOKEN_TITLE, NEWER], ids=["frame", "title", "newer"])
+def test_of_two_damaged_files_the_one_that_can_still_be_shown_opens(hidden: dict[str, Any]) -> None:
+    """The owner, 2026-12-31 (BL-2533): "Yes". Must not pass: a file nobody can show opened by its name, over one with a
+    single broken card."""
+    s = store(f("travel.json", hidden), f("z.json", damaged("Card")))
+    assert (one(s, "travel").path, one(s, "travel").status) == ("z.json", "errors")
+    assert json.loads(s.served("travel").text)["title"] == "Card"
+    assert [e.path for e in s.entries() if e.duplicate_of == "z.json"] == ["travel.json"]
+
+
+def test_an_undamaged_file_still_opens_before_one_that_can_only_be_shown() -> None:
+    files = f("travel.json", damaged("Card")), f("a.json", BROKEN_FRAME), f("z.json", dash("travel", "Good"))
+    assert one(store(*files), "travel").path == "z.json"
+
+
+def test_of_two_files_nobody_can_show_the_name_decides() -> None:
+    for a, b in ((BROKEN_FRAME, NEWER), (NEWER, BROKEN_FRAME)):
+        assert store(f("travel.json", a), f("z.json", b)).served("travel").entry.path == "travel.json"
+        assert store(f("a.json", a), f("b.json", b)).served("travel").entry.path == "a.json"
+
+
+def test_a_file_that_changed_during_the_call_opens_after_one_with_a_broken_card() -> None:
+    memory = Memory(dict((f("travel.json", dash("travel", "Old")), f("z.json", damaged("Card")))))
+    s = Store(pack(), memory, RecipeCache(), None)
+    memory.files["travel.json"] = raw(dash("travel", "New"))
+    assert s.served("travel").entry.path == "z.json"
+
+
+def test_the_check_served_is_the_opening_files_own() -> None:
+    """Must not pass: of two with a broken card, the first one's text with the second one's check."""
+    got = store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert (got.entry.path, got.reading.sha256) == ("travel.json", got.entry.sha256)
+
+
+def test_a_file_our_own_code_fails_on_opens_after_one_with_a_broken_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = store_module.check_text
+
+    def failing(text: str, *args: Any, **kwargs: Any) -> Checked:
+        if '"Boom"' in text:
+            raise ZeroDivisionError
+        return real(text, *args, **kwargs)
+
+    def log(event: Event, /, **fields: object) -> None:
+        assert (event.name, fields["part"]) == ("recipes.part_failed", "file")
+
+    monkeypatch.setattr(store_module, "check_text", failing)
+    files = dict((f("travel.json", dash("travel", "Boom")), f("z.json", damaged("Card"))))
+    s = Store(pack(), Memory(files), RecipeCache(), None, Contained(log))
+    assert s.served("travel").entry.path == "z.json"
+
+
+def test_a_damaged_file_whose_check_did_not_end_is_served_with_that_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    real, seen = store_module.check_text, list[str]()
+
+    def slow(text: str, *args: Any, **kwargs: Any) -> Checked:
+        seen.append(text)
+        return replace(real(text, *args, **kwargs), settled=False)
+
+    monkeypatch.setattr(store_module, "check_text", slow)
+    store(f("travel.json", damaged("A")), f("z.json", damaged("B"))).served("travel")
+    assert len(seen) == 2
+
+
+def test_of_three_files_the_first_undamaged_by_the_names_rule_opens() -> None:
+    files = (
+        f("travel.json", damaged("1")),
+        f("a.json", damaged("2")),
+        f("b.json", dash("travel")),
+        f("c.json", dash("travel")),
+    )
+    s = store(*files)
+    assert one(s, "travel").path == "b.json"
+    assert [e.path for e in s.entries() if e.duplicate_of == "b.json"] == ["a.json", "c.json", "travel.json"]
+
+
+def test_a_damaged_copy_of_a_shipped_one_never_hides_an_untouched_or_an_edited_one() -> None:
+    bad = f("month-summary.json", {**SHIPPED, "widgets": [5]})
+    s = store(bad, f("untouched.json", SHIPPED, 2))
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("shipped", "untouched.json")
+    s = store(f("a.json", OLD), f("mine.json", {**SHIPPED, "title": "Mine"}))  # an untouched 0.3 file is no damage
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("shipped", "a.json")
+    s = store(bad, f("mine.json", {**SHIPPED, "title": "Mine"}))
+    assert (one(s, "month-summary").source, one(s, "month-summary").path) == ("edited", "mine.json")
+
+
+def test_a_file_that_cannot_be_checked_is_the_damaged_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One our own code fails on, and one another program changed since its facts were read."""
+    real = store_module.check_text
+
+    def failing(text: str, *args: Any, **kwargs: Any) -> Checked:
+        if '"Boom"' in text:
+            raise ZeroDivisionError
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", failing)
+    told: list[str] = []
+
+    def log(event: Event, /, **fields: object) -> None:
+        told.append(f"{event.name} {fields['exception_type']}")
+
+    contained = Contained(log)
+    files = dict((f("travel.json", dash("travel", "Boom")), f("z.json", dash("travel", "Good"))))
+    s = Store(pack(), Memory(files), RecipeCache(), None, contained)
+    assert one(s, "travel").path == "z.json"
+    assert told == ["recipes.part_failed ZeroDivisionError"]
+    memory = Memory(dict((f("travel.json", dash("travel", "Old")), f("z.json", dash("travel", "Good")))))
+    s = Store(pack(), memory, RecipeCache(), None)
+    memory.files["travel.json"] = raw(dash("travel", "New"))
+    assert one(s, "travel").path == "z.json"
+
+
+def test_only_a_shared_id_costs_a_check_and_only_once_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V1's F2: a run or a check of one dashboard never pays for the files of another id."""
+    checked: list[str] = []
+    real = store_module.check_text
+
+    def spy(text: str, *args: Any, **kwargs: Any) -> Checked:
+        checked.append(json.loads(text)["title"])
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", spy)
+    s = store(f("a.json", dash("travel", "A")), f("b.json", dash("travel", "B")), f("trips.json", dash("trips", "T")))
+    targets = s.targets({"mine": Target({})})
+    assert (sorted(targets), len(targets)) == (["mine", "month-summary", "travel", "trips"], 4)
+    assert (targets["mine"], targets.get("gone"), targets["trips"].params is None) == (Target({}), None, False)
+    s.served("trips")
+    assert checked == ["T"]
+    assert targets["travel"].params is not None
+    assert checked == ["T", "A"]
+
+
+@pytest.mark.parametrize("ends", ["never", "the second time"])
+def test_a_check_that_did_not_end_never_opens_a_file_before_a_fine_one(
+    monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """V1's F1: SQL left unchecked is no error, and the next check of the same bytes may find one."""
+    real, seen = store_module.check_text, list[str]()
+
+    def busy(text: str, *args: Any, **kwargs: Any) -> Checked:
+        title = json.loads(text)["title"]
+        seen.append(title)
+        if not title.startswith("Slow"):
+            return real(text, *args, **kwargs)
+        if ends == "never" or seen.count(title) == 1:
+            return replace(real(text, *args, **kwargs), settled=False)
+        return real(text.replace('"widgets"', '"zzz": 1, "widgets"'), *args, **kwargs)
+
+    monkeypatch.setattr(store_module, "check_text", busy)
+    slow, slower = f("travel.json", dash("travel", "Slow")), f("z.json", dash("travel", "Slow 2"))
+    assert one(store(slow, f("z.json", dash("travel", "Good"))), "travel").path == "z.json"
+    seen.clear()  # each a call of its own: its first check of the slow file does not end
+    assert one(store(slow, f("z.json", damaged("Bad"))), "travel").path == "travel.json"
+    seen.clear()
+    assert one(store(f("travel.json", damaged("Bad")), slower), "travel").path == "z.json"
+    seen.clear()
+    kept = one(store(slow, slower), "travel")  # neither known: the names decide, by the one check
+    assert (kept.path, kept.status) == ("travel.json", "ok")
+    assert [title for title in seen if title.startswith("Slow")] == ["Slow", "Slow 2"]
 
 
 # -- files the store cannot open ---------------------------------------------------------------------------------------

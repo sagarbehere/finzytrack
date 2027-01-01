@@ -203,8 +203,6 @@ describe('[S0046] the generated API types', () => {
       | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
       | 'RECIPE_INVALID' // S2514: dashboards.run
       | 'WIDGET_UNKNOWN'
-      | 'PARAM_UNKNOWN'
-      | 'RUN_DEADLINE'
       | 'ANSWER_TOO_LARGE' // S2520: an AI app's dashboards.run
       | 'RUN_BUSY'
       | 'INTERNAL'
