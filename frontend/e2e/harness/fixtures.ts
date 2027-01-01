@@ -10,7 +10,8 @@
 //     every WebSocket is refused (the app uses none);
 //   - console errors, uncaught page errors, failed requests and HTTP error responses fail the test;
 //   - a request to the preview server's own `/api/...` goes to the run's sidecar (S0175), so the page reads the
-//     run's backend from its own origin, with the page's own headers and the sidecar's `Host`;
+//     run's backend from its own origin, with the page's own headers and the sidecar's `Host`, each request on a
+//     connection of its own (S1536, routeGuard.ts);
 //   - a route step that fails once the end-of-test checks are done (the contexts close under a request the app is still
 //     making) is let go; before that it fails the test (S0273, routeGuard.ts). A foreign request is always refused,
 //     but one that arrives after the last check is recorded where no one reads it, so it no longer fails the test
@@ -19,8 +20,9 @@
 //     scripts run (S0194, BL-0115), and so sends it on its API requests (src/api/client.ts);
 //   - axe runs on every page still open at the end (call `checkA11y(page)` for pages a flow passes through);
 //   - an LLM call with no scripted reply fails the test.
-// The `request` fixture follows the same origin rule, and adds the run's token to its requests to the run's sidecar. Not covered: `page.request`, `context.request` and raw `fetch`
-// in test code (BL-0071). Specs import `test` and `expect` from here, never from '@playwright/test' (lint).
+// The `request` fixture follows the same origin rule, and adds the run's token to its requests to the run's sidecar,
+// each on a connection of its own. Not covered: `page.request`, `context.request` and raw `fetch` in test code
+// (BL-0071). Specs import `test` and `expect` from here, never from '@playwright/test' (lint).
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -31,7 +33,7 @@ import { test as base, expect, type Browser, type BrowserContext, type Page, typ
 import { movedSince, settled, watchMotion } from '../keys'
 import { checkRealClock, parseReady, requestAllowed, type Run } from './policy'
 import { failureProblem } from './requestFailures'
-import { endTest, guardRoute, type Ending } from './routeGuard'
+import { endTest, guardRoute, OWN_CONNECTION, type Ending } from './routeGuard'
 
 export { expect }
 
@@ -331,7 +333,10 @@ export const test = base.extend<
           if (new URL(url).origin === new URL(run.backend).origin) {
             // S0194: the sidecar answers only with the run's token, as the window sends it
             const [options, ...more] = rest as [{ headers?: Record<string, string> } | undefined, ...unknown[]]
-            const withToken = { ...options, headers: { ...options?.headers, 'X-FT-Token': run.token } }
+            const withToken = {
+              ...options,
+              headers: { ...options?.headers, 'X-FT-Token': run.token, ...OWN_CONNECTION },
+            }
             return method.apply(target, [target_, withToken, ...more])
           }
           return method.apply(target, [target_, ...rest])
