@@ -469,6 +469,19 @@ def test_rows_that_read_the_same_are_one_row_of_both(tmp_path: Path) -> None:
     assert codes(r.card(step(measure="flow", by=["account", "meta.kind"], accounts=hidden, where=only))) == []
 
 
+def test_a_closed_account_is_judged_by_the_row_its_rates_make(tmp_path: Path) -> None:
+    """9 and 9.0 are one row, and it comes to zero: nothing was left out. Must not pass: a note of one account that
+    holds money."""
+    pays = [
+        txn("2026-03-01", ("Expenses:A", units, "USD", {"interest-rate": rate}), (CARD, other, "USD"))
+        for units, other, rate in (("4", "-4", "9"), ("-4", "4", "9.0"))
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={"Expenses:A": "2026-04-01"}))
+    hidden = {"under": ["Expenses:A"], "include_closed": False}
+    got = r.card(step(measure="flow", by=["account", "meta.interest-rate"], accounts=hidden))
+    assert (got["status"], codes(got)) == ("empty", [])
+
+
 def test_a_filter_of_a_key_nobody_has_is_an_empty_frame(tmp_path: Path) -> None:
     """The card says "nothing", not an error, until a posting has the key; a column of both kinds stays an error."""
     pays = [

@@ -107,3 +107,18 @@
 - New regexes: none (`_KEY` lost its bound; the length is asked first). Contracts: the catalog's words and `minProperties` of a filter's `meta`. Rows filed: BL-2542, BL-2543, BL-2544.
 - By `tag` with the filter `tag` stays refused: the owner is asked.
 - Not run: CI, any test on Windows or macOS, an acceptance flow, a real AI app, the backend suites outside those named in the report.
+
+## Verifier, round 2
+- Round 2 (fresh, after fix round 1, the finance side with it), head 0d026783: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low). 18,000 steps and 1.93 million rows against its own model in fractions (0 differences), 20,705 rows of bean-query, 35 refusals each three ways, the deadline raised at every look of three steps, the cost on 54,000 transactions beside 6aa9da01 (the same), 1,200 cards without the new names byte for byte as before, 20 mutants (5 survived: one a gap, the others equivalent or held elsewhere).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | d | A balance series of accounts never posted to gives a known key's column no type. BL-2545; the frame is empty. |
+| R2-2 | Low | d | `validate` passes a parameter of the wrong type inside a date comparison; the run refuses it. BL-2545. |
+| R2-3 | Low | d | An account key's column is an `account` for any text: B.4 says so now; BL-2545. |
+| R2-4 | Low | c | No test that a closed account is judged by the row its numbers make: `test_a_closed_account_is_judged_by_the_row_its_rates_make`; its mutant is killed. |
+
+- The owner's question on rows by tag with a filter by tag is open; the combination is refused, and lands so.
+
+## Retro
+- Build 125 min, fix 60 min, 2 verifier rounds, 1 red team, findings 0H/2M/12L. Cheaper gate: each name of the catalog given bare and empty to every key that takes it would have found V1; sorting one column of each kind by value would have found F1.
