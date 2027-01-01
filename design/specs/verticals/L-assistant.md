@@ -978,9 +978,10 @@ read from `app.env` on a worker thread before the run, never on the event loop (
    the answer's untrusted texts are wrapped by `app.ops.untrusted` (moved from `app.mcp.encoding`; only `Wrapping` and
    `error_fields` move, T30). **The registry refuses an assistant caller without a conversation** (T-Q6: else every chat
    would be one caller under `Caller.same`), as it refuses an agent without a key.
-2. **Window-only fields and kind branches** (T31): the kernel does not strip window-only fields by itself; each
-   operation decides by `caller.kind` (`changes/operations.py:553`, `importing/core/buckets.py:12`,
-   `platform/sessions.py:347`, `plans.py:576`, `applies.py:544`). A caller's kind is read only in
+2. **Window-only fields and kind branches** (T31): the dispatcher takes a marked field out of every answer and refusal
+   for every caller but the window, so for the assistant too (S1531, shared-layer §2.1); AS1a adds nothing for it. What
+   is more than a field each operation still decides by the caller's kind (`changes/operations.py`,
+   `platform/sessions.py`, `plans.py`, `applies.py`). A caller's kind is read only in
    `app.platform.callers` (S1048, BL-1138; `tests/architecture/test_caller_kind_reads.py`): **`is_ai_caller`** (every
    kind but the window's, so the assistant already) and **`is_ai_app`** (an outside AI app over MCP: its key, the "Allow
    AI apps" switch, the key's changes per hour and level, which the assistant is outside of). AS1a reviews each
@@ -1236,7 +1237,7 @@ Slices of hours to two days, one kind each, never Full with Light (PROCESS.md §
 | (A-import) | I13c | **lane/import, counted in A-import:** `import.rules.draft_from_file` and "Make a rule…": the best-guess template, each guess marked (owner's Q6: B) | backend + its editor marks / Light | I11, I13b | 1.5-2 d |
 | (A-import) | I13e | **lane/import, counted in A-import:** the editor's File view: two-way row and column gutters in the rule format's numbering, highlights, raw lines, sheet tabs, the focused cell's line; the numbering test against the reader | frontend / Light | I13b | 0.5-1 d |
 | **Phase 1, the chat** (whichever lane is free; Q2 deferred) | | | | | |
-| 12 | AS1a | audience field (`changes.set_aside_damaged` `assistant=False`, T3), tools from the registry, `app.ops.untrusted`, kind branches (T31), no caller without a conversation, instructions core and variants, `use_for` of the new ops; **the registry test that every stage the assistant may call is of its own staged state's families** (T3) | backend / Full | AI0a1, AS0 | 1.5-2 d |
+| 12 | AS1a | audience field (`changes.set_aside_damaged` `assistant=False`, T3), tools from the registry, `app.ops.untrusted`, kind branches (T31), no caller without a conversation, instructions core and variants, `use_for` of the new ops; **an exception of `Dispatcher.call` that is no `DomainError` is caught and answered `INTERNAL`, as `app.mcp.server` does: its words are not cleaned of window-only fields and never reach the model** (S1531, shared-layer §2.1); **the registry test that every stage the assistant may call is of its own staged state's families** (T3) | backend / Full | AI0a1, AS0 | 1.5-2 d |
 | 13 | AS1b | conversations (opaque history, bounds, drop at close, staged-state discard on final let-go, T29), the chat route and stream, tools one at a time, limits, BUSY retries bounded by the turn's wait (T13), per-answer cut, usage, Stop and the turn's end (T1), `turn.py` | backend / Full | AS1a | 2-2.5 d |
 | 14 | AS2 | SafeMarkdown (if not built), the v7 stream contract test, the CSP check | frontend / Full (INV-09) | — | 1.5-2 d |
 | 15 | AS3a | the chat UI: panel and page, messages, step lines, composer, context chip, Stop, New chat with its Undo (the work kept until the final let-go, T29), states | frontend / Light | AS1b, AS2 | 2-2.5 d |

@@ -14,6 +14,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from app.importing.rules import model
 from app.importing.rules.model import Columns, DebitCredit, DrCrValues, RuleInvalid, RuleRead, Sign, read_rule
 from tests.importing import sheets, statements
 
@@ -445,6 +446,68 @@ def test_an_encoding_python_cannot_read_text_in_is_refused_never_raised(encoding
     """S1509 security red team RT-1: `undefined` refuses every text (UnicodeError), a NUL is a ValueError and a lone
     surrogate a UnicodeEncodeError; each escaped `read_rule`, so one rule file failed every tabular import."""
     assert refused(with_(MINIMAL, encoding=encoding)).key == "encoding"
+
+
+BROKEN = "x\ud800"
+"""A text with half of a surrogate pair, which a rule file's escape can carry."""
+SUB_KEYS = [
+    ("dr_cr_values", {"debit": BROKEN, "credit": "C"}, "dr_cr_values.debit"),
+    ("dr_cr_values", {"debit": "D", "credit": ["C", BROKEN]}, "dr_cr_values.credit"),
+    ("match", {"file_name": BROKEN}, "match.file_name"),
+    ("match", {"file_name": ["a", BROKEN]}, "match.file_name"),
+    ("match", {"header": BROKEN}, "match.header"),
+    ("match", {"header": ["a", BROKEN]}, "match.header"),
+]
+
+
+RULE_KEYS = sorted(model._KEYS)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(("key", "value", "named"), [*((k, BROKEN, k) for k in RULE_KEYS), *SUB_KEYS])
+def test_a_text_utf_8_cannot_write_is_refused_by_its_key(key: str, value: Any, named: str) -> None:
+    """BL-1565: such a `default_account` reached SQLite and answered INTERNAL. Every key of a rule is tried, the
+    model's own set, so a key added later is too."""
+    layout = {"columns": {"date": 1, "amount": 2, "dr_cr": 3}} if key == "dr_cr_values" else {}
+    bad = refused(
+        with_(MINIMAL, skip_lines_start=1, **layout, **{key: value})
+        if key != "skip_lines_start"
+        else with_(MINIMAL, skip_lines_start=value)
+    )
+    assert bad.key == named
+    bad.why.encode()
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"notes": BROKEN},
+        {BROKEN: 1},
+        {"columns": {"date": 1, "amount": 2, "zz": BROKEN}},
+        {"columns": {"date": 1, "amount": 2, BROKEN: 3}},
+        {"match": {"file_name": "a", "note": BROKEN}},
+        {"match": {"file_name": "a", BROKEN: "b"}},
+    ],
+)
+def test_what_no_key_reads_refuses_nothing(more: dict[str, Any]) -> None:
+    """S1532 V-1: a rule that read statements before still reads; the warning about the key can be written."""
+    (warning,) = read(with_(MINIMAL, **more)).warnings
+    f"{warning.key}{warning.message}".encode()
+
+
+@pytest.mark.parametrize("value", [BROKEN, {BROKEN * 9: BROKEN}, {"k" * 9: 1}, [BROKEN]])
+@pytest.mark.parametrize("key", [*RULE_KEYS, "k\ud800" * 9])
+def test_a_refusal_names_the_place_by_our_own_keys(key: str, value: Any) -> None:
+    """S1532 V-2: `RULE_INVALID` told a key of the file, of any length, to an AI app too."""
+    result = read_rule(with_(MINIMAL, **{key: value}))
+    if isinstance(result, RuleInvalid):
+        ours = {*RULE_KEYS, "date", "amount", "debit", "credit", "file_name", "header"}
+        assert set(result.key.split(".")) <= ours
+        f"{result.key}{result.why}".encode()
+
+
+def test_a_character_past_the_first_plane_reads_as_written() -> None:
+    account = "Assets:\U0001f600\u00e9"
+    assert read(with_(MINIMAL, default_account=account)).rule.default_account == account
 
 
 _VALUES = st.recursive(

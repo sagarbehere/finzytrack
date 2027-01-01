@@ -13,6 +13,9 @@ recursively. A model whose JSON a field-by-field writing could change (a compute
 for serialization, a custom serializer, an excluded field, extra fields) is written in one call (`serialize_part` on
 the whole model). `plain` is the same for `model_dump(mode="json")`: the JSON-ready Python value, in pieces.
 
+A field taken out of a model for an AI caller (S1531, `app.ops.window_only.is_cleaned`) is not written. Any other field
+that is missing is an error, for every caller.
+
 `tests/mcp/test_encoder.py` holds both to one call's answer byte for byte (property tests). Stated limit: a list
 nested inside a list's item is written with its item, so only lists that are a model's fields are cut.
 """
@@ -25,6 +28,8 @@ from typing import Any, Final, cast
 
 from pydantic import BaseModel
 from pydantic_core import to_json, to_jsonable_python
+
+from app.ops.window_only import is_cleaned
 
 __all__ = ["CHUNK", "PIECE_BYTES", "chunked_json", "json_slices", "plain", "serialize_items", "serialize_part"]
 
@@ -52,11 +57,14 @@ def json_slices(items: list[Any], write: Callable[[list[Any]], bytes]) -> bytes:
 
 
 def serialize_part(model: BaseModel, include: Any, *, json: bool) -> Any:
-    """One call of the model's own serializer over the part `include` names (None: the whole model)."""
+    """One call of the model's own serializer over the part `include` names (None: the whole model). A model
+    cleaned for an AI caller (S1531) is written without pydantic's warnings: a union's serializer warns of every branch
+    a field was taken out of, quoting its values into the log."""
     serializer = type(model).__pydantic_serializer__
+    warnings = is_cleaned(model) is None
     if json:
-        return serializer.to_json(model, include=include)
-    return serializer.to_python(model, mode="json", include=include)
+        return serializer.to_json(model, include=include, warnings=warnings)
+    return serializer.to_python(model, mode="json", include=include, warnings=warnings)
 
 
 def _piecewise(model: BaseModel) -> bool:
@@ -75,7 +83,10 @@ def chunked_json(model: BaseModel) -> bytes:
     if not _piecewise(model):
         return serialize_part(model, None, json=True)
     parts: list[bytes] = []
+    gone = is_cleaned(model) or ()
     for name, field in type(model).model_fields.items():
+        if name in gone:
+            continue
         value = getattr(model, name)
         key = to_json(name)
         if isinstance(value, BaseModel) and _exactly(value, field.annotation):
@@ -94,7 +105,10 @@ def plain(model: BaseModel) -> Any:
     if not _piecewise(model):
         return serialize_part(model, None, json=False)
     out: dict[str, Any] = {}
+    gone = is_cleaned(model) or ()
     for name, field in type(model).model_fields.items():
+        if name in gone:
+            continue
         value = getattr(model, name)
         if isinstance(value, BaseModel) and _exactly(value, field.annotation):
             out[name] = plain(value)

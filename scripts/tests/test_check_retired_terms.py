@@ -221,9 +221,13 @@ RETIRED_LINES = {
     # S1016 (A-7): the mirror spec's and the query notes' old advice, as written on f7ad4e3c
     "float sum as the way to total": "Until `dsum` arrives (M7), aggregate with `SUM(CAST(amount AS REAL))`; comparisons",
     "REAL approximate only past 15 digits": "CAST(column AS REAL); SUM(CAST(...)) is approximate beyond about 15 significant digits.",
+    "statement check of kind agent": "`{from: balance_column | ofx | agent | none, opening?`",
 }
 # Words the audit says must never be refused, in the senses the current design uses them.
 TRAP_LINES = [
+    # S1532: the caller's kind, and the statement check's kinds as they are
+    "`caller: Caller(kind: window | agent | assistant)`",
+    "`{from: balance_column | ofx | stated | none}`; the agent reads the OFX, then the agent's rows",
     # S1016: naming a REAL sum as approximate, or as v0.3 did it, passes
     "A REAL sum (`SUM(CAST(amount AS REAL))`) is approximate at every size; round it to the currency's decimals.",
     "3.9 Filtered sums use SQL `SUM(CAST(amount AS REAL))`, a float, then format to 2 decimals.",
@@ -326,6 +330,11 @@ class Terms(unittest.TestCase):
                      "the `hooks`\ndirectory of a feature"):
             with self.subTest(line=line):
                 self.assertEqual(names(hits(line)), ["hooks/ folder"], line)
+
+    def test_every_spelling_of_the_statement_kind_is_refused(self) -> None:  # S1532
+        for line in ('"ofx", "agent", "none"', r"ofx \| agent", "`ofx` | `agent`"):
+            with self.subTest(line=line):
+                self.assertEqual([h.term for h in hits(line)], ["statement check of kind agent"], line)
 
     def test_git_and_claude_code_hooks_in_prose_pass(self) -> None:  # S0056 verifier round 1, F4
         for line in ("Agents, skills and hooks/guards (S0000)", "Claude Code hooks/skills are installed once",

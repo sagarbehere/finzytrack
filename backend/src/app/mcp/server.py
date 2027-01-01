@@ -82,7 +82,7 @@ import json
 import threading
 import traceback
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import partial
 from typing import Any, Final, cast
@@ -374,8 +374,10 @@ class McpServer:
         included: BL-0384)."""
 
         def encode(envelope: Envelope[Any]) -> bytes:
-            with self.encoding:  # one answer encoded at a time (the module's docstring, BL-0384)
-                return call.head + tool_result(envelope, call.tool.wrapping) + b"}"
+            return call.head + tool_result(envelope, call.tool.wrapping) + b"}"
+
+        # one answer cleaned and encoded at a time (the module's docstring, BL-0384; S1531)
+        dispatcher = replace(dispatcher, encoding=self.encoding)
 
         try:
             if self.fresh and reads_ledger(call.tool.op):

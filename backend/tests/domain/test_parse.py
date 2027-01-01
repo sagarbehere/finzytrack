@@ -31,8 +31,11 @@ from app.domain.parse import (
     DecimalMark,
     Unreadable,
     WrittenSign,
+    credit_word_in,
     date_format,
+    debit_word_in,
     has_digit,
+    is_side_word,
     parse_amount,
     parse_date,
     parse_signed_amount,
@@ -432,3 +435,34 @@ def test_a_recently_withdrawn_currency_code_beside_an_amount_is_a_currency_mark(
     before, HRK was no code and the cell was refused."""
     assert parse_amount(f"{code} 753,45", ",") == Decimal("753.45")
     assert parse_amount(f"753.45 {code}", ".") == Decimal("753.45")
+
+
+@pytest.mark.parametrize(
+    ("word", "debit", "beside_an_amount"),
+    [
+        ("Dr", True, "-500.00"),
+        ("Cr", False, "500.00"),
+        ("Db", True, None),
+        ("Debit", True, None),
+        ("Credit", False, None),
+    ],
+)
+def test_the_words_that_name_a_side(word: str, debit: bool, beside_an_amount: str | None) -> None:
+    """BR-66: the one list. All five name a side in a number format; beside an amount only Dr and Cr are read, and the
+    other three leave the amount unread (A-import IR13 c), never with a sign."""
+    for text in (word, word.upper(), word.lower()):
+        assert (debit_word_in(f" {text}."), credit_word_in(f"INR {text}")) == (debit, not debit)
+        assert is_side_word(text)
+        for amount in (f"500.00 {text}", f"{text} 500.00"):
+            read = parse_amount(amount, ".")
+            assert read == (AMOUNT_NOT_A_NUMBER if beside_an_amount is None else Decimal(beside_an_amount)), amount
+
+
+@pytest.mark.parametrize(
+    "text", ["", "D", "C", "Debits", "Credits", "Drs", "DBT", "Cry", "Hydra", "Dr Cr", "Debit Card"]
+)
+def test_a_text_that_is_not_one_side_word(text: str) -> None:
+    assert not is_side_word(text)
+    if " " not in text:
+        assert not debit_word_in(text)
+        assert not credit_word_in(text)

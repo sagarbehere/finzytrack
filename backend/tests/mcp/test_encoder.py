@@ -500,7 +500,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
             **facts["buckets"],
             "rejected": [{"row": 2, "through": None, "column": None, "why": "date_empty", "message": "None."}],
         },
-        "statement": {**facts["statement"], "kind": "agent"},
+        "statement": {**facts["statement"], "kind": "stated"},
     }
     answer = {"session_id": "x", "session_revision": 1, "source": row_facts, "drafts_page": drafts_raw}
     told = {"sign_checked": False, "balances_not_checked": {"unread_rows": 1, "message": "1 row was not read."}}

@@ -547,10 +547,10 @@ class StatementUnlisted(BaseModel, frozen=True):
 class StatementCheck(BaseModel, frozen=True):
     """The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against."""
 
-    kind: Literal["balance_column", "ofx", "agent", "none"] = Field(
+    kind: Literal["balance_column", "ofx", "stated", "none"] = Field(
         description=(
-            "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI "
-            "app stated (agent), or none. How many lines were compared with them is `checked_rows`."
+            "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances sent "
+            "with the rows (stated), or none. How many lines were compared with them is `checked_rows`."
         )
     )
     opening: Money | None
@@ -985,8 +985,7 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
     except Stopped:  # the workspace's open ended: nothing read into an import, as a stopped write answers
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
     if isinstance(read, ColumnsNotConfirmed):
-        window = not is_ai_caller(ctx.caller)  # the titles quote the file: the window only (T15)
-        titles = tuple(t.text for t in read.titles) if window else ()
+        titles = tuple(t.text for t in read.titles)  # the file's text: a window-only field (T15, S1531)
         raise error(
             ErrorCode.COLUMNS_NOT_CONFIRMED,
             ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
@@ -1024,7 +1023,7 @@ def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) 
         case Chosen(rule=rule):
             return rule
         case NoneFits():
-            shown = first_line(at.file, at.kind) if not is_ai_caller(ctx.caller) else None  # the file's text (T15)
+            shown = first_line(at.file, at.kind)  # the file's text: a window-only field (T15, S1531)
             raise error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(shown))
         case SeveralFit(rules=names):
             raise error(ErrorCode.RULE_SEVERAL_FIT, RuleSeveralFitDetails(names))

@@ -326,6 +326,9 @@ ACTIVE: tuple[Term, ...] = (
     # numbers"); naming a REAL sum, as a v0.3 inventory or a stated limit does, passes.
     Term("float sum as the way to total", r"\baggregate (?:amounts |them )?with `?SUM\(CAST\("),
     Term("REAL approximate only past 15 digits", r"\bapproximate (?:only )?beyond about 15 significant digits\b"),
+    # S1532 (BR-67): the balances sent with a statement's rows are `stated`, whoever sends them (`read_by` says who);
+    # `agent` is a caller's kind only. The value as a list of the kinds writes it, after `ofx`.
+    Term("statement check of kind agent", r"\bofx[`\"']?\s*(?:\\?\||,)\s*[`\"']?agent\b"),
 )
 
 # TODO(BL-0109): the engine-jobs slice removes the per-request time limits (spec §5.5); it moves these into ACTIVE

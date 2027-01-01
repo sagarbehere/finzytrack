@@ -4406,7 +4406,8 @@ export interface components {
          * ColumnsNotConfirmedDetails
          * @description The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
          *     number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
-         *     the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).
+         *     the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI
+         *     caller's details have no such key).
          */
         ColumnsNotConfirmedDetails: {
             /** Proposal */
@@ -10565,7 +10566,7 @@ export interface components {
         /**
          * RuleNoneFitsDetails
          * @description No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
-         *     is given to the window only (T15: an AI caller gets null), to help the user make a rule.
+         *     is given to the window only (T15: an AI caller's details have no such key), to help the user make a rule.
          */
         RuleNoneFitsDetails: {
             /** First Line */
@@ -11743,10 +11744,10 @@ export interface components {
             counts: components["schemas"]["StatementCounts"];
             /**
              * Kind
-             * @description Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.
+             * @description Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances sent with the rows (stated), or none. How many lines were compared with them is `checked_rows`.
              * @enum {string}
              */
-            kind: "balance_column" | "ofx" | "agent" | "none";
+            kind: "balance_column" | "ofx" | "stated" | "none";
             /** Lines After */
             lines_after: number | null;
             /** Lines On Day */
