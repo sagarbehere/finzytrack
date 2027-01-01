@@ -674,8 +674,10 @@ class _Steps:
             day, codes = got.unpriced
             names = ", ".join(codes[:NAMED]) + (" ..." if len(codes) > NAMED else "")
             notes.append(issue(Code.NO_PRICE, at, count=len(codes), date=day.isoformat(), names=names))
+        if got.at_cost is not None:
+            day, count = got.at_cost
+            notes.append(issue(Code.VALUED_AT_COST, at, count=count, date=day.isoformat()))
         counts = (
-            (Code.VALUED_AT_COST, got.at_cost),
             (Code.SCHEDULED_INCLUDED, got.scheduled),
             (Code.FUTURE_EXCLUDED, got.excluded),
             (Code.CLOSED_LEFT_OUT, got.closed_left_out),

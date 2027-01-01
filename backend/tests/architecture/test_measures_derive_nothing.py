@@ -1,10 +1,16 @@
 """`app.measures` works out no money figure (S2532, BC13; ADR-0077, EP-32; B-core B.15 BC13's must-not-pass: `value`,
-`cost` or `unrealized_gain` computed under `app/measures/`). By structure: a module there never asks a price
-(`price_on`, `newest_on`), never makes a `Part`, a `Worth` or an `AtCost` of its own, and never multiplies, divides or
-subtracts, by an operator or by a decimal context. What it may do is add what the domain gave, exactly (`exact_sum`).
+`cost` or `unrealized_gain` computed under `app/measures/`). By structure, default-deny, in every module below it:
 
-**Stated limits**, the reviews' (EP-32): a loop that adds by hand, a figure read off a `Worth` and shown under another
-name, and a helper of another package that does the work."""
+- **what it may import** (`IMPORTS`): each name from its module, and under that name alone; no module whole. So there is
+  no `replace` of a dataclass, no `operator`, `math` or decimal context to compute with;
+- it multiplies, divides and subtracts nothing (but whole numbers written in the code, sets, and the calendar's own
+  days), turns no sign with `-`, asks no price (`price_on`, `newest_on`) and makes no `Part` or `Worth`;
+- **`exact_sum` adds what the domain gave**: a list it was handed by name, never one put together in the call, and
+  `negated` only turns an amount as it is written (`plain(negated(...))`, the step's `sign`). `sum` is not called.
+
+**Stated limits**, the reviews' (EP-32): two amounts added with `+` or in a list filled line by line, a figure read off
+a `Worth` and shown under another name, a class handed on by a name of its own (`made = Worth`), and a helper of
+another package that does the work."""
 
 from __future__ import annotations
 
@@ -16,8 +22,37 @@ from tests.architecture.loop_calls import SRC
 
 pytestmark = [pytest.mark.cap("CAP-FN-LEDGER-MEASURES")]
 
-NEVER = frozenset(
-    {"price_on", "newest_on", "Part", "Worth", "AtCost", "multiply", "divide", "subtract", "fma", "quantize", "scaleb"}
+IMPORTS: dict[str, frozenset[str]] = {
+    "__future__": frozenset({"annotations"}),
+    "bisect": frozenset({"bisect_right"}),
+    "collections.abc": frozenset({"Callable", "Iterable", "Iterator", "Mapping", "Sequence"}),
+    "dataclasses": frozenset({"dataclass", "field"}),
+    "datetime": frozenset({"date", "timedelta"}),
+    "decimal": frozenset({"Decimal"}),
+    "heapq": frozenset({"merge"}),
+    "itertools": frozenset({"batched", "islice"}),
+    "typing": frozenset({"Final", "Literal"}),
+    "app.domain.account_keys": frozenset({"read_as"}),
+    "app.domain.accounts": frozenset({"KINDS"}),
+    "app.domain.balances": frozenset({"HeldAt", "PostingAmount", "own_figures", "per_commodity"}),
+    "app.domain.dates": frozenset({"MONTHS", "is_date"}),
+    "app.domain.investments.valuation": frozenset(
+        {"Holdings", "Part", "Undecided", "Worth", "money", "nothing", "totals"}
+    ),
+    "app.domain.money": frozenset({"exact_sum", "is_amount", "negated", "plain"}),
+    "app.domain.prices": frozenset({"PriceIndex"}),
+    "app.domain.securities": frozenset({"is_security"}),
+}
+"""What a module may take from outside; the mirror's readers and the package's own modules it may take whole by name."""
+OWN = ("app.measures.", "app.mirror.")
+ASKS = frozenset({"price_on", "newest_on"})
+MAKES = frozenset({"Part", "Worth"})
+COMPUTES = frozenset(
+    {"sum", "multiply", "divide", "subtract", "fma", "quantize", "scaleb", "copy_negate"}
+    | {
+        f"__{name}__"
+        for name in ("mul", "rmul", "truediv", "rtruediv", "floordiv", "sub", "rsub", "neg", "add", "radd")
+    }
 )
 OPERATORS = (ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Sub)
 DAYS = frozenset({("app/measures/periods.py", ast.Sub), ("app/measures/periods.py", ast.FloorDiv)})
@@ -25,32 +60,78 @@ DAYS = frozenset({("app/measures/periods.py", ast.Sub), ("app/measures/periods.p
 
 
 def problems(source: str, path: str = "app/measures/other.py") -> list[str]:
+    tree = ast.parse(source)
+    turned = {
+        id(one)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _name(node.func) == "plain"
+        for arg in node.args
+        for one in (arg, *((arg.body, arg.orelse) if isinstance(arg, ast.IfExp) else ()))
+    }
     out: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call):
-            name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-            if name in NEVER:
-                out.append(f"{path} line {node.lineno}: calls {name}")
-        if isinstance(node, ast.BinOp | ast.AugAssign) and isinstance(node.op, OPERATORS):
-            if (path, type(node.op)) in DAYS or _places(node):
-                continue
-            out.append(f"{path} line {node.lineno}: {type(node.op).__name__}")
+    for node in ast.walk(tree):
+        what = _imported(node) or _done(node, path, turned)
+        if what:
+            out.append(f"{path} line {getattr(node, 'lineno', 0)}: {what}")
     return out
 
 
-def _places(node: ast.BinOp | ast.AugAssign) -> bool:
+def _imported(node: ast.AST) -> str:
+    if isinstance(node, ast.Import):
+        return f"imports {node.names[0].name} whole"
+    if not isinstance(node, ast.ImportFrom):
+        return ""
+    source = "." * node.level + (node.module or "")
+    renamed = [f"{one.name} {one.asname}" for one in node.names if one.asname is not None]
+    if renamed:
+        return f"calls {renamed[0]}"
+    wrong = [one.name for one in node.names if one.name not in IMPORTS.get(source, frozenset())]
+    return f"imports {', '.join(wrong)} of {source}" if wrong and not source.startswith(OWN) else ""
+
+
+def _done(node: ast.AST, path: str, turned: set[int]) -> str:
+    match node:
+        case ast.Call(func=func, args=args):
+            name = _name(func)
+            if name in MAKES:
+                return f"makes a {name}"
+            if name == "exact_sum" and not (args and isinstance(args[0], ast.Name | ast.Attribute | ast.Call)):
+                return "puts a sum together"
+            if name == "negated" and id(node) not in turned:
+                return "turns an amount that it does not write"
+        case ast.Attribute(attr=name) | ast.Name(id=name) if name in ASKS | COMPUTES:
+            return f"uses {name}"
+        case ast.BinOp(op=op) | ast.AugAssign(op=op) if isinstance(op, OPERATORS):
+            return "" if (path, type(op)) in DAYS or _places(node) else type(op).__name__
+        case ast.UnaryOp(op=ast.USub(), operand=operand) if not isinstance(operand, ast.Constant):
+            return "" if _index(operand) else "turns a sign"
+        case _:
+            pass
+    return ""
+
+
+def _name(func: ast.expr) -> str:
+    return func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+
+
+def _index(operand: ast.expr) -> bool:
+    """A place from the end: a whole number added to a name, `line[-(level + 1)]`."""
+    return isinstance(operand, ast.BinOp) and _places(operand)
+
+
+def _places(node: ast.AST) -> bool:
     """Whether it counts places: a whole number written in the code is one side; or is of sets or tuples."""
-    sides = (node.left, node.right) if isinstance(node, ast.BinOp) else (node.value,)
+    sides = (node.left, node.right) if isinstance(node, ast.BinOp) else (getattr(node, "value", None),)
     return any((isinstance(side, ast.Constant) and type(side.value) is int) or _gathers(side) for side in sides)
 
 
-def _gathers(side: ast.expr) -> bool:
+def _gathers(side: ast.expr | None) -> bool:
     called = isinstance(side, ast.Call) and isinstance(side.func, ast.Name) and side.func.id == "set"
     return called or isinstance(side, ast.Set | ast.SetComp | ast.Tuple | ast.List)
 
 
 def test_no_measure_computes_a_figure() -> None:
-    paths = sorted((SRC / "app/measures").glob("*.py"))
+    paths = sorted((SRC / "app/measures").rglob("*.py"))
     assert len(paths) >= 5
     found = [one for path in paths for one in problems(path.read_text("utf-8"), path.relative_to(SRC).as_posix())]
     assert found == []
@@ -63,18 +144,56 @@ def test_no_measure_computes_a_figure() -> None:
         "gain = value - cost\n",
         "gain = exact.subtract(value, cost)\n",
         "value = exact.multiply(units, price)\n",
+        "times = exact.multiply\n",
         "price = index.price_on(code, currency, day)\n",
         "price = index.newest_on(code, day, money)[0]\n",
+        "ask = index.price_on\n",
         "total = Worth(value, True, False, 0, None, cost, gain)\n",
         "value *= rate\n",
+        "gain = exact_sum([worth.value, other])\n",
+        "gain = exact_sum(one.value for one in worths)\n",
+        "less = negated(worth.cost)\n",
+        "total = sum(values)\n",
+        "less = -worth.cost\n",
+        "value = units.__mul__(price)\n",
+        "from dataclasses import replace\n",
+        "from dataclasses import field as made\n",
+        "from app.domain.investments.valuation import Part as P\n",
+        "from app.domain.money import exact_context\n",
+        "from app.domain.investments.lots import lots_of\n",
+        "from math import prod\n",
+        "import operator\n",
+        "import app.domain.investments.valuation as v\n",
+        "from ..domain.money import exact_context\n",
     ],
 )
 def test_a_figure_worked_out_there_is_refused(source: str) -> None:
-    assert len(problems(source)) == 1
+    assert len(problems(source)) == 1, problems(source)
+
+
+def test_the_verifiers_way_round_is_closed() -> None:
+    """V-F3: with what `app.measures.ledger` imports already."""
+    assert problems("gain = exact_sum([worth.value, negated(worth.cost)])\n")
+    assert problems("terms = [worth.value, negated(worth.cost)]\ngain = exact_sum(terms)\n")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "total = exact_sum(units)\n",
+        "total = exact_sum(closed.get(group, ()))\n",
+        "text = plain(negated(cell) if turned else cell)\n",
+        "at = line[-(level + 1)]\n",
+        "left = set(names) - {one}\n",
+        "from app.mirror.reader import Reader\n",
+    ],
+)
+def test_adding_what_the_domain_gave_passes(source: str) -> None:
+    assert problems(source) == []
 
 
 def test_the_domain_read_as_a_measure_is_refused() -> None:
     """Not vacuous."""
     found = problems((SRC / "app/domain/investments/valuation.py").read_text("utf-8"))
-    for what in ("price_on", "newest_on", "multiply", "subtract", "Part"):
+    for what in ("price_on", "newest_on", "multiply", "subtract", "Part", "OpenLots", "replace"):
         assert any(what in one for one in found), what

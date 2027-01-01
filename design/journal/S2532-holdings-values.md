@@ -77,5 +77,35 @@
 - Stated limits: a total cost (`{{24,980.00 USD}}`) over units that do not divide it is off after 24 decimal places, as its lot is (S3000), so a gain of nothing can be 0.000… with a digit at the end; 2,000 holdings over 988 days take 23 s of the run's 60; a mixed step (`balance` with `value`) has empty cells where a currency has only one of the two, and a function that adds them says that it left them out.
 - For the landing: BL-0652, BL-0208, L5-01, L5.M1, L5.M2 (the seeds' half is B-boards'), the roadmap row.
 
+## Verifier
+- Round 1, head 82b4a22b: the verifier PASS WITH FINDINGS, the finance red team FAIL (2 High). The red team compared about 27,000 rows of 300 random ledgers with a model of its own. A finding both gave is one row.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-F1 | High | b | With no price, a holding with lots and units without a cost was worth the cost of all its lots: 500 USD for the one unit left of ten, the sale's 540 USD beside it. It is its units in its own commodity: `test_valuation.py::test_lots_beside_units_without_a_cost_have_no_cost_to_be_valued_at`. |
+| RT-F2, V-F2 | High | b | `newest_on` read `price ETH 0.05 BTC` as a price of BTC once an older line priced BTC in ETH: 2 BTC were 40 ETH. A pair of two holdings counts as it is written alone: `test_a_pair_of_two_holdings_counts_only_as_it_is_written`. |
+| RT-F3 | Medium | c | The generator shared the first mistake and ruled the second's shape out. Its rules are worked out from the spec again, and its drawn ledgers must show both shapes and days with two currencies: `test_valuation_oracle.py::test_the_drawn_ledgers_have_the_shapes_that_were_got_wrong`. |
+| V-F1, RT-F4 | Medium | e | `cost` was refused when two currencies tie. A known cost is given; the value and the gain stay refused: `test_ledger_values.py::test_two_currencies_of_one_day_do_not_keep_a_cost_back`. |
+| V-F3 | Medium | c | `test_measures_derive_nothing.py` was walked round by ordinary code. It is default-deny on imports now, reads sub-folders, and refuses a sum put together in its call; each way round is planted. |
+| V-F4, RT-F5 | Low | d | "Amounts not known" also counted cells with nothing in that currency. The words are true of both: "Empty amounts, left out of the totals". |
+| V-F5, RT-F5 | Low | d | `VALUED_AT_COST` in a series did not say when. It names and counts the last day that has any, and both notes come with a gain too. |
+| V-F6 | Low | e | `zeros: "keep"` valued every day twice. It values once; the figures wait, at most as many as the rows shown: `test_zeros_kept_value_each_day_once`. |
+| V-F7 | Low | d | The capability rows list the new tests. |
+
+## Decisions, fix round 1
+- **A holding of which a part has no recorded cost has no cost to be valued at** (the orchestrator's reading; agreed): "valued at its cost if the ledger has one" (Part A) is of what is held, and row 4 of the Brief says that this cost is not known. One rule, whatever the sign of the units. No line of the specs says otherwise. The currency its lots were paid in still has a cost not known, so that total is not read as whole.
+- **The newest price in another holding is its own line's** (agent): at its day and with its number. In the currency paid in, the lookup is unchanged, both ways.
+- **A tie keeps back only what it decides** (agent): `totals(costs_alone=True)` gives a known cost. A cost not known stays refused too, for nothing says which currency's total it is missing from. Both of the owner's questions stay as built.
+- **The generator reads lines, not Beancount's price map**, and every figure of it that may be wrong with the product's has a counted shape.
+- **The architecture test lists what may be imported** (agent), the form `test_one_price_lookup.py` has; its stated limits are in its docstring.
+- **No note says why a cost is empty** (agent): none of the two would be true there. A stated limit in B.4.
+
+## Hand-off, fix round 1
+- Each test of the table above fails on 82b4a22b.
+- **The red team's own generator and comparison**, run again on its 300 seeds (18,000 cards) with fixes 1 and 2, V-F1 and the day of `VALUED_AT_COST` stated in a copy of its model: 811,982 rows. The shape of RT-F1 was in 3,811 cards and that of RT-F2 in 581, all as the model has them; 564 cards refused, each rightly. 12 cards have one row more than the model, each a `balance` of 0 whose `closed_included` is not 0: S2522's rule, that an amount in a row keeps it, and no figure of this slice. 367 cards of `balance` with its zeros kept are not compared, as in its first run.
+- Self-mutation, the changed lines only: 21 loosening mutants, 18 killed. One showed a line that did nothing (taken out), one a property with no test of its own (added); one is equivalent in what it answers: it holds more figures in memory than the rows shown need.
+- Population: 869 holdings and balances against bean-query, 353 the same; the others by kind (one may be of several): money held at cost 12, no recorded cost 299, no recorded cost, priced 209, nothing held 19, priced in another currency 109, two currencies on the newest day 10, valued at cost 101. Shapes in the drawn ledgers: a newer line prices the other holding of the pair 7, no price, and some units without a cost 48, two currencies on the newest day 6. 160 random steps, 47 of them refused.
+- New regexes, dependencies: none. Contracts: the catalog's text of `value`.
+
 ## Retro
 - Build 110 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the architecture suite (7 min) before the whole one (45 min): it had all three of the slips the whole one found. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

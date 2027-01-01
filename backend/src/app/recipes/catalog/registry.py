@@ -462,7 +462,7 @@ def _measures() -> tuple[Entry, ...]:
             "Units at the last price on or before the end of `as_of`, never one dated after today, with that price's"
             " date (`price_date`, the oldest of the row's). A holding is valued in the currency it was paid in when the"
             " ledger has a price in it, else at its newest price. With no price at all it counts at cost"
-            " (`valued_at_cost`, and how many of the row's holdings do, `valued_at_cost_count`), and with no cost"
+            " (`valued_at_cost`, and how many of the row's holdings do, `valued_at_cost_count`), and with no known cost"
             " either it has a row in its own commodity; `priced` is false for both. Money is worth its balance, so the"
             " value of the accounts of kind Assets and Liabilities is net worth. An empty cell: nothing of the row is"
             " valued in that currency.",

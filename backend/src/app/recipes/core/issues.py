@@ -355,8 +355,9 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "note",
-                "Amounts not known, so left out of the totals: {count}.",
-                "Find why they are not known, such as a holding with no price.",
+                "Empty amounts, left out of the totals: {count}.",
+                "An empty amount is not known, such as the gain of a holding with no recorded cost, or there is none in"
+                " that currency.",
             )
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])
@@ -414,7 +415,7 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "note",
-                "Including {count} holdings valued at cost: they have no price.",
+                "Including {count} holdings valued at cost on {date}: they have no price.",
                 "Add a price of each to the ledger to see what they are worth.",
             )
 

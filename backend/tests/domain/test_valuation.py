@@ -131,10 +131,16 @@ def test_lots_sold_out_name_no_currency_paid_in() -> None:
 def test_two_currencies_priced_on_the_newest_day_are_not_chosen_between() -> None:
     prices = index("2026-02-02 VTI 99 INR", "2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
     with pytest.raises(Undecided) as got:
-        parts(prices, at("10"))
+        worth(prices, at("10"))
     assert (got.value.commodity, got.value.day, got.value.currencies) == ("VTI", date(2026, 2, 3), ("EUR", "USD"))
     with pytest.raises(Undecided):
-        parts(prices, at("10", "70 GBP"))
+        worth(prices, at("10", "70 GBP"))
+    assert [part.unpriced for part in parts(prices, at("10"))] == [False], "it has two prices, not none"
+    cost = totals(parts(prices, at("10", "70 GBP")), costs_alone=True)
+    assert {code: (one.cost, one.gain) for code, one in cost.items()} == {"GBP": (700, None)}, "a cost needs no price"
+    for unknown in ((at("10"),), (at("10", "70 GBP"), at("1"))):
+        with pytest.raises(Undecided):  # in which total is this cost missing?
+            totals(parts(prices, *unknown), costs_alone=True)
     assert three(worth(prices, at("10", "70 EUR"))["EUR"]) == ("900", "700", "200"), "the currency paid in decides"
     assert three(worth(prices, at("10"), day=date(2026, 2, 2))["INR"])[0] == "990"
 
@@ -176,6 +182,16 @@ def test_what_another_holding_is_worth_in_it_is_no_price_of_it() -> None:
     assert {code: one.value for code, one in priced.items()} == {"USD": 60000}
 
 
+def test_a_pair_of_two_holdings_counts_only_as_it_is_written() -> None:
+    """Red team RT-F2: `price ETH 0.05 BTC` prices ETH, also when BTC was once priced in ETH. 2 BTC are 120,000 USD,
+    never 40 ETH; and while the old line is the only one, it counts at its own day and number."""
+    lines = ["2026-01-04 BTC 20 ETH", "2026-02-04 BTC 60000 USD", "2026-03-04 ETH 0.05 BTC"]
+    got = worth(index(*lines), at("2", code="BTC"))
+    assert {code: one.value for code, one in got.items()} == {"USD": 120000}
+    [alone] = parts(index(lines[0], "2026-03-04 ETH 0.04 BTC"), at("2", code="BTC"))
+    assert (alone.value, alone.currency, alone.price_date) == (40, "ETH", date(2026, 1, 4))
+
+
 def test_a_price_of_0_is_used_as_written() -> None:
     got = worth(index("2026-02-02 VTI 500 USD", "2026-02-03 VTI 0 USD"), at("10", "100 USD"))["USD"]
     assert (got.value, got.priced, got.gain) == (0, True, -1000)
@@ -197,10 +213,15 @@ def test_with_neither_price_nor_cost_it_is_listed_in_itself() -> None:
     assert (got["GIFT"].priced, got["GIFT"].valued_at_cost, got["GIFT"].valued_at_cost_count) == (False, False, 0)
 
 
-def test_no_price_lots_at_cost_and_the_units_beside_them_in_themselves() -> None:
-    got = worth(index(), at("10", "100 USD"), at("5"))
-    assert {code: three(one) for code, one in got.items()} == {"USD": ("1000", None, None), "VTI": ("5", None, None)}
-    assert {code: one.valued_at_cost_count for code, one in got.items()} == {"USD": 1, "VTI": 0}
+@pytest.mark.parametrize(("more", "left"), [("-9", "1"), ("5", "15"), ("-12", "-2")])
+def test_lots_beside_units_without_a_cost_have_no_cost_to_be_valued_at(more: str, left: str) -> None:
+    """Red team RT-F1: 10 bought at 50 USD and 9 sold without `{}` are 1 unit, never 500 USD with the sale's money in
+    the bank. What that unit cost nobody recorded, so the holding is its units in itself, whatever their sign."""
+    found = parts(index(), at("10", "50 USD"), at(more))
+    assert [(part.value, part.currency, part.unpriced) for part in found] == [(Decimal(left), "VTI", True)]
+    got = totals(found)
+    assert {code: three(one) for code, one in got.items()} == {"VTI": (left, None, None), "USD": (None, None, None)}
+    assert (got["VTI"].valued_at_cost, got["USD"].no_cost) == (False, False), "a part of the USD paid is not known"
 
 
 def test_a_cost_of_0_is_a_cost() -> None:

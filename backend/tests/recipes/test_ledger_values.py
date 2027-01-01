@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
+from app.measures.holdings import HeldOn
 from app.mirror.reader import Reader
 from app.recipes.usecases.run import Stopped, _TimeUp  # pyright: ignore[reportPrivateUsage]
-from tests.recipes.holdings_support import Held, cost
+from tests.recipes.holdings_support import CASH, Held, cost
 from tests.recipes.ledger_support import NOW, board, card, rig, step, table, txn
 from tests.recipes.run_support import GEN1, Rig, codes, fn, said
 
@@ -122,7 +123,7 @@ def test_a_function_that_adds_gains_says_what_it_leaves_out(tmp_path: Path) -> N
     assert table(r.card(gains), "account", "unrealized_gain") == [("Assets:A", "100.00"), ("Assets:B", None)]
     assert table(r.card(step(measure="unrealized_gain")), "unrealized_gain") == [(None,)]
     got = r.card(gains, fn("sum", "groupBy", "main", key="currency", sum=["unrealized_gain"]))
-    assert codes(got) == ["UNKNOWN_LEFT_OUT"]
+    assert [said(one) for one in got["issues"]] == ["Empty amounts, left out of the totals: 1."]
 
 
 def test_a_pending_entry_counts_and_a_closed_accounts_holdings_too(tmp_path: Path) -> None:
@@ -153,7 +154,8 @@ def test_no_price_is_said_and_shown_in_its_own_commodity(tmp_path: Path) -> None
         "7 holdings have no price on 2026-03-31: GIFT0, GIFT1, GIFT2, GIFT3, GIFT4 .... They are shown in their own"
         " commodity."
     )
-    assert codes(r.card(step(measure="cost"))) == [], "only what is shown says it"
+    assert codes(r.card(step(measure="cost"))) == [], "a cost needs no price"
+    assert codes(r.card(step(measure="unrealized_gain"))) == ["NO_PRICE"], "why the gains are empty"
 
 
 def test_a_series_names_what_has_no_price_on_the_last_day_that_has_any(tmp_path: Path) -> None:
@@ -176,7 +178,36 @@ def test_what_is_valued_at_cost_is_marked_and_counted(tmp_path: Path) -> None:
     got = held(tmp_path, *legs, prices=PRICES).card(step(measure=ALL))
     assert table(got, *VALUE, "cost", "unrealized_gain") == [("380.00", False, True, "2", "2026-03-28", "330.00", None)]
     [one] = got["issues"]
-    assert (one["severity"], said(one)) == ("note", "Including 2 holdings valued at cost: they have no price.")
+    assert (one["severity"], said(one)) == (
+        "note",
+        "Including 2 holdings valued at cost on 2026-12-14: they have no price.",
+    )
+
+
+def test_a_series_says_when_it_was_last_valued_at_cost(tmp_path: Path) -> None:
+    """Red team RT-F5: two had no price in January, one in February and none since."""
+    legs = [("Assets:B", "3", "AAA", cost("5 USD")), ("Assets:B", "3", "BBB", cost("5 USD"))]
+    r = held(tmp_path, *legs, prices=("2026-02-10 AAA 5 USD", "2026-03-10 BBB 5 USD"))
+    for measure in ("value", "unrealized_gain"):
+        got = r.card(step(measure=measure, every="month", start="2026-01-01", as_of="2026-04-30"))
+        assert [(i["code"], i["args"]) for i in got["issues"]] == [
+            ("VALUED_AT_COST", {"count": 1, "date": "2026-02-28"})
+        ]
+
+
+def test_sold_without_braces_and_no_price_is_what_is_left_in_itself(tmp_path: Path) -> None:
+    """Red team RT-F1, with the money of the sale: 1 NOPR and 540 USD, not 1,040 USD."""
+    legs = [
+        ("Assets:B", "10", "NOPR", cost("50 USD")),
+        ("Assets:B", "-9", "NOPR"),
+        ("Assets:B", "540.00", "USD"),
+    ]
+    got = held(tmp_path, *legs).card(step(measure="value"))
+    assert table(got, "currency", *VALUE) == [
+        ("USD", "540.00", True, False, "0", None),
+        ("NOPR", "1", False, False, "0", None),
+    ]
+    assert codes(got) == ["NO_PRICE"]
 
 
 def test_paid_in_one_currency_and_valued_in_another_each_step_has_its_rows(tmp_path: Path) -> None:
@@ -224,6 +255,28 @@ def test_zeros_kept_add_no_currency_the_measure_says_nothing_in(tmp_path: Path) 
         assert table(got, "currency", measure) == [(currency, amount)]
 
 
+def test_zeros_kept_value_each_day_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifier V-F6; and a currency that comes on the last day has its zeros from the first."""
+    asked: list[date] = []
+    parts = HeldOn.parts
+
+    def counted(self: HeldOn, day: date) -> Any:
+        asked.append(day)
+        return parts(self, day)
+
+    monkeypatch.setattr(HeldOn, "parts", counted)
+    prices = ("2026-02-03 VTI 90 EUR", "2026-03-03 VTI 110 USD")
+    r = held(tmp_path, ("Assets:B", "10", "VTI"), prices=prices)
+    got = r.card(step(measure="value", every="month", start="2026-02-01", as_of="2026-03-31", zeros="keep"))
+    assert table(got, "period", "currency", "value") == [
+        ("2026-02", "USD", "0"),
+        ("2026-02", "EUR", "900"),
+        ("2026-03", "USD", "1100"),
+        ("2026-03", "EUR", "0"),
+    ]
+    assert asked == [date(2026, 2, 28), date(2026, 3, 31)]
+
+
 def test_how_many_are_valued_at_cost_is_never_added(r: Rig) -> None:
     """A holding with lots paid in two currencies counts in two rows."""
     add = fn("sum", "groupBy", "main", key="account", sum=["valued_at_cost_count"])
@@ -263,6 +316,21 @@ def test_two_currencies_of_one_day_are_refused_by_name(tmp_path: Path) -> None:
     assert "on 2026-02-03 VTI has a price in EUR and in USD, and nothing says which one counts" in said(
         got["issues"][0]
     )
+
+
+def test_two_currencies_of_one_day_do_not_keep_a_cost_back(tmp_path: Path) -> None:
+    """Verifier V-F1: a cost needs no price. The value and the gain wait for the owner, in a series too."""
+    prices = ("2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+    marks = {**CASH, "GBP": True}
+    r = held(tmp_path, ("Assets:B", "10", "VTI", cost("70 GBP")), prices=prices, marks=marks)
+    for zeros in ("omit", "keep"):
+        got = r.card(step(measure="cost", zeros=zeros))
+        assert (table(got, "currency", "cost"), codes(got)) == ([("GBP", "700")], [])
+    both = r.card(step(measure=["balance", "cost"]))
+    assert table(both, "currency", "balance", "cost") == [("GBP", "0", "700"), ("VTI", "10", None)]
+    for more in ({"measure": "value"}, {"measure": "unrealized_gain"}, {"measure": ["cost", "value"]}):
+        for series in ({}, {"every": "month", "start": "2026-01-01"}):
+            assert codes(r.card(step(**more, **series))) == ["BAD_ARG"]
 
 
 def test_what_is_money_is_the_mirrors_mark(tmp_path: Path) -> None:

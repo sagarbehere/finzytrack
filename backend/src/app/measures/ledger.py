@@ -17,7 +17,8 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
 - **Held on a day** (`HELD`): `value`, `cost` and `unrealized_gain` take accounts, days, closed accounts and metadata as
   a balance does, and a row's currency is the one they are in: a holding valued in EUR and paid in USD has a row in
   each. An empty cell is a figure not known, or none in that currency; it is never 0. `unpriced` names what has neither
-  a price nor a cost, on the last day that has any; `at_cost` counts the holdings valued at cost on a day asked for.
+  a price nor a known cost and `at_cost` counts the holdings valued at cost, each on the last day that has any. Two
+  currencies priced on the newest day keep the value and the gain back, never a cost that is known.
 - **Facts** (S2533). A flow counts the postings that meet all of `where`, and goes by their transaction's payee, by its
   tags and by the metadata keys of `keys`; a posting that does not say has a row of its own, its cell empty, and what
   reads the same in its column is one row. A posting
@@ -44,7 +45,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from heapq import merge
@@ -148,8 +149,8 @@ class MeasuredRows:
     closed_left_out: int
     unpriced: tuple[date, tuple[str, ...]] | None = None
     """The commodities shown in themselves for want of a price and a cost, and the last day it is so."""
-    at_cost: int = 0
-    """The holdings valued at cost."""
+    at_cost: tuple[date, int] | None = None
+    """How many holdings are valued at cost, and the last day it is so."""
 
 
 class BadAsk(Exception):
@@ -215,7 +216,8 @@ def measured(
     lines = tuple((*_labels(ask, period, group), *figures) for period, group, figures in found)
     return MeasuredRows(
         _columns(ask, rows.kinds), lines, cut, scheduled, excluded, len(rows.closed_left_out),
-        None if rows.unpriced is None else (rows.unpriced[0], tuple(sorted(rows.unpriced[1]))), len(rows.at_cost),
+        None if rows.unpriced is None else (rows.unpriced[0], tuple(sorted(rows.unpriced[1]))),
+        None if rows.at_cost is None else (rows.at_cost[0], len(rows.at_cost[1])),
     )  # fmt: skip
 
 
@@ -317,7 +319,8 @@ class _Rows:
         """The row of each account a balance counts, for those with a row and a posting by its last day."""
         self.holdings: HeldOn | None = None
         self.unpriced: tuple[date, set[str]] | None = None
-        self.at_cost: set[tuple[str, str]] = set()
+        self.at_cost: tuple[date, set[tuple[str, str]]] | None = None
+        self.costs_alone = not {"value", "unrealized_gain"} & set(ask.measures)
         self.worked = 0
 
     def _row_of(self, name: str) -> tuple[str | None, str | None]:
@@ -402,8 +405,7 @@ class _Rows:
         kept: set[Group] = {group for cells in flows for group in cells} if self.ask.keep_zeros else set()
         if self.ask.keep_zeros and "balance" in self.ask.measures and periods:
             kept |= self._posted_by(self._balance_day(periods[-1]))
-        worth = self._ever_worth(periods) if self.ask.keep_zeros and self.ask.valued and periods else set[Group]()
-        kept |= worth
+        worth: set[Group] = set()
         if self.ask.valued and periods:
             self.holdings = self._held_on(periods)
         out: list[Found] = []
@@ -424,7 +426,13 @@ class _Rows:
                         break
             return len(out) <= limit or bool(self.hidden)
 
-        if self.ask.held and periods:
+        if self.ask.valued and self.ask.keep_zeros and periods:
+            waiting = _Waiting(self.ask, limit)
+            self._balances(periods, waiting.take)
+            worth |= waiting.groups
+            kept |= worth
+            all(add(*one) for one in waiting.figures)
+        elif self.ask.held and periods:
             self._balances(periods, add)
         else:
             all(add({}, {}) for _ in periods)
@@ -562,7 +570,7 @@ class _Rows:
         out: dict[Group, Worth] = {}
         for row, found in parts.items():
             self._look()
-            out |= {(*row, currency): one for currency, one in totals(found).items()}
+            out |= {(*row, currency): one for currency, one in totals(found, costs_alone=self.costs_alone).items()}
         return out
 
     def _held_on(self, periods: Sequence[Period | None]) -> HeldOn:
@@ -575,24 +583,15 @@ class _Rows:
         }
         return self.market.held(sorted(self.held), sorted(codes), last, self.tick)
 
-    def _ever_worth(self, periods: Sequence[Period | None]) -> set[Group]:
-        """The groups a measure of holdings says something of on one of the periods' days, and those of money posted."""
-        out = {group for group in self._posted_by(self._balance_day(periods[-1])) if self.market.is_money(group[-1])}
-        held = self._held_on(periods)
-        for period in periods:
-            parts: dict[Head, list[Part]] = {}
-            for name, found in held.parts(self._balance_day(period)).items():
-                parts.setdefault(self.held[name], []).extend(found)
-            out |= {group for group, one in self._worths(parts).items() if _speaks(self.ask, one)}
-        return out
-
     def _note(self, parts: Iterable[Part], day: date) -> None:
         """Keeps what the card says of holdings without a price."""
-        if "value" not in self.ask.measures:
+        if self.costs_alone:
             return
         for part in parts:
             if part.valued_at_cost:
-                self.at_cost.add((part.account, part.commodity))
+                if self.at_cost is None or self.at_cost[0] != day:
+                    self.at_cost = (day, set())
+                self.at_cost[1].add((part.account, part.commodity))
             if part.unpriced:
                 if self.unpriced is None or self.unpriced[0] != day:
                     self.unpriced = (day, set())
@@ -672,6 +671,27 @@ type Cell = Decimal | int | date | None
 type Figures = tuple[str | int | None, ...]
 type Found = tuple[Period | None, Group, Figures]
 """A row as it is worked out."""
+
+
+@dataclass(slots=True)
+class _Waiting:
+    """The figures of a step that keeps its zeros: which rows it has is known only after the last period, so they wait,
+    for no more rows than are shown."""
+
+    ask: Ask
+    limit: int
+    figures: list[tuple[Balances, Worths]] = field(default_factory=list[tuple[Balances, Worths]])
+    groups: set[Group] = field(default_factory=set[Group])
+    """Those a measure of holdings says something of in any period."""
+    rows: int = 0
+
+    def take(self, balances: Balances, worths: Worths) -> bool:
+        spoken = {group for group, one in worths.items() if _speaks(self.ask, one)}
+        self.groups |= spoken
+        if self.rows <= self.limit:
+            self.figures.append((balances, worths))
+            self.rows += len(spoken | balances.keys())
+        return True
 
 
 def _speaks(ask: Ask, one: Worth) -> bool:

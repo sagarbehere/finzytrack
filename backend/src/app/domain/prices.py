@@ -17,9 +17,9 @@ is the price of one `base` in `quote`:
 - **no price is None**, never 0.
 
 `newest_on(base, day, is_money)` is for a reader nobody tells the currency (S2532): the prices of the newest day, on or
-before `day`, that the ledger states of `base`, each as `price_on` has it. A line that prices `base` states one, in
-whatever it is written; so does a line that prices money in `base` (`price USD 1 USDT`). One that prices another
-holding in it does not: `price SOL 0.002 BTC` says what a SOL is worth, and nobody holds BTC as 500 SOL. Two of them
+before `day`, that the ledger states of `base`. In money, each is `price_on`'s, written either way (`price USD 1 USDT`).
+In another holding only a line that prices `base` itself counts, at its own day: `price SOL 0.002 BTC` says what a SOL
+is worth, and nobody holds BTC as 500 SOL, also when an older line once priced BTC in SOL. Two of them
 are two currencies priced on one day: which one counts is not chosen here.
 
 **Beancount's `get_price` gives the same but for three differences** (`design/specs/kernel/vectors.md` "Prices in both
@@ -123,9 +123,11 @@ class PriceIndex:
         newest: date | None = None
         found: list[tuple[str, Price]] = []
         for quote in self._paired().get(base, ()):
-            if _on(self._direct, (base, quote), day) is None and not is_money(quote):
-                continue
-            price = self.price_on(base, quote, day)
+            if is_money(quote):
+                price = self.price_on(base, quote, day)
+            else:
+                stated = _on(self._direct, (base, quote), day)
+                price = None if stated is None else Price(stated[1], stated[0])
             if price is None or price.price_date is None or (newest is not None and price.price_date < newest):
                 continue
             if newest is None or price.price_date > newest:

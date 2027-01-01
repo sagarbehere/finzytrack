@@ -165,3 +165,28 @@ option "operating_currency" "USD"
   Assets:Old   2 VTI {210.00 USD}
   Assets:Bank
 2024-09-30 close Assets:Old
+
+; fix round 1: sold without {}, and no price at all: one is held, and what it cost is not known
+2024-01-01 open Assets:Sold "FIFO"
+2024-05-16 * "Buy"
+  Assets:Sold   10 SOLD {50 USD}
+  Assets:Bank
+2024-06-20 * "Sell"
+  Assets:Sold   -9 SOLD @ 60 USD
+  Assets:Bank
+; a coin once priced in another, and since then in dollars; the newest line prices the other
+2024-01-01 open Assets:Coins
+2024-05-17 * "Coins"
+  Assets:Coins   2 XBT
+  Equity:Opening
+2024-05-18 price XBT 20 ETH
+2024-06-18 price XBT 60000 USD
+2024-07-18 price ETH 0.05 XBT
+; two currencies on the newest day, and paid in a third
+2024-01-01 open Assets:Tied
+2024-05-19 * "Buy"
+  Assets:Tied   10 TIE {70 GBP}
+  Equity:Opening
+2024-06-19 price TIE 110 USD
+2024-06-19 price TIE 90 EUR
+2024-09-19 price TIE 91 EUR

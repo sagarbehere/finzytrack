@@ -8,387 +8,382 @@ option "operating_currency" "USD"
 2024-01-01 open Liabilities:Card
 2024-01-01 open Equity:Opening
 2024-01-01 open Income:Gains
-2024-01-01 * "Entry 0"
-  Assets:One  12.852 CCC {256.79 EUR}
+2024-01-02 * "Entry 0"
+  Assets:Two:Sub  11051 EEE {237.06 USD}
   Equity:Opening
-2024-01-09 * "Entry 1"
-  Assets:One  4350.5 BBB {291.35 EUR}
+2024-01-02 * "Entry 1"
+  Assets:Free  4109.5 DDD {110.77 USD}
   Equity:Opening
-2024-01-09 price AAA 395.36 USD
-2024-01-09 * "Entry 3"
-  Assets:Two:Sub  10.034 CCC
+2024-01-03 * "Entry 2"
+  Assets:One  31630 BBB {249.01 EUR}
   Equity:Opening
-2024-01-12 * "Entry 4"
-  Assets:One  8672.8 DDD
+2024-01-06 ! "Entry 3"
+  Liabilities:Card  5.6247 USD
   Equity:Opening
-2024-01-13 * "Entry 5"
-  Assets:One  6756.4 DDD
+2024-01-09 * "Entry 4"
+  Assets:Two  2135.1 USD
   Equity:Opening
-2024-01-21 * "Entry 6"
-  Assets:Free  -4.0504 BBB {138.45 USD}
+2024-01-10 * "Entry 5"
+  Assets:Free  4.498 EEE {59.13 USD}
   Equity:Opening
-2024-01-22 * "Entry 7"
-  Assets:Two  3.8506 BBB
+2024-01-10 * "Entry 6"
+  Assets:One  27.596 CCC {135.71 EUR}
   Equity:Opening
-2024-01-30 * "Entry 8"
-  Assets:Two:Sub  23.653 USD
+2024-01-13 * "Entry 7"
+  Assets:Two:Sub  5046 DDD
   Equity:Opening
-2024-02-02 price CCC 306.19 EUR
-2024-02-10 price AAA 154.32 USD
-2024-02-13 price AAA 250.67 INR
-2024-02-13 * "Entry 12"
-  Assets:Two  1805.2 BBB {51.04 USD}
+2024-01-25 * "Entry 8"
+  Assets:Cash  8699.8 INR
   Equity:Opening
-2024-02-21 price AAA 14.09 USD
-2024-03-04 * "Entry 14"
-  Assets:Two:Sub  8937.9 EEE {129.72 USD}
+2024-01-28 price BBB 103.09 CCC
+2024-02-06 * "Entry 11"
+  Assets:Free  25592 AAA {271.79 USD}
   Equity:Opening
-2024-03-05 * "Entry 15"
+2024-02-19 * "Entry 13"
   Assets:Two  5.0985 DDD
   Equity:Opening
-2024-03-17 * "Entry 16"
+2024-03-02 * "Entry 14"
   Liabilities:Card  3951.8 INR
   Equity:Opening
-2024-03-18 * "Entry 17"
+2024-03-03 * "Entry 15"
   Assets:Cash  51.825 USD
   Equity:Opening
-2024-03-19 * "Entry 18"
-  Assets:Free  8.7476 EEE
+2024-03-04 * "Entry 16"
+  Assets:Free  -4.498 EEE @ 44.54 USD
   Equity:Opening
-2024-03-22 price EEE 231.16 INR
-2024-03-22 price DDD 270.1 EUR
-2024-03-30 price AAA 105.01 EUR
-2024-03-31 * "Entry 22"
-  Assets:Two:Sub  45.364 CCC {63.7 USD}
+2024-03-16 price EEE 345.47 INR
+2024-03-24 * "Entry 18"
+  Assets:Free  -1.3207 CCC {84.95 USD}
   Equity:Opening
-2024-04-03 * "Entry 23"
-  Assets:Two  0.1579 DDD
+2024-04-01 * "Entry 19"
+  Assets:Free  -30986 EEE {233.69 EUR}
   Equity:Opening
-2024-04-03 price AAA 136.71 USD
-2024-04-03 * "Entry 25"
-  Assets:Two  84.217 EEE
+2024-04-04 * "Entry 20"
+  Assets:Two:Sub  29.687 BBB {288.11 USD}
   Equity:Opening
-2024-04-04 price CCC 264.48 USD
-2024-04-04 ! "Entry 27"
-  Assets:Two  3972.4 DDD
+2024-04-05 ! "Entry 21"
+  Assets:Two  2870.4 EEE {121.15 USD}
   Equity:Opening
-2024-04-16 * "Entry 28"
-  Assets:Two  817.7 DDD {275.78 EUR}
+2024-04-17 price AAA 398.86 USD
+2024-04-17 * "Entry 23"
+  Assets:Cash  8762.7 USD
   Equity:Opening
-2024-04-28 * "Entry 29"
+2024-04-29 ! "Entry 24"
+  Assets:Two  2.854 BBB
+  Equity:Opening
+2024-04-29 price EEE 159.05 INR
+2024-05-11 * "Entry 27"
   Assets:Two:Sub  45.51 DDD {293.23 INR}
   Equity:Opening
-2024-05-06 * "Entry 30"
+2024-05-19 * "Entry 28"
   Assets:Two  27.338 CCC
   Equity:Opening
-2024-05-06 price EEE 152.97 EUR
-2024-05-07 * "Entry 33"
+2024-05-19 price EEE 5.94 EUR
+2024-06-01 * "Entry 31"
   Assets:One  1.5187 AAA
   Equity:Opening
-2024-05-19 price DDD 134.19 EUR
-2024-05-20 * "Entry 35"
-  Assets:Two:Sub  -4.536 CCC {} @ 40.41 USD
-  Assets:Cash  183.29976 USD
+2024-06-16 * "Entry 33"
+  Assets:Two  22.872 DDD
+  Equity:Opening
+2024-06-28 * "Entry 34"
+  Assets:One  85908 AAA {117.46 INR}
+  Equity:Opening
+2024-07-01 * "Entry 35"
+  Assets:Two  8004.8 CCC {164.12 INR}
+  Equity:Opening
+2024-07-13 price AAA 213.92 INR
+2024-07-16 * "Entry 37"
+  Assets:Free  946.7 CCC {80.68 USD}
+  Equity:Opening
+2024-07-28 ! "Entry 39"
+  Assets:Two  21.424 BBB
+  Equity:Opening
+2024-08-05 price AAA 190.38 EUR
+2024-08-06 price CCC 77.91 USD
+2024-08-06 * "Entry 42"
+  Assets:Two  643.9 DDD
+  Equity:Opening
+2024-08-18 * "Entry 43"
+  Assets:One  6007 CCC {231.67 INR}
+  Equity:Opening
+2024-08-30 * "Entry 45"
+  Assets:Two:Sub  -4420 EEE {} @ 137.04 USD
+  Assets:Cash  605716.80 USD
   Income:Gains
-2024-05-23 * "Entry 36"
-  Assets:Two:Sub  7948.7 INR
+2024-09-07 * "Entry 46"
+  Liabilities:Card  2547.1 INR
   Equity:Opening
-2024-05-24 * "Entry 37"
-  Assets:One  10499 EEE
+2024-09-19 ! "Entry 47"
+  Assets:Two  5.5446 INR
   Equity:Opening
-2024-05-24 * "Entry 38"
-  Assets:Free  70.082 BBB {107.61 INR}
+2024-09-22 * "Entry 48"
+  Assets:Two:Sub  8.8237 CCC
   Equity:Opening
-2024-06-05 * "Entry 39"
-  Assets:Two  -902.6 BBB {} @ 13.91 USD
-  Assets:Cash  12555.166 USD
-  Income:Gains
-2024-06-06 * "Entry 40"
-  Assets:Free  -78023 BBB {46.69 USD}
+2024-09-25 * "Entry 49"
+  Assets:One  -6816 BBB @ 51.62 USD
   Equity:Opening
-2024-06-14 * "Entry 41"
-  Assets:Two:Sub  6.2635 BBB
+2024-10-10 ! "Entry 51"
+  Assets:Free  -2524.5 BBB {11.72 USD}
   Equity:Opening
-2024-06-14 * "Entry 42"
-  Liabilities:Card  32.933 USD
+2024-10-13 price EEE 163.83 USD
+2024-10-16 price BBB 182.03 EUR
+2024-10-16 * "Entry 54"
+  Assets:Two  -3265.7 CCC @ 274.48 USD
   Equity:Opening
-2024-06-26 price AAA 96.32 USD
-2024-06-27 * "Entry 44"
-  Assets:One  86583 DDD
+2024-10-24 ! "Entry 55"
+  Assets:One  8.5674 DDD {212.94 USD}
   Equity:Opening
-2024-06-27 * "Entry 45"
-  Assets:Cash  82.071 INR
+2024-10-27 * "Entry 56"
+  Liabilities:Card  58452 INR
   Equity:Opening
-2024-06-30 * "Entry 46"
-  Assets:One  38718 AAA
+2024-11-04 ! "Entry 57"
+  Assets:Two:Sub  3417.7 DDD {125.48 USD}
   Equity:Opening
-2024-07-09 ! "Entry 48"
-  Assets:One  55.076 AAA {191.06 USD}
+2024-11-16 * "Entry 58"
+  Assets:Two:Sub  63855 AAA {100.61 EUR}
   Equity:Opening
-2024-07-17 ! "Entry 49"
-  Assets:Free  -7.5733 DDD {113.03 USD}
+2024-11-24 price CCC 101.45 USD
+2024-12-06 ! "Entry 61"
+  Assets:Free  -60.872 CCC {124.7 USD}
   Equity:Opening
-2024-07-29 price CCC 27.83 USD
-2024-08-01 price DDD 332.22 USD
-2024-08-09 * "Entry 52"
-  Assets:Two  -902.6 BBB {} @ 13.39 USD
-  Assets:Cash  12085.814 USD
-  Income:Gains
-2024-08-21 * "Entry 53"
-  Assets:Two:Sub  -8937.9 EEE @ 226.73 USD
-  Equity:Opening
-2024-08-27 price CCC 214.32 INR
-2024-09-20 ! "Entry 57"
-  Assets:Two  3991 DDD {139.32 EUR}
-  Equity:Opening
-2024-09-20 ! "Entry 58"
-  Assets:One  3.3315 CCC {124.01 INR}
-  Equity:Opening
-2024-10-09 price EEE 189.39 USD
-2024-10-17 * "Entry 64"
+2024-12-18 * "Entry 62"
   Assets:Two  2.1423 AAA {44.63 EUR}
   Equity:Opening
-2024-10-29 ! "Entry 65"
+2024-12-30 ! "Entry 63"
   Assets:One  6962.4 AAA {12.51 USD}
   Equity:Opening
-2024-11-06 * "Entry 66"
-  Assets:Two:Sub  -4.083 CCC {} @ 149.07 USD
-  Assets:Cash  608.65281 USD
-  Income:Gains
-2024-11-14 price DDD 44.31 INR
-2024-11-17 * "Entry 69"
-  Assets:One  -7017.476 AAA {} @ 31.85 USD
-  Assets:Cash  223506.61060 USD
-  Income:Gains
-2024-11-29 * "Entry 70"
-  Assets:Two  89608 CCC {179.32 USD}
+2025-01-07 * "Entry 64"
+  Assets:Two:Sub  0.2977 CCC
   Equity:Opening
-2024-12-10 * "Entry 72"
-  Assets:Two:Sub  48.566 AAA
+2025-01-15 * "Entry 65"
+  Assets:Free  52.389 AAA {147.21 USD}
   Equity:Opening
-2024-12-30 * "Entry 74"
-  Assets:One  36.346 AAA
+2025-01-15 * "Entry 66"
+  Assets:One  8.863 DDD {110.33 USD}
   Equity:Opening
-2024-12-31 * "Entry 75"
-  Assets:One  4905.9 AAA
+2025-01-27 * "Entry 69"
+  Assets:Two:Sub  73737 DDD {248.72 USD}
   Equity:Opening
-2025-01-24 * "Entry 77"
-  Assets:Free  -3294.3 EEE {2.99 EUR}
+2025-01-27 * "Entry 70"
+  Assets:Free  64738 DDD {191.63 USD}
   Equity:Opening
-2025-01-25 ! "Entry 78"
-  Assets:Two  731 BBB
+2025-02-07 * "Entry 72"
+  Assets:Two  2221 INR
   Equity:Opening
-2025-02-06 ! "Entry 79"
-  Assets:Two:Sub  60.034 BBB
+2025-02-07 price CCC 246.3 AAA
+2025-02-19 * "Entry 78"
+  Assets:One  5.0303 DDD {221.59 USD}
   Equity:Opening
-2025-02-14 * "Entry 80"
-  Assets:Free  70.331 CCC {4.57 USD}
+2025-02-19 * "Entry 79"
+  Assets:Cash  4.0685 INR
   Equity:Opening
-2025-02-22 * "Entry 81"
-  Assets:Two:Sub  -8937.9 EEE {} @ 31.54 USD
-  Assets:Cash  281901.366 USD
-  Income:Gains
-2025-03-02 * "Entry 82"
-  Assets:Two  -70164 CCC @ 32.06 USD
+2025-02-22 * "Entry 80"
+  Assets:Two:Sub  6161.8 CCC {90.15 INR}
   Equity:Opening
-2025-03-14 * "Entry 83"
-  Assets:Free  84957 CCC {3.94 INR}
+2025-03-06 * "Entry 81"
+  Assets:Free  0.0619 EEE {179.35 INR}
   Equity:Opening
-2025-03-17 price DDD 336.15 INR
-2025-03-18 ! "Entry 85"
-  Assets:One  6474.4 AAA {221.15 USD}
+2025-03-06 price EEE 377.66 USD
+2025-03-06 * "Entry 83"
+  Assets:Two  -8004.8 CCC @ 163.49 USD
   Equity:Opening
-2025-03-18 price AAA 29.24 EUR
-2025-03-19 * "Entry 87"
-  Assets:Free  -24614 BBB {143.51 USD}
+2025-03-14 * "Entry 85"
+  Assets:One  49.756 EEE
   Equity:Opening
-2025-03-27 price CCC 162.76 EUR
-2025-03-27 price EEE 375.7 USD
-2025-03-27 * "Entry 90"
-  Assets:One  4892.2 EEE {248.06 USD}
+2025-03-14 * "Entry 86"
+  Assets:Two  5483.2 DDD {61.53 USD}
   Equity:Opening
-2025-03-28 * "Entry 91"
-  Assets:Free  -6.1159 BBB {127.19 USD}
+2025-03-15 * "Entry 87"
+  Assets:Free  44044 CCC
   Equity:Opening
-2025-03-29 * "Entry 92"
-  Assets:Free  -81595 CCC {111.95 INR}
+2025-03-15 ! "Entry 88"
+  Assets:Two:Sub  8829.4 DDD {35.21 USD}
   Equity:Opening
-2025-03-29 * "Entry 93"
-  Assets:Two:Sub  -18.372 CCC {} @ 215.11 USD
-  Assets:Cash  3952.00092 USD
-  Income:Gains
-2025-04-06 price CCC 179.06 USD
-2025-04-09 ! "Entry 95"
+2025-03-16 * "Entry 89"
+  Assets:Two  75142 BBB {278.59 USD}
+  Equity:Opening
+2025-03-16 ! "Entry 90"
+  Assets:Free  -1.6427 BBB {276.62 USD}
+  Equity:Opening
+2025-03-24 * "Entry 91"
+  Assets:Two  73505 DDD {59.38 INR}
+  Equity:Opening
+2025-04-08 * "Entry 94"
+  Assets:Free  7093.7 BBB
+  Equity:Opening
+2025-04-11 ! "Entry 95"
   Liabilities:Card  6122.2 INR
   Equity:Opening
-2025-04-10 * "Entry 96"
-  Assets:Two:Sub  36.331 AAA
+2025-04-13 * "Entry 97"
+  Assets:Two  -75142 BBB @ 259 USD
   Equity:Opening
-2025-04-14 * "Entry 98"
-  Assets:One  0.3535 DDD
+2025-04-13 * "Entry 98"
+  Assets:Free  -7.2842 AAA {147.78 INR}
   Equity:Opening
-2025-04-26 * "Entry 99"
+2025-04-25 * "Entry 99"
   Assets:Free  72.283 CCC {107.72 USD}
   Equity:Opening
-2025-05-04 price CCC 149.64 USD
-2025-05-04 price EEE 311.39 EUR
-2025-05-19 * "Entry 103"
-  Assets:Cash  7450 INR
+2025-05-03 price CCC 128.21 USD
+2025-05-15 * "Entry 101"
+  Assets:Two  26045 DDD {217.9 USD}
   Equity:Opening
-2025-05-20 * "Entry 104"
+2025-05-21 * "Entry 103"
+  Assets:Cash  5747 INR
+  Equity:Opening
+2025-05-22 * "Entry 104"
   Assets:One  22096 AAA {182.7 EUR}
   Equity:Opening
-2025-05-28 * "Entry 105"
-  Assets:Two:Sub  70110 DDD
+2025-05-30 * "Entry 105"
+  Assets:Two:Sub  51543 DDD
   Equity:Opening
-2025-06-20 price AAA 77.41 INR
-2025-06-28 ! "Entry 109"
-  Assets:Free  52.888 AAA {243.61 USD}
+2025-06-22 price AAA 77.42 INR
+2025-06-22 price AAA 84.42 EUR
+2025-06-30 ! "Entry 109"
+  Assets:One  4490.7 DDD {179.65 INR}
   Equity:Opening
-2025-07-01 * "Entry 110"
+2025-07-03 * "Entry 110"
   Assets:Two:Sub  6121.8 AAA {121.24 USD}
   Equity:Opening
-2025-07-13 ! "Entry 111"
+2025-07-15 ! "Entry 111"
   Assets:Free  22.592 EEE {52.81 INR}
   Equity:Opening
-2025-07-13 * "Entry 112"
+2025-07-15 * "Entry 112"
   Assets:Two  1177.2 AAA {66.86 USD}
   Equity:Opening
-2025-07-21 price CCC 347.93 USD
-2025-07-22 price AAA 312.18 EUR
-2025-08-03 * "Entry 115"
+2025-07-23 price CCC 342.16 USD
+2025-07-24 price AAA 349.29 EUR
+2025-08-05 * "Entry 115"
   Assets:Free  40.871 CCC {228.7 INR}
   Equity:Opening
-2025-08-06 * "Entry 116"
+2025-08-08 * "Entry 116"
   Assets:Two:Sub  6868.6 BBB {69.3 USD}
   Equity:Opening
-2025-08-15 * "Entry 118"
-  Assets:One  -2935.3 EEE {} @ 200.55 USD
-  Assets:Cash  588674.415 USD
-  Income:Gains
-2025-08-15 price AAA 322.28 USD
-2025-08-23 ! "Entry 120"
-  Assets:Free  4252.2 AAA {21.67 USD}
+2025-08-09 * "Entry 117"
+  Assets:Two  44.228 DDD {266.71 INR}
   Equity:Opening
-2025-08-23 * "Entry 121"
-  Liabilities:Card  72807 USD
+2025-08-12 * "Entry 118"
+  Assets:Two:Sub  4.987 DDD {195.92 USD}
   Equity:Opening
-2025-09-04 * "Entry 122"
-  Assets:Two  6167.6 DDD
+2025-08-28 * "Entry 120"
+  Assets:Free  542.9 EEE {161.14 EUR}
   Equity:Opening
-2025-09-04 * "Entry 123"
-  Assets:Two:Sub  -6121.8 AAA @ 263.83 USD
+2025-09-09 price AAA 4.82 INR
+2025-09-09 ! "Entry 122"
+  Assets:Two  48901 AAA {189.88 USD}
   Equity:Opening
-2025-09-04 * "Entry 124"
-  Assets:Two:Sub  2.6291 INR
+2025-09-10 ! "Entry 123"
+  Assets:Free  -20277 BBB {110.82 USD}
   Equity:Opening
-2025-09-07 price EEE 227.98 EUR
-2025-09-08 price AAA 169.91 INR
-2025-09-09 * "Entry 127"
-  Assets:Two  -471.7369 AAA {} @ 114.87 USD
-  Assets:Cash  54188.417703 USD
-  Income:Gains
-2025-09-10 ! "Entry 128"
+2025-09-14 ! "Entry 125"
+  Assets:Free  -8812.8 AAA {184.22 USD}
+  Equity:Opening
+2025-09-17 price EEE 134.65 EUR
+2025-09-17 ! "Entry 127"
+  Liabilities:Card  1684.7 USD
+  Equity:Opening
+2025-09-19 ! "Entry 129"
   Assets:Two:Sub  35231 BBB {270.44 USD}
   Equity:Opening
-2025-09-18 price DDD 396.41 INR
-2025-09-30 * "Entry 130"
-  Assets:Two  21.851 BBB
-  Equity:Opening
-2025-10-12 * "Entry 131"
-  Assets:Cash  8.1191 INR
-  Equity:Opening
-2025-10-20 price EEE 110.61 INR
-2025-10-23 ! "Entry 133"
-  Assets:Free  7155.5 DDD {147.59 USD}
-  Equity:Opening
-2025-10-23 * "Entry 135"
-  Assets:One  -391.4 EEE {} @ 296.97 USD
-  Assets:Cash  116234.058 USD
+2025-10-05 * "Entry 131"
+  Assets:Two  -7514 BBB {} @ 51.1 USD
+  Assets:Cash  383965.4 USD
   Income:Gains
-2025-11-04 price DDD 276.42 INR
-2025-11-10 ! "Entry 139"
-  Assets:One  77592 BBB {95.64 EUR}
+2025-10-13 price EEE 160.25 BBB
+2025-10-22 * "Entry 134"
+  Assets:Two  1.2178 DDD
   Equity:Opening
-2025-11-22 * "Entry 140"
-  Assets:Two  2681.4 BBB
+2025-10-30 * "Entry 135"
+  Assets:Two:Sub  -4212.929 BBB {} @ 168.33 USD
+  Assets:Cash  709162.33857 USD
+  Income:Gains
+2025-11-11 ! "Entry 136"
+  Assets:One  5646 EEE
   Equity:Opening
-2025-11-30 * "Entry 141"
-  Assets:Two  55.762 BBB
+2025-11-23 ! "Entry 137"
+  Assets:Cash  488.3 USD
   Equity:Opening
-2025-12-01 * "Entry 142"
-  Assets:One  591 DDD
+2025-11-26 * "Entry 138"
+  Assets:Cash  6.2176 INR
   Equity:Opening
-2025-12-13 ! "Entry 143"
-  Assets:Free  -2.8321 EEE {201.77 USD}
+2025-11-29 price AAA 310.02 USD
+2025-12-02 price EEE 29.18 INR
+2025-12-10 * "Entry 141"
+  Assets:Two  -27054.5595 BBB {} @ 247.97 USD
+  Assets:Cash  6708719.119215 USD
+  Income:Gains
+2025-12-10 ! "Entry 142"
+  Assets:Free  -388 AAA {100.68 USD}
   Equity:Opening
-2026-01-02 * "Entry 145"
+2025-12-22 * "Entry 143"
+  Assets:Two  80.709 DDD {258.04 USD}
+  Equity:Opening
+2025-12-22 * "Entry 144"
+  Assets:Two  177.4 AAA {187.18 INR}
+  Equity:Opening
+2025-12-30 * "Entry 145"
   Assets:One  2218 DDD {130.2 EUR}
   Equity:Opening
-2026-01-05 ! "Entry 146"
+2026-01-02 ! "Entry 146"
   Assets:Two:Sub  1.4329 INR
   Equity:Opening
-2026-01-08 * "Entry 147"
-  Assets:One  5911 AAA {42.87 EUR}
+2026-01-05 * "Entry 147"
+  Assets:One  -3161 DDD @ 19.35 USD
   Equity:Opening
-2026-01-11 price AAA 377.02 USD
-2026-01-23 * "Entry 149"
-  Assets:Two:Sub  6606.5 DDD
+2026-01-05 price CCC 187.22 USD
+2026-01-14 * "Entry 150"
+  Assets:Two:Sub  1168 DDD {18.59 EUR}
   Equity:Opening
-2026-01-26 ! "Entry 150"
-  Assets:Two  64264 INR
-  Equity:Opening
-2026-02-03 price EEE 367.3 USD
-2026-02-15 * "Entry 152"
+2026-01-22 price EEE 367.3 USD
+2026-02-03 * "Entry 152"
   Assets:Two:Sub  1.2362 BBB {173.38 USD}
   Equity:Opening
-2026-02-24 * "Entry 154"
-  Assets:Free  46.66 CCC {120.82 USD}
+2026-02-11 price BBB 233.3 USD
+2026-02-14 price BBB 300.1 INR
+2026-02-22 * "Entry 155"
+  Assets:Two:Sub  918.3 CCC {255.35 USD}
   Equity:Opening
-2026-02-24 ! "Entry 155"
-  Assets:Free  -7.0179 BBB {235.09 USD}
+2026-03-02 * "Entry 156"
+  Assets:Two  -56.496 DDD {} @ 117.23 USD
+  Assets:Cash  6623.02608 USD
+  Income:Gains
+2026-03-05 price EEE 0.41 USD
+2026-03-08 * "Entry 158"
+  Assets:Two:Sub  3.3928 EEE {226.59 INR}
   Equity:Opening
-2026-03-07 ! "Entry 157"
-  Assets:Two  62.833 DDD
+2026-03-08 * "Entry 159"
+  Assets:Two  -50257.7423 AAA @ 126.09 USD
   Equity:Opening
-2026-03-10 price EEE 349.59 USD
-2026-03-10 * "Entry 159"
-  Assets:Two:Sub  77.342 CCC {124.06 INR}
+2026-03-11 ! "Entry 160"
+  Assets:Free  11.609 DDD {253.09 EUR}
   Equity:Opening
-2026-03-10 * "Entry 160"
-  Assets:Two  -707.6054 AAA @ 126.09 USD
-  Equity:Opening
-2026-03-13 ! "Entry 161"
-  Assets:Free  66.541 AAA {253.09 EUR}
-  Equity:Opening
-2026-03-21 * "Entry 162"
+2026-03-19 * "Entry 161"
   Assets:Two  26525 INR
   Equity:Opening
-2026-04-02 * "Entry 163"
+2026-03-31 * "Entry 162"
   Assets:One  3.571 AAA {226.62 EUR}
   Equity:Opening
-2026-04-03 price DDD 244.41 EUR
-2026-04-15 ! "Entry 165"
-  Assets:Free  -27325 AAA {70.32 USD}
+2026-04-04 price EEE 57.08 INR
+2026-04-12 * "Entry 165"
+  Assets:Two:Sub  34317 AAA {270.98 USD}
   Equity:Opening
-2026-04-26 price CCC 344.23 USD
-2026-05-04 price DDD 316.3 USD
-2026-05-24 * "Entry 170"
-  Assets:Free  -66381 AAA {153.45 USD}
+2026-04-20 price CCC 290.42 USD
+2026-04-28 price EEE 130.52 USD
+2026-04-29 * "Entry 168"
+  Assets:Free  81.922 CCC {11.4 INR}
   Equity:Opening
-2026-06-01 * "Entry 171"
-  Assets:Free  2.8229 BBB {257.15 USD}
+2026-05-12 * "Entry 170"
+  Assets:Free  71121 AAA {103.57 USD}
   Equity:Opening
-2026-06-04 * "Entry 172"
-  Assets:Two  4009.6 DDD
+2026-05-21 * "Entry 172"
+  Liabilities:Card  39.863 USD
   Equity:Opening
-2026-06-07 * "Entry 173"
-  Assets:One  4288.9 BBB {238.05 EUR}
+2026-06-02 ! "Entry 173"
+  Assets:Free  -6140 DDD {251.4 USD}
   Equity:Opening
-2026-06-10 ! "Entry 174"
-  Assets:Two:Sub  5945.7 AAA
+2026-06-10 price BBB 390.95 USD
+2026-06-11 * "Entry 175"
+  Assets:Free  37.442 CCC
   Equity:Opening
-2026-06-21 * "Entry 176"
-  Assets:Two:Sub  2413 DDD {116.47 USD}
+2026-06-11 * "Entry 176"
+  Assets:Free  -82527 EEE {277.62 EUR}
   Equity:Opening
-2026-06-29 price CCC 317.59 USD
