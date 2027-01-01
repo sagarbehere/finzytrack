@@ -75,9 +75,24 @@ mid-slice push puts code on the remote that only the light gate checked (the S01
 paths is the S0172 journal's inventory; `test_push_gate.DocsSelectionInventory` keeps the package reads current.
 Its stated limit: a walk from a root bound under another name, a case variant of design, and non-code files are not seen; a reviewer adding a folder walk in package code checks it by hand.
 
+The full mode's parts (S1080, BL-1183; owner, 2026-12-31, OQ-2 "C", IMP-0152): `--parts` prints which parts' suites
+(format, lint, types and tests of the engine, backend, frontend and shell; PART_CHECKS) a full push runs: `none`, or
+the names in PARTS order one space apart. Only when the push is of branches at HEAD (as for `--mode`) and the changes
+from the green record to HEAD read as for the docs mode, a part is named when a changed path reaches it (`reach`: the
+first folder's rule in REACH, compared without case; the paths of CROSS_READS, which another part's suite reads; no
+part for a document path, or under SCRIPTS_NO_PART; every part for a root file that is not a document and for a folder
+REACH does not list), or reaches a part it builds on (BUILDS_ON: screen <- contract <- server <- engine). Anything
+else (no record, a record not below HEAD, a link, a submodule, a tag, a deletion, anything unreadable, an exception)
+prints every part. `test_push_gate.PartsReachInventory` keeps REACH and CROSS_READS complete: every tracked top-level
+folder has its rule, and every path a package's code names outside its folder reaches that package. Stated limits:
+those of that scan (a path never spelled from a top-level folder at a string's start is not seen), and a tool
+environment changed without a tracked change; CI runs every suite.
+
 With `--still HEAD_SHA --record MODE` the last step also writes the green record, HEAD_SHA, when the tree check passed,
 MODE is exactly `full` or `docs`, and the check timer's log of this hook run (`last-run-pre-push.json`, its `run` equal
-to `FT_GATE_RUN`) holds every check RECORD_NEEDS names for that mode and only passed checks. Otherwise the record is
+to `FT_GATE_RUN`) holds every check RECORD_NEEDS names for that mode and only passed checks (S1080: in the full mode,
+less the checks of the parts `--parts` would not name, read again here; a skipped part is green at HEAD because
+nothing it reads changed since the record, where it passed). Otherwise the record is
 left as it was. A failure to write it is ignored: the next push then compares against an older commit or runs
 everything. Stated limits: the record is this clone's; an agent can write it (the gates' self-defence is frozen,
 PROCESS.md section 9); a log the timer failed to save (it ignores write errors) can lack a failed check, which only a
@@ -100,6 +115,7 @@ and by CI's whole-tree scan (it is already public: a lost alarm, not a new leak;
 
 Usage (from .githooks/pre-push):  python3 scripts/check_push.py <remote> [<push url>] < <pre-push stdin>
                                   python3 scripts/check_push.py --mode < <pre-push stdin>
+                                  python3 scripts/check_push.py --parts < <pre-push stdin>
                                   python3 scripts/check_push.py --config-digest
                                   python3 scripts/check_push.py --scan-key
                                   python3 scripts/check_push.py --whole-tree <mode> <key>
@@ -325,6 +341,8 @@ def main(argv: list[str] | None = None, stdin: str | None = None) -> int:
         return 0
     if argv[:1] == ["--mode"]:
         return print_mode(stdin)
+    if argv[:1] == ["--parts"]:
+        return print_parts(stdin)
     remote = (argv[1] if len(argv) > 1 and argv[1] else argv[0]) if argv else ""  # the push URL when git gives it
     refs, problems = parse_refs(sys.stdin.read() if stdin is None else stdin)
     elsewhere = git_dir_elsewhere()
@@ -378,15 +396,60 @@ REGULAR = {"100644", "100755"}
 # every check of the mode except the canary, the per-range checks, the time report and this last step.
 _DOC_CHECKS = ("invariants", "workflow files parse", "cargo 14-day rule (new entries verified)",
                "check-script meta-tests", "capability map", "generated artifacts", "write corpus", "oracle tests")
-_PACKAGE_CHECKS = ("ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts",
-                   "declared dependencies", "backend tests", "ruff format (engine)", "ruff lint (engine)",
-                   "pyright (engine)", "import contracts (engine)", "engine tests", "rustfmt", "clippy",
-                   "shell unit tests", "prettier (frontend)", "eslint (frontend)", "vue-tsc", "frontend unit tests",
-                   "unused code and dependencies (knip)", "enforcement tests ran")
+# S1080 (BL-1183): each part's checks, the hook's section of that part (test_push_gate checks them against the hook)
+PART_CHECKS = {
+    "backend": ("ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts", "declared dependencies",
+                "backend tests"),
+    "engine": ("ruff format (engine)", "ruff lint (engine)", "pyright (engine)", "import contracts (engine)",
+               "engine tests"),
+    "shell": ("rustfmt", "clippy", "shell unit tests"),
+    "frontend": ("prettier (frontend)", "eslint (frontend)", "frontend unit tests",
+                 "unused code and dependencies (knip)"),
+}
+# the full mode's checks that run whatever the parts: the frontend's types (every mode but docs) and the proof that
+# the enforcement tests of the runners that ran ran
+_FULL_ALWAYS = ("vue-tsc", "enforcement tests ran")
 # BL-1023: the whole-tree pass runs in every full push and in a lighter one only when the scanners changed, so only
 # the full mode's record needs it.
 WHOLE_TREE_CHECKS = ("staged-file guard (all tracked files)", "privacy scan (all tracked files)")
-RECORD_NEEDS = {DOCS: _DOC_CHECKS, FULL: WHOLE_TREE_CHECKS + _DOC_CHECKS + _PACKAGE_CHECKS}
+RECORD_NEEDS = {DOCS: _DOC_CHECKS,
+                FULL: WHOLE_TREE_CHECKS + _DOC_CHECKS + _FULL_ALWAYS + tuple(c for p in PART_CHECKS.values() for c in p)}
+
+# S1080 (BL-1183; owner, 2026-12-31, OQ-2 "C", IMP-0152): which parts' suites a full push runs. The parts with suites in
+# the hook, in its order of output; each also runs when a part it builds on changed (screen <- contract <- server <-
+# engine: the frontend builds on the backend and the engine, the backend on the engine; the shell's Rust suite reads
+# only `shell/`, its packaged build is CI's). The contract (`contracts/`, the generated API files) has no suite of its
+# own: the three suites read it, and `check_generated` compares it on every full push.
+PARTS = ("engine", "backend", "frontend", "shell")
+BUILDS_ON = {"engine": (), "backend": ("engine",), "frontend": ("engine", "backend"), "shell": ()}
+ALL_PARTS = PARTS
+# Which parts' suites read a changed path, by its first folder, compared without case (a case-insensitive disk holds
+# one folder for both spellings). Every tracked top-level folder has its own rule (test_push_gate.PartsReachInventory);
+# a path in another folder, and a file at the root that is not one of ROOT_DOCS, reaches every part.
+REACH = {
+    "engine": ("engine",),
+    "backend": ("backend",),
+    "frontend": ("frontend",),
+    "shell": ("shell",),
+    "contracts": ("engine", "backend", "frontend"),  # schemas and contracts the three suites load and compare
+    "corpora": ("engine", "backend", "frontend"),  # ledgers and vectors the three suites read
+    "formal": ("engine", "backend"),  # the TLA+ models' traces the conformance and mapping tests read
+    "design": ("engine", "backend", "frontend"),  # a path `doc_path` refuses: PACKAGE_READS (the docs mode's list)
+    "scripts": ALL_PARTS,  # the gate's own tools and the scripts package tests run; but SCRIPTS_NO_PART below
+    ".githooks": ALL_PARTS,  # the hooks decide how the suites run
+    ".github": (),  # workflows: read by CI, the workflow parse and the meta-tests, which always run
+    ".claude": (),  # the agents' files and hooks: read by the meta-tests only
+}
+# Under scripts/, the folders no package suite reads: the meta-tests and the oracle tests (they always run)
+SCRIPTS_NO_PART = ("scripts/tests/", "scripts/oracle/tests/")
+# Files inside one part that another part's suite reads (test_push_gate.PartsReachInventory finds them by a scan of the
+# package code): a path matches itself and everything below it.
+CROSS_READS = {
+    "backend/src/app/platform/observability/redaction.py": ("engine",),  # engine tests/test_decision_names.py
+    "frontend/tests/unit/fixtures": ("backend",),  # the backend's tests/api/test_*_fixtures.py compare the answers
+    "frontend/src/app/theme.css": ("backend",),  # the backend's tests/recipes/test_themes.py
+    "shell/src-tauri/tauri.conf.json": ("frontend",),  # the frontend's vite.config.ts and tests/unit/app/csp.test.ts
+}
 SCANNED = "scanned-tree"
 # BL-1023: what the whole-tree checks read besides the tree itself (test_push_gate checks the list against the
 # scanners' imports): the two scanners, the module they import, the detect-secrets environment's definition (its
@@ -441,6 +504,30 @@ def doc_path(path: str) -> bool:
     return low.startswith("design/")
 
 
+def reach(path: str) -> tuple[str, ...]:
+    """S1080: the parts whose suites read this path (the tables above), before the parts above them are added."""
+    parts = path.split("/")
+    if not path or any(part in ("", ".", "..") for part in parts):
+        return ALL_PARTS
+    low = path.lower()
+    extra = tuple(p for prefix, readers in CROSS_READS.items() if low == prefix or low.startswith(prefix + "/")
+                  for p in readers)
+    if doc_path(path):
+        return extra
+    if len(parts) == 1:
+        return ALL_PARTS  # a root file: tool configuration (`.gitignore`, `.gitattributes`) or unknown
+    if low.startswith(SCRIPTS_NO_PART):
+        return extra
+    return REACH.get(parts[0].lower(), ALL_PARTS) + extra
+
+
+def parts_for(paths: list[str]) -> tuple[str, ...]:
+    """S1080: the parts whose suites run for these changed paths, in PARTS order: a part runs when a path reaches it
+    or a part it builds on."""
+    reached = {p for path in paths for p in reach(path)}
+    return tuple(p for p in PARTS if reached & {p, *BUILDS_ON[p]})
+
+
 def state_file(name: str) -> str | None:
     """A file in this clone's state folder (the check timer's), or None outside a repository."""
     folder = git("rev-parse", "--git-path", "finzytrack", check=False).strip()
@@ -460,53 +547,74 @@ def green_commit() -> str | None:
     return commit_of(text[:40])
 
 
-def docs_mode(head: str) -> tuple[str, str]:
-    """`docs` when only document paths changed since the green record (the module docstring); else `full`."""
+def changed_since_green(head: str) -> tuple[list[str] | None, str]:
+    """The paths changed from this clone's green record to HEAD, each a regular file on both sides (or added or
+    deleted as one), with the record's short name as the reason; or None and why not (no record, a record not below
+    HEAD, a link, a submodule, anything unreadable)."""
     green = green_commit()
     if green is None:
-        return FULL, "no green commit is recorded in this clone"
+        return None, "no green commit is recorded in this clone"
     if not _is_ancestor(green, head):
-        return FULL, f"the green commit {green[:12]} is not below HEAD"
+        return None, f"the green commit {green[:12]} is not below HEAD"
     raw = subprocess.run(["git", "--no-replace-objects", "-c", "core.quotePath=false", "diff", "--raw", "-z",
                           "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", green, head, "--"],
                          capture_output=True, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
     if raw.returncode != 0:
-        return FULL, "the changes since the green commit cannot be read"
+        return None, "the changes since the green commit cannot be read"
     fields = raw.stdout.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()
     if len(fields) % 2:
-        return FULL, "the changes since the green commit cannot be read"
+        return None, "the changes since the green commit cannot be read"
+    paths = []
     for meta, name in zip(fields[::2], fields[1::2]):
         head_fields = meta.decode("ascii", "replace").lstrip(":").split()
         try:
             path = name.decode("utf-8")
         except UnicodeDecodeError:
-            return FULL, "a changed path is not UTF-8"
+            return None, "a changed path is not UTF-8"
         if len(head_fields) != 5:
-            return FULL, "the changes since the green commit cannot be read"
+            return None, "the changes since the green commit cannot be read"
         old_mode, new_mode, status = head_fields[0], head_fields[1], head_fields[4]
         modes_ok = {old_mode, new_mode} <= REGULAR | {"000000"} and (old_mode, new_mode) != ("000000", "000000")
         if status not in ("A", "D", "M", "T") or not modes_ok:
-            return FULL, f"{path!r} changed in a way the docs mode does not take (a link, a submodule)"
+            return None, f"{path!r} changed in a way the docs mode does not take (a link, a submodule)"
+        paths.append(path)
+    return paths, green[:12]
+
+
+def docs_mode(head: str) -> tuple[str, str]:
+    """`docs` when only document paths changed since the green record (the module docstring); else `full`."""
+    paths, reason = changed_since_green(head)
+    if paths is None:
+        return FULL, reason
+    for path in paths:
         if not doc_path(path):
-            return FULL, f"{path!r} changed since the green commit {green[:12]}"
-    return DOCS, f"only documents changed since the green commit {green[:12]}"
+            return FULL, f"{path!r} changed since the green commit {reason}"
+    return DOCS, f"only documents changed since the green commit {reason}"
+
+
+def pushed_head(stdin: str) -> tuple[str | None, str]:
+    """HEAD, when the push is of branches only, each at HEAD, with nothing deleted; else None and why not."""
+    refs, problems = parse_refs(stdin)
+    if problems:
+        return None, "the push input is not well formed"
+    pushed = [r for r in refs if r.local_sha != ZERO]
+    if not pushed or len(pushed) != len(refs):
+        return None, "nothing is pushed, or a ref is deleted"
+    if any(not r.remote_ref.startswith("refs/heads/") or not r.local_ref.startswith("refs/heads/") for r in pushed):
+        return None, "a tag or a ref that is not a branch is pushed"
+    head = commit_of("HEAD")
+    if head is None or any(r.local_sha != head for r in pushed):
+        return None, "a pushed ref is not HEAD"
+    return head, ""
 
 
 def push_mode(stdin: str) -> tuple[str, str]:
     """The gate's mode for this push (the module docstring); anything unclear is `full`."""
-    refs, problems = parse_refs(stdin)
-    if problems:
-        return FULL, "the push input is not well formed"
-    pushed = [r for r in refs if r.local_sha != ZERO]
-    if not pushed or len(pushed) != len(refs):
-        return FULL, "nothing is pushed, or a ref is deleted"
-    if any(not r.remote_ref.startswith("refs/heads/") or not r.local_ref.startswith("refs/heads/") for r in pushed):
-        return FULL, "a tag or a ref that is not a branch is pushed"
-    head = commit_of("HEAD")
-    if head is None or any(r.local_sha != head for r in pushed):
-        return FULL, "a pushed ref is not HEAD"
+    head, reason = pushed_head(stdin)
+    if head is None:
+        return FULL, reason
     message = raw_message(head)
     if message is None:
         return FULL, "HEAD's message cannot be read"
@@ -528,6 +636,40 @@ def print_mode(stdin: str | None = None) -> int:
     else:
         print(f"pre-push: the whole gate runs ({reason})", file=sys.stderr)
     print(mode)
+    return 0
+
+
+def selected_parts(head: str) -> tuple[tuple[str, ...], str]:
+    """S1080: the parts a full push at HEAD runs (the module docstring); every part when anything is unclear."""
+    paths, reason = changed_since_green(head)
+    if paths is None:
+        return ALL_PARTS, reason
+    return parts_for(paths), f"what changed since the green commit {reason}"
+
+
+def push_parts(stdin: str) -> tuple[tuple[str, ...], str]:
+    """S1080: the parts this push's full gate runs; every part for a push that is not of branches at HEAD."""
+    head, reason = pushed_head(stdin)
+    if head is None:
+        return ALL_PARTS, reason
+    return selected_parts(head)
+
+
+def print_parts(stdin: str | None = None) -> int:
+    """`--parts`: print the parts (PARTS order, one space between) or `none`, and the reason on stderr; exit 0
+    whatever happens (every part on any failure)."""
+    try:
+        parts, reason = push_parts(sys.stdin.read() if stdin is None else stdin)
+    except Exception as e:  # noqa: BLE001 - any failure runs every part
+        parts, reason = ALL_PARTS, f"the parts could not be read ({type(e).__name__})"
+    skipped = [p for p in PARTS if p not in parts]
+    if skipped:
+        print(f"pre-push: a full push runs the suites of {' and '.join(parts) or 'no part'}; not of "
+              f"{' and '.join(skipped)}, which read nothing that changed ({reason}); CI runs them all",
+              file=sys.stderr)
+    else:
+        print(f"pre-push: every part's suites run ({reason})", file=sys.stderr)
+    print(" ".join(parts) or "none")
     return 0
 
 
@@ -671,9 +813,23 @@ def this_run_checks() -> list[dict] | None:
     return checks
 
 
-def green_run(record_mode: str) -> bool:
-    """This hook run's log holds every check the mode needs, and every logged check passed."""
+def record_needs(record_mode: str, head: str) -> tuple[str, ...] | None:
+    """What a green run of the mode must hold: in the full mode the checks that always run and those of the parts a
+    push at HEAD selects (S1080; read here again, never taken from the hook)."""
     needs = RECORD_NEEDS.get(record_mode)
+    if needs is None or record_mode != FULL:
+        return needs
+    try:
+        parts, _ = selected_parts(head)
+    except Exception:  # noqa: BLE001 - every part's checks, when the selection cannot be read
+        parts = ALL_PARTS
+    skipped = {c for p, checks in PART_CHECKS.items() if p not in parts for c in checks}
+    return tuple(c for c in needs if c not in skipped)
+
+
+def green_run(record_mode: str, head: str) -> bool:
+    """This hook run's log holds every check the mode needs, and every logged check passed."""
+    needs = record_needs(record_mode, head)
     checks = this_run_checks()
     if needs is None or checks is None:
         return False
@@ -707,7 +863,7 @@ def record_scanned(head: str, scan_key: str) -> None:
 def record_green(head: str, record_mode: str) -> None:
     """Write HEAD as the green record after a green run of a full or docs gate; else leave the record as it was."""
     try:
-        if not green_run(record_mode):
+        if not green_run(record_mode, head):
             print(f"pre-push: no green record written (mode {record_mode!r}, or a check did not pass)",
                   file=sys.stderr)
             return
@@ -719,8 +875,8 @@ def record_green(head: str, record_mode: str) -> None:
         with open(tmp, "w", encoding="ascii") as fh:
             fh.write(head + "\n")
         os.replace(tmp, path)
-        print(f"pre-push: green record: {head[:12]} (a later push of only documents runs the doc checks)",
-              file=sys.stderr)
+        print(f"pre-push: green record: {head[:12]} (a later push runs the doc checks and the suites of the parts its "
+              "changes reach)", file=sys.stderr)
     except OSError:
         pass
 

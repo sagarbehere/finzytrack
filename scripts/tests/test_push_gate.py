@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -896,6 +897,116 @@ class DocsMode(Scratch):
         self.assertEqual(self.mode(), "mid-slice\n")
 
 
+ALL_PARTS = "engine backend frontend shell\n"
+
+
+class PartsSelection(DocsMode):
+    """S1080 (BL-1183, IMP-0152): `check_push.py --parts` names the parts whose suites a full push runs: those that
+    read a path changed since this clone's green record, and the parts above them (screen <- contract <- server <-
+    engine: frontend builds on backend and engine, backend on engine; shell on nothing). Anything unclear names every
+    part. The oracle is IMP-0152's chain and the reviewed table of who reads what, not the code."""
+
+    def parts(self, stdin: str | None = None) -> str:
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--parts"], cwd=self.clone, env=self.env,
+                           input=self.push_line() if stdin is None else stdin, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_each_change_selects_its_part_and_the_parts_above_it(self) -> None:
+        for label, paths, want in (
+                ("a screen file", ("frontend/src/App.vue",), "frontend"),
+                ("a frontend test", ("frontend/tests/unit/x.test.ts",), "frontend"),
+                ("a server file", ("backend/src/app/x.py",), "backend frontend"),
+                ("a server lock file", ("backend/uv.lock",), "backend frontend"),
+                ("an engine file", ("engine/src/ledger_engine/x.py",), "engine backend frontend"),
+                ("the engine's lock file (the backend's tests start it)", ("engine/uv.lock",),
+                 "engine backend frontend"),
+                ("the shell", ("shell/src-tauri/src/main.rs",), "shell"),
+                ("the shell and the screen", ("shell/src-tauri/src/main.rs", "frontend/src/App.vue"),
+                 "frontend shell"),
+                ("a contract (read by the three suites)", ("contracts/openapi.json",), "engine backend frontend"),
+                ("a corpus file", ("corpora/vectors/x.json",), "engine backend frontend"),
+                ("a formal model's trace", ("formal/tla/x/MAPPING.md",), "engine backend frontend"),
+                ("a design file a package test reads", ("design/backlog.md",), "engine backend frontend"),
+                ("the frontend's answer fixtures (the backend's tests compare them)",
+                 ("frontend/tests/unit/fixtures/boot-answers.json",), "backend frontend"),
+                ("the backend file an engine test reads",
+                 ("backend/src/app/platform/observability/redaction.py",), "engine backend frontend"),
+                ("the oracle's copies module (the engine's pyright reads it)", ("scripts/oracle/copies.py",),
+                 "engine backend frontend shell"),
+                ("a gate script", ("scripts/heavy_gate.py",), "engine backend frontend shell"),
+                ("a git hook", (".githooks/pre-push",), "engine backend frontend shell"),
+                ("a root file", (".gitignore",), "engine backend frontend shell"),
+                ("a folder the table does not know", ("newfolder/x.py",), "engine backend frontend shell"),
+                ("a case variant of the engine", ("ENGINE/x.py",), "engine backend frontend"),
+                ("a document and the screen", ("design/specs/area.md", "frontend/src/App.vue"), "frontend"),
+                ("only documents", ("design/specs/area.md", "README.md"), "none"),
+                ("the agents' files", (".claude/agents/x.md",), "none"),
+                ("a workflow (CI and the meta-tests read it)", (".github/workflows/ci.yml",), "none"),
+                ("a meta-test", ("scripts/tests/test_x.py",), "none"),
+                ("an oracle test", ("scripts/oracle/tests/test_x.py",), "none")):
+            with self.subTest(label):
+                self.git("reset", "-q", "--hard", self.green)
+                self.change(*paths)
+                self.assertEqual(self.parts(), want + "\n")
+
+    def test_several_commits_since_the_record_add_up(self) -> None:
+        self.change("frontend/src/App.vue")
+        self.git("push", "-q", "origin", "next")
+        self.change("backend/src/app.py")
+        self.assertEqual(self.parts(), "backend frontend\n")
+
+    def test_a_deleted_file_reaches_its_part(self) -> None:
+        self.git("rm", "-q", "backend/src/app.py")
+        self.git("commit", "-q", "-m", "S9: remove")
+        self.assertEqual(self.parts(), "backend frontend\n")
+
+    def test_every_unclear_case_selects_every_part(self) -> None:  # must-not-pass: fails closed
+        self.change("frontend/src/App.vue")
+        for label, content in (("no record", None), ("empty", ""), ("not a sha", "HEAD\n"),
+                               ("a sha that is not here", "1" * 40 + "\n")):
+            with self.subTest(label):
+                (self.state() / GREEN).unlink(missing_ok=True)
+                if content is not None:
+                    (self.state() / GREEN).write_text(content)
+                self.assertEqual(self.parts(), ALL_PARTS)
+        self.record(self.green)
+        with self.subTest("a tag push"):
+            self.git("tag", "-a", "-m", "t", "v9")
+            tag = self.git("rev-parse", "v9").strip()
+            self.assertEqual(self.parts(self.push_line() + f"refs/tags/v9 {tag} refs/tags/v9 {ZERO}\n"), ALL_PARTS)
+        with self.subTest("a deletion"):
+            self.assertEqual(self.parts(self.push_line() + f"(delete) {ZERO} refs/heads/old {self.green}\n"),
+                             ALL_PARTS)
+        with self.subTest("a ref that is not HEAD"):
+            self.assertEqual(self.parts(self.push_line(local_sha=self.green)), ALL_PARTS)
+        with self.subTest("input that is not a push"):
+            self.assertEqual(self.parts("garbage\n"), ALL_PARTS)
+        with self.subTest("a link"):
+            (self.clone / "frontend" / "link.ts").symlink_to("../backend/src/app.py")
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "S9: link")
+            self.assertEqual(self.parts(), ALL_PARTS)
+
+    def test_a_record_not_below_head_selects_every_part(self) -> None:
+        self.git("checkout", "-q", "-b", "side", self.green)
+        side = self.change("design/journal/S8.md")
+        self.git("checkout", "-q", "next")
+        self.change("frontend/src/App.vue")
+        self.record(side)
+        self.assertEqual(self.parts(), ALL_PARTS)
+
+    def test_a_failure_inside_the_step_selects_every_part(self) -> None:  # must-not-pass
+        self.change("frontend/src/App.vue")
+        import check_push
+
+        with unittest.mock.patch.object(check_push, "push_parts", side_effect=RuntimeError("x")), \
+                unittest.mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(check_push.print_parts(self.push_line()), 0)
+        self.assertEqual(out.getvalue(), ALL_PARTS)
+
+
 class GreenRecord(Scratch):
     """`check_push.py --still HEAD --record MODE`: the record is written only after a clean, complete, green run."""
 
@@ -985,6 +1096,39 @@ class GreenRecord(Scratch):
         self.still("--record", "full")
         self.assertEqual(self.recorded(), "1" * 40 + "\n")
 
+
+    def test_a_run_of_the_selected_parts_records_head(self) -> None:  # S1080 (BL-1183)
+        """With a green record below HEAD, the full mode's record needs the checks that always run and those of the
+        parts the changes since that record select; the step reads the selection itself, never the hook's word."""
+        base = self.tip
+        (self.state / GREEN).write_text(base + "\n")
+        self.write("frontend/src/App.vue", "x\n")
+        self.tip = self.commit("S9: screen")
+        always = [label for label in self.cp.RECORD_NEEDS["full"]
+                  if not any(label in checks for checks in self.cp.PART_CHECKS.values())]
+        frontend = list(self.cp.PART_CHECKS["frontend"])
+        self.log([(label, "passed") for label in always + frontend])
+        self.assertEqual(self.still("--record", "full").returncode, 0)
+        self.assertEqual(self.recorded(), self.tip + "\n")
+        for label, checks in (("the frontend's tests missing", always + frontend[:-1]),
+                              ("only the always-run checks", always)):
+            with self.subTest(label):  # must-not-pass
+                (self.state / GREEN).write_text(base + "\n")
+                self.log([(c, "passed") for c in checks])
+                self.still("--record", "full")
+                self.assertEqual(self.recorded(), base + "\n")
+        with self.subTest("a server change needs the backend's checks too"):  # must-not-pass
+            self.write("backend/src/app.py", "x\n")
+            self.tip = self.commit("S9: server")
+            (self.state / GREEN).write_text(base + "\n")
+            self.log([(label, "passed") for label in always + frontend])
+            self.still("--record", "full")
+            self.assertEqual(self.recorded(), base + "\n")
+        (self.state / GREEN).write_text(base + "\n")  # more than the selection ran (the engine's too): it records
+        self.log([(label, "passed") for label in always + frontend + list(self.cp.PART_CHECKS["backend"])
+                  + list(self.cp.PART_CHECKS["engine"])])
+        self.assertEqual(self.still("--record", "full").returncode, 0)
+        self.assertEqual(self.recorded(), self.tip + "\n")
 
 SCANNED = "scanned-tree"
 WHOLE_TREE = ["staged-file guard (all tracked files)", "privacy scan (all tracked files)"]
@@ -1426,6 +1570,182 @@ class DocsSelectionInventory(unittest.TestCase):
             self.assertFalse(check_push.doc_path(path), path)
 
 
+# S1080 (BL-1183): how package code names a path outside its own folder, as far as this scan sees
+_TOPS = ("engine", "backend", "frontend", "shell", "contracts", "corpora", "formal", "scripts", "design", ".claude",
+         ".github", ".githooks")
+_CALL = re.compile(r"\b(?:join|resolve|Path|URL|joinpath)\(")
+_CODE = re.compile(r"\.(?:py|pyi|ts|mts|cts|tsx|js|mjs|cjs|vue|rs|json|toml)$")
+
+
+def _candidate(body: str, rel: str, joined: bool) -> str | None:
+    """The repository path a string names, or None: `./` and `../` resolved from the file's folder; after a `${...}/`
+    or a leading `/`, from the root; a bare top-level folder name only inside a path join (a `/` operator beside it, or
+    a `join(`, `resolve(`, `Path(`, `URL(` call on its line), read as that folder."""
+    body = body.replace("\\", "/").strip()
+    if body.startswith(("./", "../")):
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(rel), body))
+        if path.startswith("..") or path == ".":
+            return None
+    elif "}/" in body:
+        path = body.rsplit("}/", 1)[1]
+    else:
+        path = body.lstrip("/")
+    top = path.split("/")[0].lower()
+    if top not in _TOPS or any(c in path for c in " *?{}<>|:;,'\"`"):
+        return None
+    if "/" not in path:
+        return path + "/" if joined else None
+    return path
+
+
+def package_paths(rel: str, text: str) -> set[str]:
+    """Every repository path the file's strings name (`_candidate`); comments and Python docstrings skipped."""
+    found: set[str] = set()
+    if rel.endswith((".py", ".pyi")):
+        try:
+            tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        except (tokenize.TokenError, SyntaxError):
+            return {"<unparsable>"}
+        lines = text.split("\n")
+        statement_start = (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.NL, tokenize.ENCODING)
+        prev = tokenize.NEWLINE
+        for i, tok in enumerate(tokens):
+            if tok.type == tokenize.STRING and prev not in statement_start or \
+                    tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
+                body = re.sub(r"^[rbuRBUfF]*", "", tok.string).strip("\"'") if tok.type == tokenize.STRING \
+                    else tok.string
+                near = [t.string for t in (tokens[i - 1] if i else None, tokens[i + 1] if i + 1 < len(tokens)
+                                           else None) if t is not None]
+                joined = "/" in near or bool(_CALL.search(lines[tok.start[0] - 1]))
+                if (path := _candidate(body, rel, joined)) is not None:
+                    found.add(path)
+            if tok.type not in (tokenize.NL, tokenize.COMMENT):
+                prev = tok.type
+        return found
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("//", "*", "/*", "#")):
+            continue
+        joined = bool(_CALL.search(line))
+        for m in _JS_STRING.finditer(line):
+            if (path := _candidate(m.group(2), rel, joined)) is not None:
+                found.add(path)
+    return found
+
+
+class PartsReachInventory(unittest.TestCase):
+    """S1080 (BL-1183; IMP-0152: "with a test that the dependency list is complete"): (1) every tracked top-level
+    folder has its own rule in `check_push.REACH` (none falls to the default); (2) every path a package's code names
+    outside its own folder reaches that package's suites (`check_push.parts_for` selects the package when it changes),
+    or the file is reviewed below. Stated limit: a path built from parts that never spell a top-level folder at the
+    start of a string (a variable from the environment, `"eng" + "ine"`), a walk from a root bound under another name,
+    and a bare folder name outside a path join are not seen; CI runs every suite, so such a miss is caught there."""
+
+    # file -> the paths in another package it reads, read by hand (each must select the file's package through
+    # `check_push.CROSS_READS`)
+    READS = {
+        "engine/tests/test_decision_names.py": ("backend/src/app/platform/observability/redaction.py",),
+        "backend/tests/api/test_boot_fixtures.py": ("frontend/tests/unit/fixtures/boot-answers.json",),
+        "backend/tests/api/test_quit_fixtures.py": ("frontend/tests/unit/fixtures/quit-answers.json",),
+        "backend/tests/api/test_switch_fixtures.py": ("frontend/tests/unit/fixtures/switch-answers.json",),
+        "backend/tests/api/test_workspaces_fixtures.py": ("frontend/tests/unit/fixtures/workspaces-answers.json",),
+        "backend/tests/recipes/test_themes.py": ("frontend/src/app/theme.css",),
+        "frontend/vite.config.ts": ("shell/src-tauri/tauri.conf.json",),  # the CSP, also vitest's config
+        "frontend/tests/unit/app/csp.test.ts": ("shell/src-tauri/tauri.conf.json",),
+        "frontend/e2e/perf/transactions.spec.ts": ("shell/src-tauri/tauri.conf.json",),  # e2e: CI's, not the hook's
+    }
+    # file -> why its naming of another folder reads nothing a package suite depends on
+    NOT_READS = {
+        "engine/scripts/gen_txn_flags.py": "a generator: writes frontend's flags.gen.ts, which check_generated compares",
+        "shell/src-tauri/tauri.conf.json": "frontend/dist, the built bundle (untracked); the packaged build is CI's",
+        "shell/package_app.py": "the packaging tool (its tests are meta-tests, which always run)",
+        "shell/sidecar/build_sidecar.py": "the sidecar build (its tests are meta-tests, which always run)",
+    }
+
+    def hits(self) -> dict[str, set[str]]:
+        """Each package file naming a path outside its folder whose change would not run the file's package, read
+        without CROSS_READS (so every read of another package's file is found and must be reviewed); a bare folder
+        stands for any file in it."""
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        files = subprocess.run(["git", "ls-files", "-z", "--", *check_push.PARTS], cwd=REPO, capture_output=True,
+                               check=True).stdout.decode().split("\0")
+        out: dict[str, set[str]] = {}
+        reviewed_design = {*DocsSelectionInventory.READERS, *DocsSelectionInventory.NOT_READERS}
+        with unittest.mock.patch.object(check_push, "CROSS_READS", {}):
+            for rel in files:
+                if not _CODE.search(rel):
+                    continue
+                part = rel.split("/")[0]
+                for path in package_paths(rel, (REPO / rel).read_text(encoding="utf-8", errors="replace")):
+                    if path.lower().startswith(part + "/"):
+                        continue
+                    if path.lower().startswith("design/") and rel in reviewed_design:
+                        continue  # the docs mode's inventory reviews it (test_design_readers_select_their_package)
+                    if part not in check_push.parts_for([path + "any-file" if path.endswith("/") else path]):
+                        out.setdefault(rel, set()).add(path)
+        return out
+
+    def test_every_top_level_folder_has_a_rule(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True,
+                                 check=True).stdout.decode().split("\0")
+        folders = {p.split("/")[0] for p in tracked if "/" in p}
+        self.assertEqual(sorted(f for f in folders if f.lower() not in check_push.REACH), [])
+        for part in check_push.PARTS:
+            self.assertIn(part, check_push.REACH[part])
+
+    def test_every_path_a_package_names_outside_its_folder_reaches_it(self) -> None:
+        found = self.hits()
+        self.assertEqual(sorted(found), sorted({*self.READS, *self.NOT_READS}),
+                         {k: sorted(v) for k, v in found.items()})
+
+    def test_each_reviewed_read_selects_its_package(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        for rel, paths in self.READS.items():
+            for path in paths:
+                with self.subTest(rel=rel, path=path):
+                    self.assertTrue((REPO / path).exists(), path)
+                    self.assertIn(rel.split("/")[0], check_push.parts_for([path]))
+
+    def test_design_readers_select_their_package(self) -> None:  # the docs mode's inventory, read for the parts
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        for rel, paths in DocsSelectionInventory.READERS.items():
+            for path in paths:
+                with self.subTest(rel=rel, path=path):
+                    self.assertIn(rel.split("/")[0], check_push.parts_for([path]))
+
+    def test_the_scan_sees_each_way_to_name_a_path(self) -> None:  # its own must-not-pass cases
+        for label, rel, text, want in (
+                ("a / join", "backend/tests/t.py", 'X = ROOT / "frontend" / "x.json"\n', "frontend/"),
+                ("a path string", "engine/tests/t.py", 'X = REPO / "backend/src/a.py"\n', "backend/src/a.py"),
+                ("an f-string", "engine/tests/t.py", 'X = f"{REPO}/backend/src/a.py"\n', "backend/src/a.py"),
+                ("os.path.join", "engine/tests/t.py", "X = os.path.join(ROOT, 'backend')\n", "backend/"),
+                ("a relative TS import", "frontend/tests/unit/a.test.ts",
+                 "import x from '../../../contracts/openapi.json'\n", "contracts/openapi.json"),
+                ("a template", "frontend/tests/unit/a.test.ts", "const p = `${root}/backend/src/a.py`\n",
+                 "backend/src/a.py"),
+                ("a Rust include", "shell/src-tauri/src/a.rs", 'const X: &str = include_str!("../../../corpora/x");\n',
+                 "corpora/x"),
+                ("a JSON path", "engine/pyrightconfig.json", '  "extraPaths": ["src", "../scripts/oracle"],\n',
+                 "scripts/oracle")):
+            with self.subTest(label):
+                self.assertIn(want, package_paths(rel, text))
+        for label, rel, text in (("a docstring", "engine/t.py", '"""See `backend/src/a.py`."""\nX = 1\n'),
+                                 ("a comment", "engine/t.py", "X = 1  # backend/src/a.py\n"),
+                                 ("a bare word", "backend/t.py", 'Source = Literal["backend", "shell"]\n'),
+                                 ("inside the package", "frontend/src/a.ts", "import x from '../shell/pages'\n")):
+            with self.subTest(label):
+                self.assertEqual({p for p in package_paths(rel, text) if not p.startswith(rel.split("/")[0] + "/")},
+                                 set())
+
+
 # The stub check timer for HookModes: it records each `run` label, runs only `true` and `false` (the canary), and
 # passes every other check without running it.
 STUB_TIMER = '''import os, subprocess, sys
@@ -1549,7 +1869,8 @@ class HookModes(Scratch):
         self.assertIn("only documents changed", err)
 
     def test_a_push_with_code_since_the_record_runs_every_check(self) -> None:  # must-not-pass (S0172)
-        code, labels, err = self.docs_push("engine/src/x.py")
+        # S1080: a gate tool reaches every part (an engine change no longer runs the shell's suite)
+        code, labels, err = self.docs_push("scripts/a_gate_tool.py")
         self.assertEqual(code, 0, err)
         self.assertEqual(labels, self.everything)
 
@@ -1567,6 +1888,93 @@ class HookModes(Scratch):
         self.assertEqual(set(check_push.WHOLE_TREE_CHECKS), set(WHOLE_TREE))
         self.assertLessEqual(set(WHOLE_TREE), set(check_push.RECORD_NEEDS["full"]))
         self.assertEqual(set(check_push.RECORD_NEEDS), {"full", "docs"})
+
+    # S1080 (BL-1183): each part's checks in the hook, written from the hook's package sections (the oracle for the
+    # part selection's runs; `check_push.PART_CHECKS` must equal it)
+    PARTS = {
+        "backend": ["ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts",
+                    "declared dependencies", "backend tests"],
+        "engine": ["ruff format (engine)", "ruff lint (engine)", "pyright (engine)", "import contracts (engine)",
+                   "engine tests"],
+        "shell": ["rustfmt", "clippy", "shell unit tests"],
+        "frontend": ["prettier (frontend)", "eslint (frontend)", "frontend unit tests",
+                     "unused code and dependencies (knip)"],
+    }
+
+    def parts_push(self, *paths: str) -> tuple[int, list[str], str]:
+        """An unmarked push of these paths, with this clone's green record at the commit before."""
+        state = self.clone / ".git" / "finzytrack"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "green-push").write_text(self.head() + "\n")
+        for path in paths:
+            self.write(path, "changed\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"S9: lands\n\n{TRAILERS}")
+        return self.run_hook()
+
+    def test_the_part_checks_are_the_hooks_sections(self) -> None:
+        import check_push
+
+        self.assertEqual({k: list(v) for k, v in check_push.PART_CHECKS.items()}, self.PARTS)
+        for checks in self.PARTS.values():
+            for label in checks:
+                self.assertIn(label, self.all_checks)
+
+    def test_a_full_push_runs_the_selected_parts_only(self) -> None:  # S1080 (BL-1183, IMP-0152)
+        for label, paths, selected in (("the screen", ("frontend/src/x.ts",), {"frontend"}),
+                                       ("the shell", ("shell/src-tauri/src/x.rs",), {"shell"}),
+                                       ("the server", ("backend/src/x.py",), {"backend", "frontend"}),
+                                       ("the agents' files", (".claude/agents/x.md",), set())):
+            with self.subTest(label):
+                code, labels, err = self.parts_push(*paths)
+                self.assertEqual(code, 0, err)
+                skipped = {c for part, checks in self.PARTS.items() if part not in selected for c in checks}
+                self.assertEqual(labels, [x for x in self.everything if x not in skipped], err)
+                for guard in GUARDS:  # the privacy and real-data guards run whatever the parts (INV-23, INV-24)
+                    self.assertIn(guard, labels)
+                for always in ("invariants", "vue-tsc", "check-script meta-tests", "capability map",
+                               "generated artifacts", "oracle tests", "enforcement tests ran"):
+                    self.assertIn(always, labels)
+
+    def test_an_engine_change_runs_every_suite_but_the_shells(self) -> None:  # must-not-pass
+        code, labels, err = self.parts_push("engine/src/x.py")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, [x for x in self.everything if x not in self.PARTS["shell"]])
+
+    def test_a_gate_change_runs_every_check(self) -> None:  # must-not-pass: the hook's own tools reach every part
+        code, labels, err = self.parts_push("scripts/a_gate_tool.py")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, self.everything)
+
+    def test_a_failing_or_odd_parts_step_runs_every_part(self) -> None:  # must-not-pass: the hook's default
+        real = (SCRIPTS / "check_push.py").read_text()
+        for label, step in (("it prints one part and fails", 'print("frontend"); sys.exit(1)'),
+                            ("it prints none and fails", 'print("none"); sys.exit(1)'),
+                            ("it prints a near value", 'print(" frontend"); sys.exit(0)'),
+                            ("it prints an unknown part", 'print("frontend screens"); sys.exit(0)'),
+                            ("it prints a part twice", 'print("frontend frontend"); sys.exit(0)'),
+                            ("it prints two lines", 'print("frontend"); print("none"); sys.exit(0)'),
+                            ("it prints nothing", "sys.exit(0)")):
+            with self.subTest(label):
+                wrapped = real.replace('if __name__ == "__main__":\n',
+                                       'if __name__ == "__main__" and sys.argv[1:2] == ["--parts"]:\n    '
+                                       + step + '\nif __name__ == "__main__":\n', 1)
+                self.assertNotEqual(wrapped, real)
+                self.write("scripts/check_push.py", wrapped)
+                code, labels, err = self.parts_push("frontend/src/x.ts")
+                self.assertEqual(code, 0, err)
+                self.assertEqual(labels, self.everything)
+
+    def test_a_push_at_the_green_commit_reuses_it(self) -> None:  # IMP-0157 item 3: the gate run, then the push
+        state = self.clone / ".git" / "finzytrack"
+        self.write("frontend/src/x.ts", "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"S9: lands\n\n{TRAILERS}")
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "green-push").write_text(self.head() + "\n")
+        code, labels, err = self.run_hook()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, DOCS_CHECKS, err)  # nothing changed since the record: the docs mode, as before
 
     def test_a_marked_push_runs_exactly_the_mid_slice_checks(self) -> None:
         code, labels, err = self.push(f"S9: work\n\nbody\n\n{MARK}\n{TRAILERS}\n")
@@ -1773,7 +2181,7 @@ class HookFiles(unittest.TestCase):
 
         text = self.pre_push
         self.assertIn('reports="$(mktemp -d)"\n', text)
-        check = text.index('run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports"\n')
+        check = text.index('run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports"')
         for report, _, _ in check_invariants.REPORTS.values():
             with self.subTest(report=report):
                 written = text.index(f"$reports/{report}")
@@ -1786,6 +2194,9 @@ class HookFiles(unittest.TestCase):
         self.assertIn("--junitxml='$reports/backend.xml'", text)
         self.assertIn("--junitxml='$reports/engine.xml'", text)
         self.assertIn("--reporter=default --reporter=junit --outputFile.junit='$reports/frontend.xml'", text)
+        # S1080: the proof excuses only the reports of the parts this push did not run
+        self.assertIn('run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports" --parts "$parts"\n',
+                      text)
         self.assertIn('python3 scripts/run_meta_tests.py --junit "$reports/scripts.xml"\n', text)
 
     def test_the_manual_ci_can_run_a_milestone_exit(self) -> None:  # S0031, M6

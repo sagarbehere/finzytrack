@@ -1378,7 +1378,7 @@ Format:
 - PROCESS.md section: §8 item 5 (the load rule) and GATES.md (the full mode), edited in the slice that builds it (BL-1183). In force when that slice lands; until then §8 item 5 and GATES.md stand as written.
 - Why: most of a push's time runs suites the change cannot affect; a missed dependency is still caught by CI, within the hour while CI runs after each landing, within a day once the nightly replaces that (ADR-0060's amendments).
 - Expected effect: a push that touches one part costs that part's suites and those above it. Metric: median full-push time per kind of change (target: a frontend-only push under 10 minutes); misses CI catches that the local gate skipped (target 0; each one a dependency added to the list).
-- Status: decided; to build (BL-1183).
+- Status: built in S1080 (`design/journal/S1080-push-gate-parts.md`; PROCESS.md §8 item 5 and GATES.md edited there); in force when it lands. A run gets the cores the other holders leave, at least a third (the floor keeps a second run from getting one worker).
 - Owner approval: 2026-12-31, in session. Asked (merged.md OQ-2): "A full push now spends 20-35 minutes in the local gate, double what it did on 2026-12-18. Make it cheaper?" with A (keep as is, Cheapest), B (a fairer machine share: a run that starts on an idle machine gets the cores the other runs leave, the busy limit a share of the cores, about 0.85 per core) and C (B, plus skip a part's tests when nothing it depends on changed since this checkout's last green run, screen ← API contract ← server ← engine, with a test that the dependency list is complete; CI still runs everything; Cleanest and Recommended). Answer: "C".
 
 ## IMP-0153: journals cite a CI run by its link; the privacy scan is unchanged (owner, 2026-12-31)

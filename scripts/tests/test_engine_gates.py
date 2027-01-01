@@ -119,7 +119,8 @@ class EngineChecksAreWired(unittest.TestCase):
 
     def test_pre_push_runs_the_engine_checks_when_the_engine_exists(self) -> None:
         text = (REPO / ".githooks/pre-push").read_text()
-        block = text[text.index("if [[ -f engine/pyproject.toml ]]; then\n"):]
+        # S1080 (BL-1183): the engine's block runs when the push's parts name the engine
+        block = text[text.index('if [[ -f engine/pyproject.toml ]] && [[ " $parts " == *" engine "* ]]; then\n'):]
         block = block[:block.index("fi\n")]  # the block's own `fi` (S0141 indented it inside the full-mode block)
         lines = [s.strip() for s in block.splitlines()]
         for line in ('run "ruff format (engine)" bash -c "cd engine && .venv/bin/ruff format --check --config '

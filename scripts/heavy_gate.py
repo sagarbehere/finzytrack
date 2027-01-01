@@ -20,8 +20,9 @@ every checkout and lane, so the number of agents stops mattering:
   claim, a release and every lease change happen under an `fcntl.flock` on the folder's `mutex` file, which the
   kernel frees when its holder dies, so two acquirers never both take the last slot.
 - **The load rule inside the gate.** A slot is taken only after two readings in a row, `interval` (30 s) apart, show a
-  1-minute load below 12 and free memory of at least 30% (macOS `memory_pressure -Q`; Linux `/proc/meminfo`'s
-  MemAvailable), and at least a minute after the last start (PROCESS.md: "leave a minute between two heavy suites";
+  1-minute load below 0.85 per core (S1080, BL-1183: `busy_limit`, 11.9 on the owner's 14 cores; it was 12 on any
+  machine) and free memory of at least 30% (macOS `memory_pressure -Q`; Linux `/proc/meminfo`'s MemAvailable), and
+  at least a minute after the last start (PROCESS.md: "leave a minute between two heavy suites";
   the 1-minute load needs that long to show a run that just started). An unreadable reading counts as too high.
 - **A waiting run says why**, on stderr, when it starts waiting and about once a minute: the holders (label, PID,
   how long), the load, free memory or the minute between starts, and how long it has waited.
@@ -35,14 +36,18 @@ every checkout and lane, so the number of agents stops mattering:
 - **Re-entrancy.** A holder gives its command `FT_HEAVY_SLOT=<slot>:<token>`. A gate called with the token of a live
   lease shares that slot at once, without the load rule (which would count its own parent), and its release frees
   nothing; so a push run inside a gated command, or a gated tool inside the pre-push hook, never deadlocks.
-- **A worker count per slot** (S1002, BL-1002): a holder's command gets `FT_HEAVY_WORKERS=<n>`, the slot's share of
-  the cores (`workers()`: the CPU count divided by the slots, at least one), and the same number in each test runner's
-  own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
+- **A worker count per slot** (S1002, BL-1002; S1080, BL-1183, IMP-0152): a holder's command gets
+  `FT_HEAVY_WORKERS=<n>`, decided when its slot is taken and written in its lease (`share`): the cores the other
+  holders' counts leave, never less than a third (`workers()`, a slot's floor), so a run that starts on an idle
+  machine gets every core. The cores are this process's affinity set on Linux (what a container or `taskset`
+  allows), else the machine's count (`core_count`). The same number goes in each test runner's own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
   `VITEST_MAX_WORKERS` (vitest applies it over its command line and config). Playwright's config and
-  `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`.
-  So the held slots together start at most the machine's cores in test workers (a third each since S1033: 4 of 14);
-  without the gate nothing is set and each runner keeps its own default (CI is not gated). A count written on a
-  command line (`pytest -n 12`, `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
+  `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`
+  (with the slot's token exported, `workers` prints that lease's count; outside a slot, a slot's floor). The floor lets
+  the counts add up to more than the cores (14, then 4 and 4 on 14); the load rule bounds that, since a later run
+  starts only while the load is below 0.85 per core, that is while the earlier ones leave cores idle. Without the
+  gate nothing is set and each runner keeps its own default (CI is not gated). A count written on a command line
+  (`pytest -n 12`, `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
 - **Git's repository-locating variables** (`scripts/git_env.py`, S0229) are cleared at the start, as every gate
   runner clears them: the pre-push hook calls the gate outside its check timer, and a gated command started from a
   linked worktree's hook must not write into another repository.
@@ -86,7 +91,7 @@ every checkout and lane, so the number of agents stops mattering:
 Configuration for tests: `FT_HEAVY_GATE_DIR` names another slot folder; only then are `FT_HEAVY_GATE_READINGS` (a file
 of `load free` lines, one per reading, the last repeated; `x` is unreadable), `FT_HEAVY_GATE_INTERVAL_S`,
 `FT_HEAVY_GATE_SPACING_S`, `FT_HEAVY_GATE_CLAIM_DELAY_S` (a pause inside the claim, to widen a race),
-`FT_HEAVY_GATE_WORKERS` (the worker count), `FT_HEAVY_GATE_WATCH_S`, `FT_HEAVY_GATE_LOG_S`,
+`FT_HEAVY_GATE_WORKERS` (a fixed worker count), `FT_HEAVY_GATE_CPUS` (the core count; S1080), `FT_HEAVY_GATE_WATCH_S`, `FT_HEAVY_GATE_LOG_S`,
 `FT_HEAVY_GATE_MONITOR` (`0`: no monitor) and `FT_HEAVY_GATE_ENSURE_S` read, so a test's settings never reach the
 shared folder.
 
@@ -98,9 +103,10 @@ locale whatever the caller's TZ or locale.
 Waiters are not queued: when a slot frees, whichever waiter reads next takes it. Copies of this file in other
 checkouts may differ until each merges next: a copy with fewer slots looks only at its own slot files, so the machine
 never holds more than the largest copy's count, and its leases are never paused (S1033). An older copy knows no
-pause, though: its claim starts a run while one is paused, and it gives its command half the cores (7 on 14), so two
-older copies and this one can start 7 + 7 + 4 = 18 test workers on 14 cores. Both end when every lane has merged
-next. An older copy that frees a dead pre-push holder's paused lease does not resume its checks (each runs in a
+pause, though: its claim starts a run while one is paused, and it gives its command a fixed share whatever the others
+hold; this copy counts a lease with no worker count (an older copy's) as a third of the cores, whatever that copy gave.
+Both end when every lane has merged next. On Linux the 1-minute load also counts tasks waiting for the disk, so a
+machine busy with disk work reads busier than its cores are (S1080: stated, not separated). An older copy that frees a dead pre-push holder's paused lease does not resume its checks (each runs in a
 session of its own, so no kernel SIGHUP or SIGCONT reaches them when their timer dies); the ledger keeps the pause and
 the monitor resumes it at its next step. With no monitor running (killed with SIGKILL and no holder of this copy left
 to start another), such checks stay stopped until this copy's next claim starts a monitor or `resume` is run. The
@@ -139,7 +145,9 @@ import git_env  # noqa: E402
 import machine_clock  # noqa: E402
 
 SLOTS = 3  # S1033 (owner, 2026-12-25): three heavy lanes; was two (S1000)
-MAX_LOAD = 12.0  # the 1-minute load must be below this
+# S1080 (BL-1183, IMP-0152): the 1-minute load must be below this much per core (11.9 on 14 cores); was 12 on any
+# machine (the broad review's BR-63)
+LOAD_PER_CORE = 0.85
 MIN_FREE = 30.0  # free memory, percent, must be at least this
 STEADY = 2  # readings in a row
 # S1033: the watchdog pauses the newest holder below this much free memory (the journal's measurement)
@@ -159,8 +167,32 @@ WORKER_VARIABLES = (WORKERS_ENV, "PYTEST_XDIST_AUTO_NUM_WORKERS", "VITEST_MAX_WO
 
 
 def workers(cpus: int | None) -> int:
-    """A slot's share of the machine's cores, at least one: the held slots together start at most the cores."""
+    """A slot's floor, a third of the cores, at least one: what a run gets at least, and the count outside a slot."""
     return max(1, (cpus or 1) // SLOTS)
+
+
+def share(cpus: int, others: list[int]) -> int:
+    """S1080 (BL-1183, IMP-0152): a new run's worker count, the cores the other holders' counts leave, never less than
+    a slot's floor (`workers`)."""
+    return max(workers(cpus), (cpus or 1) - sum(others))
+
+
+def busy_limit(cpus: int) -> float:
+    """S1080: the 1-minute load a start must stay below, LOAD_PER_CORE per core."""
+    return LOAD_PER_CORE * max(1, cpus)
+
+
+def core_count(affinity: Callable[[int], set[int]] | None = getattr(os, "sched_getaffinity", None),
+               cpu_count: Callable[[], int | None] = os.cpu_count) -> int:
+    """The cores this process may run on: on Linux its affinity set (what a container or `taskset` allows), else
+    the machine's count; at least one."""
+    if affinity is not None:
+        try:
+            if n := len(affinity(0)):
+                return n
+        except OSError:
+            pass
+    return max(1, cpu_count() or 1)
 
 
 def worker_env(count: int) -> dict[str, str]:
@@ -175,7 +207,8 @@ class Config:
     spacing: float = 60.0
     readings: Path | None = None
     claim_delay: float = 0.0
-    worker_count: int = workers(os.cpu_count())
+    worker_count: int | None = None  # a fixed count (tests only); None: `share`
+    cpus: int = 0  # 0: `core_count()`
     watch: float = WATCH_S
     log_every: float = LOG_S
     monitor: bool = True
@@ -185,13 +218,15 @@ class Config:
 def config(env: dict[str, str] | os._Environ[str]) -> Config:
     """The shared folder with the owner's settings, or a test's folder with its own."""
     if not env.get("FT_HEAVY_GATE_DIR"):
-        return Config(DEFAULT_FOLDER)
+        return Config(DEFAULT_FOLDER, cpus=core_count())
     readings = env.get("FT_HEAVY_GATE_READINGS")
     count = env.get("FT_HEAVY_GATE_WORKERS")
+    cpus = env.get("FT_HEAVY_GATE_CPUS")
     return Config(Path(env["FT_HEAVY_GATE_DIR"]), float(env.get("FT_HEAVY_GATE_INTERVAL_S", 30)),
                   float(env.get("FT_HEAVY_GATE_SPACING_S", 60)), Path(readings) if readings else None,
                   float(env.get("FT_HEAVY_GATE_CLAIM_DELAY_S", 0)),
-                  max(1, int(count)) if count else workers(os.cpu_count()),
+                  max(1, int(count)) if count else None,
+                  max(1, int(cpus)) if cpus else 0,
                   float(env.get("FT_HEAVY_GATE_WATCH_S", WATCH_S)), float(env.get("FT_HEAVY_GATE_LOG_S", LOG_S)),
                   env.get("FT_HEAVY_GATE_MONITOR", "1") != "0",
                   float(env.get("FT_HEAVY_GATE_ENSURE_S", ENSURE_S)))
@@ -204,33 +239,43 @@ class Reading:
     error: str | None
 
 
-def why_not(r: Reading) -> str | None:
-    """Why this reading does not allow a start, or None when it does."""
+def why_not(r: Reading, cpus: int) -> str | None:
+    """Why this reading does not allow a start on a machine of `cpus` cores, or None when it does."""
     if r.load is None:
         return f"cannot read the load ({r.error})"
     if r.free is None:
         return f"cannot read free memory ({r.error})"
-    if r.load >= MAX_LOAD:
-        return f"load {r.load:.1f} (must be below {MAX_LOAD:.0f})"
+    if r.load >= (limit := busy_limit(cpus)):
+        return f"load {r.load:.1f} (must be below {limit:.1f}, {LOAD_PER_CORE} per core on {cpus})"
     if r.free < MIN_FREE:
         return f"free memory {r.free:.0f}% (must be at least {MIN_FREE:.0f}%)"
     return None
 
 
-def read_machine() -> Reading:
+def _pressure() -> str:
+    return subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, check=False, env=FIXED_ENV).stdout
+
+
+def _meminfo() -> str:
+    return Path("/proc/meminfo").read_text()
+
+
+def read_machine(platform: str = sys.platform, loadavg: Callable[[], tuple[float, float, float]] = os.getloadavg,
+                 pressure: Callable[[], str] = _pressure, meminfo: Callable[[], str] = _meminfo) -> Reading:
+    """The 1-minute load and free memory: macOS's `memory_pressure -Q`, Linux's MemAvailable (S1080: the readers are
+    parameters, so both shapes are tested with fakes)."""
     try:
-        load = os.getloadavg()[0]
+        load = loadavg()[0]
     except OSError as e:
         return Reading(None, None, str(e))
     try:
-        if sys.platform == "darwin":
-            out = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, check=False,
-                                 env=FIXED_ENV).stdout
+        if platform == "darwin":
+            out = pressure()
             m = re.search(r"free percentage:\s*(\d+(?:\.\d+)?)%", out)
             if not m:
                 return Reading(load, None, "memory_pressure -Q printed no free percentage")
             return Reading(load, float(m.group(1)), None)
-        info = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line)
+        info = dict(line.split(":", 1) for line in meminfo().splitlines() if ":" in line)
         avail, total = (float(info[k].split()[0]) for k in ("MemAvailable", "MemTotal"))
         return Reading(load, 100.0 * avail / total, None)
     except (OSError, KeyError, ValueError) as e:
@@ -437,6 +482,7 @@ class Lease:
     pids: list[list]
     since: float
     owned: bool = True
+    workers: int = 1  # S1080: the worker count it was given at its claim (`share`)
 
     @property
     def env_token(self) -> str:
@@ -448,13 +494,24 @@ def _ago(seconds: float) -> str:
     return f"{s // 60}m{s % 60:02d}s"
 
 
+def lease_workers(data: dict, cpus: int) -> int:
+    """S1080: the worker count a lease records; a lease with none (an older copy of this file) or one in another shape
+    counts as a slot's floor, what that copy gave its run."""
+    count = data.get("workers")
+    return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else workers(cpus)
+
+
 class Gate:
     def __init__(self, folder: Path, *, read: Callable[[], Reading] = read_machine,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time,
                  interval: float = 30.0, spacing: float = 60.0, claim_delay: float = 0.0,
                  out: IO[str] | None = None, start_monitor: Callable[[], None] | None = None,
-                 monotonic: Callable[[], float] = machine_clock.now) -> None:
+                 monotonic: Callable[[], float] = machine_clock.now, cpus: int = 0,
+                 fixed_workers: int | None = None) -> None:
         self.folder, self.read, self.sleep, self.clock = folder, read, sleep, clock
+        # S1080 (BL-1183): the machine's cores (the busy limit and the share) and a test's fixed worker count
+        self.cpus = cpus or core_count()
+        self.fixed_workers = fixed_workers
         # S1033 fix rounds 1 and 2 (F6, V2-1): the watchdog's spans (a pause, the resume interval) on the machine-wide
         # clock (`machine_clock.py`: the kernel's uptime clock, the same in every process and interpreter; not
         # `time.monotonic()`, which Apple's Python 3.9 keeps per process); a wall clock moved back or ahead changes no
@@ -571,7 +628,8 @@ class Gate:
 
     def _held_text(self, held: dict[int, dict]) -> str:
         now = self.clock()
-        return "; ".join(f"slot {s} by {d.get('label')!r} (pid {d['pids'][0][0]}, {_ago(now - d.get('since', now))}"
+        return "; ".join(f"slot {s} by {d.get('label')!r} (pid {d['pids'][0][0]}, {_ago(now - d.get('since', now))}, "
+                         f"{lease_workers(d, self.cpus)} workers"
                          f"{', paused: ' + d['paused'].get('why', '') if isinstance(d.get('paused'), dict) else ''})"
                          for s, d in sorted(held.items()))
 
@@ -602,11 +660,13 @@ class Gate:
             idents = [[p, identity(p)] for p in pids]
             if any(i is None for _, i in idents):
                 raise SystemExit(f"heavy-gate: the holder process is not running: {pids}")
-            lease = Lease(free[0], secrets.token_hex(8), label, idents, self.clock())
+            # S1080 (BL-1183, IMP-0152): the cores the other holders' counts leave, at least a slot's floor
+            count = self.fixed_workers or share(self.cpus, [lease_workers(d, self.cpus) for d in held.values()])
+            lease = Lease(free[0], secrets.token_hex(8), label, idents, self.clock(), workers=count)
             # `watch`: a lease this gate's watchdog may pause (S1033); an older copy's lease has none and is never
             # paused, since its gate and check timer would not know a pause
             self._write(lease.slot, {"label": label, "token": lease.token, "pids": idents, "since": lease.since,
-                                     "kind": kind, "watch": 1, "pauses": []})
+                                     "kind": kind, "watch": 1, "pauses": [], "workers": count})
             last.write_text(repr(self.clock()))
         if self.start_monitor is not None:
             self.start_monitor()
@@ -622,7 +682,7 @@ class Gate:
         said_what = ""
         while True:
             reading = self.read()
-            reason = why_not(reading)
+            reason = why_not(reading, self.cpus)
             steady = 0 if reason else steady + 1
             if steady >= STEADY:
                 if then is None:
@@ -658,7 +718,8 @@ class Gate:
             data = self._holders().get(int(m.group(1)))
         if data is None or not secrets.compare_digest(data.get("token", ""), m.group(2)):
             return None
-        return Lease(int(m.group(1)), m.group(2), data["label"], data["pids"], data["since"], owned=False)
+        return Lease(int(m.group(1)), m.group(2), data["label"], data["pids"], data["since"], owned=False,
+                     workers=lease_workers(data, self.cpus))
 
     def add_pid(self, lease: Lease, pid: int) -> bool:
         """Name this process in the lease too; False when the lease is gone or the process is."""
@@ -887,8 +948,8 @@ def _wait_command(gate: Gate, child: subprocess.Popen[bytes], lease: Lease, labe
             next_ensure = time.monotonic() + ensure
 
 
-def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int | None = None,
-         poll: float = POLL_S, ensure: float = ENSURE_S) -> int:
+def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], poll: float = POLL_S,
+         ensure: float = ENSURE_S) -> int:
     child: subprocess.Popen[bytes] | None = None
     got: list[int] = []
 
@@ -913,7 +974,7 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: 
             lease = gate.acquire([os.getpid()], label, max_wait, kind="run")
             if lease is None:
                 return EXIT_STILL_WAITING
-        env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(count or workers(os.cpu_count()))}  # S1002
+        env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(lease.workers)}  # S1002; S1080: the lease's
         held = True
         go_r, go_w = os.pipe()
         try:
@@ -1121,15 +1182,15 @@ def main(argv: list[str] | None = None) -> int:
     git_env.scrub()  # S0229: nothing the gate starts (`ps`, a gated command) sees git's repository-locating variables
     cfg = config(os.environ)
     gate = Gate(cfg.folder, read=file_reader(cfg.readings) if cfg.readings else read_machine,
-                interval=cfg.interval, spacing=cfg.spacing, claim_delay=cfg.claim_delay)
+                interval=cfg.interval, spacing=cfg.spacing, claim_delay=cfg.claim_delay, cpus=cfg.cpus,
+                fixed_workers=cfg.worker_count)
     if cfg.monitor:
         gate.start_monitor = lambda: spawn_monitor(gate)
     if args.what == "run":
         cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
         if not cmd:
             ap.error("run needs a command after --")
-        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd, cfg.worker_count,
-                    min(POLL_S, cfg.watch), cfg.ensure)
+        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd, min(POLL_S, cfg.watch), cfg.ensure)
     if args.what == "monitor":
         return monitor(gate, cfg)
     if args.what == "machine-log":
@@ -1153,7 +1214,9 @@ def main(argv: list[str] | None = None) -> int:
         gate.release_pid(args.pid)
         return 0
     if args.what == "workers":
-        print(cfg.worker_count)
+        # S1080: inside a slot (the pre-push hook exports its token), the lease's count; outside, a slot's floor
+        lease = gate.shared(os.environ.get(TOKEN_ENV))
+        print(lease.workers if lease is not None else cfg.worker_count or workers(gate.cpus))
         return 0
     if args.what == "load":
         ok, _ = gate.wait_for_load("the load rule", args.max_wait)
