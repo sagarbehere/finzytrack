@@ -227,6 +227,8 @@ SHAPES: list[Any] = [
     {"edits": [{"draft_id": "D0", "tags": {}}]},
     {"scope": {"set": ONE}},
     {"scope": {"all": False, "set": ONE}},
+    {"scope": {"all": 1, "set": ONE}},  # BL-1573: taken as true, it changed every line
+    {"scope": {"all": 1.0, "set": ONE}},
     {"scope": {"all": True, "draft_ids": ["D0"], "set": ONE}},
     {"scope": {"draft_ids": [], "set": ONE}},
     {"scope": {"draft_ids": ["D0", "D0"], "set": ONE}},
@@ -252,6 +254,15 @@ def test_a_text_no_answer_could_be_written_with_is_refused(imp: Import, change: 
     )
     r = imp.rig.post_text(UPDATE, text)
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
+
+
+@pytest.mark.parametrize("stated", [True, "1", 1.0])
+def test_a_revision_is_a_whole_number_and_nothing_that_equals_it(imp: Import, stated: object) -> None:
+    """BL-1573: `true` and "1" were taken as the revision 1, which the import has."""
+    payload = {"request_id": uid(), "session_id": imp.id, "scope": {"all": True, "set": ONE}}
+    r = imp.rig.post(UPDATE, {**payload, "expected_revision": stated})
+    assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
+    assert imp.rig.post(UPDATE, {**payload, "expected_revision": 1}).status_code == 200
 
 
 def test_the_revision_is_required(imp: Import) -> None:

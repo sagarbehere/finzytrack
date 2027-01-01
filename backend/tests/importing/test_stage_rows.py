@@ -261,7 +261,7 @@ def test_a_card_statement_with_both_balances_is_checked(rig: SessionRig) -> None
     assert data["sign_checked"] is True
     statement = data["source"]["statement"]
     assert {k: statement[k] for k in ("kind", "opening", "closing", "as_of", "closing_ledger_sign", "lines_sum")} == {
-        "kind": "agent",
+        "kind": "stated",
         "opening": "100.00",
         "closing": "142.50",
         "as_of": "2026-03-31",
@@ -375,7 +375,7 @@ def test_what_nothing_proves_is_never_told_as_checked(
     checked = data["source"]["statement"]
     both = statement is not None and len(statement) == 2
     assert (checked["breaks"], checked["checked_rows"]) == ([], data["source"]["buckets"]["lines"] if both else 0)
-    assert checked["kind"] == ("none" if statement is None else "agent")
+    assert checked["kind"] == ("none" if statement is None else "stated")
 
 
 UNREAD = row("2026-03-06", "forty")

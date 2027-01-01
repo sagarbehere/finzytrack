@@ -70,6 +70,7 @@ from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
+from app.mirror.opens import ids_of_set, open_currencies
 
 __all__ = [
     "AMOUNT_KEY_CHARS",
@@ -768,11 +769,12 @@ _NAMES: Final = (
 derives them with the engine's account grammar, S0243), each with a row unique across both."""
 
 
-BANK_ID_KEYS: Final = ("account_number", "ofx-bank-id")
+OFX_BANK_ID: Final = "ofx-bank-id"
+"""The `open`'s key holding a set of OFX account ids (ADR-0026 amendment of 2026-12-11; `opens.ids_of_set`)."""
+BANK_ID_KEYS: Final = ("account_number", OFX_BANK_ID)
 """The `open` metadata keys that name a bank account (ADR-0026: the released `account_number`, and `ofx-bank-id`, a
 set of OFX account ids separated by spaces since its amendment of 2026-12-11): `accounts.list`'s `bank_ids` and what
 its `text` searches besides the name (S0325, A-accounts T20)."""
-_ID_SET_KEY: Final = "ofx-bank-id"
 
 
 def accounts_page(
@@ -1258,7 +1260,7 @@ def listed(con: sqlite3.Connection, rows: Sequence[AccountRow]) -> dict[str, Lis
         bank: tuple[tuple[UntrustedText, UntrustedText], ...] = ()
         found = _run(con, _OPEN_COLUMNS, (name,)) if row.declared else []
         if found:
-            currencies = _currencies(found[0][0])
+            currencies = open_currencies(found[0][0])
             bank = _bank_ids(_meta_entries(con, found[0][1]))
         up = parents.get(name)
         out[name] = Listed(currencies, _last_line(con, name), bank, up, segment_of(name, up))
@@ -1282,23 +1284,11 @@ def _bank_ids(meta: Sequence[MetaEntry]) -> tuple[tuple[UntrustedText, Untrusted
     for e in meta:
         if e.key.text not in BANK_ID_KEYS or e.value is None:
             continue
-        if e.key.text == _ID_SET_KEY:  # a set of ids, separated by spaces (ADR-0026, 2026-12-11)
-            out.extend((e.key, UntrustedText(part)) for part in e.value.text.split())
+        if e.key.text == OFX_BANK_ID:
+            out.extend((e.key, UntrustedText(part)) for part in ids_of_set(e.value.text))
         else:
             out.append((e.key, e.value))
     return tuple(out)
-
-
-def _currencies(value: object) -> tuple[str, ...] | None:
-    """The `open`'s currencies (`currencies_json`, a JSON array of codes; `[]`: any currency, None here)."""
-    try:
-        items: object = json.loads(_text(value), parse_float=Decimal)
-    except ValueError as e:
-        raise _bad(value) from e
-    if not isinstance(items, list):
-        raise _bad(items)
-    codes = tuple(_text(c) for c in cast("list[object]", items))
-    return codes or None
 
 
 def _meta_entries(con: sqlite3.Connection, value: object) -> tuple[MetaEntry, ...]:
@@ -1544,7 +1534,7 @@ def _open_close(con: sqlite3.Connection, name: str) -> tuple[OpenFacts | None, C
     open_date, currencies, booking, meta, open_digest, close_date, close_digest, close_meta = found[0]
     opened = OpenFacts(
         _text(open_date),
-        _currencies(currencies),
+        open_currencies(currencies),
         _opt_text(booking),
         _meta_entries(con, meta),
         _opt_text(open_digest),
@@ -2306,13 +2296,9 @@ def knows_currency(con: sqlite3.Connection, code: str) -> bool:
         return True
     try:
         code.encode()
-    except UnicodeEncodeError:  # a lone surrogate (a rule file can hold one): no ledger has it, and SQLite takes none
+    except UnicodeEncodeError:  # a lone surrogate: no ledger has it, and SQLite takes none
         return False
     return bool(_run(con, _STATED_CODES, (code, _AMOUNT_TYPE)))
-
-
-OFX_BANK_ID: Final = "ofx-bank-id"
-"""The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
 
 
 def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
@@ -2324,17 +2310,7 @@ def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
     if not rows:
         return None
     n, kind, opened, closed, codes = rows[0]
-    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), _codes(codes))
-
-
-def _codes(value: object) -> tuple[str, ...]:
-    """An `open`'s currencies as the mirror keeps them (a JSON list of codes; none or empty: any)."""
-    if not isinstance(value, str):
-        return ()
-    codes: object = json.loads(value, parse_float=Decimal)
-    if not isinstance(codes, list):
-        return ()
-    return tuple(c for c in cast("list[object]", codes) if isinstance(c, str))
+    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), open_currencies(codes) or ())
 
 
 def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:
@@ -2347,7 +2323,7 @@ def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[s
         " WHERE metadata_json IS NOT NULL AND json_valid(metadata_json)"
         " AND json_type(metadata_json, '$.\"ofx-bank-id\"') = 'text' ORDER BY name"
     )
-    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids.split(" "))
+    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids_of_set(ids))
 
 
 def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
@@ -2521,7 +2497,7 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     allowed: list[str] = []
     opens = f"SELECT name, currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
     for _, value in _run(con, opens, (account, account, account)):
-        allowed += _currencies(value) or ()
+        allowed += open_currencies(value) or ()
     children = _pad_reaches_a_sub_account(con, account, date)
     allowed_codes = tuple(dict.fromkeys(allowed))
     posted = _posted(con, account)
@@ -2697,7 +2673,7 @@ def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
             name=_text(name),
             open_date=_day(opened),
             close_date=None if closed is None else _day(closed),
-            currencies=_currencies(currencies),
+            currencies=open_currencies(currencies),
             booking=_opt_text(booking),
             meta=_meta_entries(con, meta),
             held=tuple(held.get(_text(name), ())),

@@ -12,18 +12,18 @@ postings in the load's order, one row at a time.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from itertools import groupby
-from typing import Final, LiteralString, cast
+from typing import Final, LiteralString
 
 from app.domain.accounts import KINDS, AccountKind
 from app.domain.money import exact_sum
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
+from app.mirror.opens import open_currencies
 
 __all__ = ["DeclaredAccount", "TwoSided", "Unclear", "WrittenLeg", "declared_accounts", "past_transactions"]
 
@@ -95,10 +95,15 @@ def declared_accounts(con: sqlite3.Connection) -> tuple[DeclaredAccount, ...]:
     require_table(con, "m_accounts")
     return tuple(
         DeclaredAccount(
-            _text(name), _kind(kind), _date(opened), None if closed is None else _date(closed), _currencies(codes)
+            _text(name), _kind(kind), _date(opened), None if closed is None else _date(closed), _codes(codes)
         )
         for name, kind, opened, closed, codes in con.execute(ACCOUNTS_SQL)
     )
+
+
+def _codes(value: object) -> frozenset[str] | None:
+    codes = open_currencies(value)
+    return None if codes is None else frozenset(codes)
 
 
 def _leg(row: tuple[object, ...]) -> WrittenLeg:
@@ -134,13 +139,3 @@ def _number(value: object) -> Decimal:
         return exact_sum((_text(value),))
     except (InvalidOperation, ValueError) as e:  # no number, or NaN or an infinity
         raise _bad(value) from e
-
-
-def _currencies(value: object) -> frozenset[str] | None:
-    try:
-        items: object = json.loads(_text(value), parse_float=Decimal)
-    except ValueError as e:
-        raise _bad(value) from e
-    if not isinstance(items, list):
-        raise _bad(items)
-    return frozenset(_text(code) for code in cast("list[object]", items)) or None

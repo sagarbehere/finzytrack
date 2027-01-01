@@ -236,7 +236,8 @@ class _Fields(BaseModel, frozen=True, extra="forbid"):
 
 
 def _true(value: object) -> object:
-    """`true` itself: `Literal[True]` also takes what equals it, and 1 is how a posting is named (S1526, W-1)."""
+    """`true` itself: `Literal[True]` also takes what equals it, and 1 is how a posting is named (S1526, W-1), or a
+    change of every line (BL-1573)."""
     if value is not True:
         msg = "true, or not given"
         raise ValueError(msg)
@@ -311,7 +312,7 @@ class DraftScope(_Fields, frozen=True, extra="forbid"):
     """One change for many lines: every line (`all`) or the lines named, but the excluded."""
 
     clear: Clear | None = None
-    all: Literal[True] | None = Field(
+    all: Annotated[Literal[True], BeforeValidator(_true)] | None = Field(
         default=None, description="Every line of the import, those with a category already included."
     )
     draft_ids: DraftIds | None = None
@@ -340,7 +341,7 @@ class Decide(BaseModel, frozen=True, extra="forbid"):
 class UpdateDrafts(BaseModel, frozen=True, extra="forbid"):
     request_id: RequestId
     session_id: SessionId
-    expected_revision: int = Field(
+    expected_revision: StrictInt = Field(
         ge=1, le=10**15, description="The import's session_revision as you last read it. Another one changes nothing."
     )
     edits: list[DraftEdit] | None = Field(
@@ -420,7 +421,7 @@ class AddBlank(BaseModel, frozen=True, extra="forbid"):
     session_id: SessionId | None = Field(
         default=None, description="Your open import to add the line to; leave it out to start a new import."
     )
-    expected_revision: int | None = Field(
+    expected_revision: StrictInt | None = Field(
         default=None,
         ge=1,
         le=10**15,

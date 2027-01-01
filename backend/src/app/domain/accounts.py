@@ -25,8 +25,9 @@ meaning 2, `app.domain.balances`, S0324): what was earned or spent from one day 
 STATEMENT_KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities")
 """The kinds a bank or card statement's own account has (A-import F8, CAP-IMP-ANCHOR-CHECK, S1500): an import's anchor
 is one of these, by the mirror's kind, never by the account's name."""
-RECONCILED_KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities")
-"""The kinds a bank or card statement reconciles: the Accounts page shows the reconciliation marker on their rows only
+RECONCILED_KINDS: Final[tuple[AccountKind, ...]] = STATEMENT_KINDS
+"""The same kinds, which a bank or card statement reconciles (one fact, stated above; BL-1550):
+the Accounts page shows the reconciliation marker on their rows only
 (A-accounts MR6, the owner's pick (a): "a status marker on Assets/Liabilities"; `accounts.list`'s `reconciled_kind`,
 S0337). Which account of them gets a marker is its checks' and bank ids' (never its name)."""
 ASSETS: Final[AccountKind] = KINDS[0]

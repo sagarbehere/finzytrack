@@ -72,6 +72,11 @@ A value of the wrong type or out of range makes the rule invalid, naming the key
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
 still reads; v0.3 ignored such keys silently. Values are taken as YAML types them: a number written in quotes is text
 and refused (v0.3's reader converted it).
+
+**A text UTF-8 cannot write** (half of a surrogate pair, which YAML's `"\\ud800"` gives) makes the rule invalid wherever
+it stands in what is read or told: a known key's text or list of texts, and a key's own name (BL-1565, S1532). Neither
+the ledger's mirror nor an answer can hold one. It is looked for once, before any key is read; the value of a
+top-level key the format does not know is not read, so it refuses nothing.
 """
 
 from __future__ import annotations
@@ -259,6 +264,7 @@ _KEYS: Final = frozenset(
         "payee_alike",
     }
 )
+_NOT_TEXT: Final = "This holds half a character (such as \\ud800), which is not text. Write the character itself."
 _MATCH_KEYS: Final = ("file_name", "header")
 MATCH_TEXTS: Final = 16
 MATCH_TEXT: Final = 256
@@ -292,7 +298,38 @@ def read_rule(data: Mapping[str, object]) -> RuleRead | RuleInvalid:
         return RuleInvalid(bad.key, bad.why)
 
 
+def _refuse_unwritable(data: Mapping[str, object]) -> None:
+    """Refuse a text UTF-8 cannot write (module docstring). A rule's texts stand at most three deep (a key, a key of its
+    mapping, a list), so nothing deeper is looked at: an alias inside itself ends here too."""
+    for key, value in data.items():
+        if not _writable(key):
+            raise _Invalid(key.encode("utf-8", "replace").decode("utf-8"), _NOT_TEXT)
+        if key not in _KEYS:
+            continue
+        if isinstance(value, Mapping):
+            for sub, inner in cast("Mapping[object, object]", value).items():
+                if not _writable(sub):
+                    raise _Invalid(key, _NOT_TEXT)
+                if not _writable(inner):
+                    raise _Invalid(f"{key}.{sub}", _NOT_TEXT)
+        elif not _writable(value):
+            raise _Invalid(key, _NOT_TEXT)
+
+
+def _writable(value: object) -> bool:
+    """Whether UTF-8 can write a text, or every text of a list; True for anything else."""
+    texts = cast("list[object]", value) if isinstance(value, list) else [value]
+    try:
+        for text in texts:
+            if isinstance(text, str):
+                text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _read(data: Mapping[str, object]) -> RuleRead:
+    _refuse_unwritable(data)
     warnings = [RuleWarning(k, f"The key '{k}' is not a rule key, so it is not read.") for k in data if k not in _KEYS]
     name = data.get("name")
     if not isinstance(name, str) or not name.strip():
@@ -305,7 +342,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     encoding = _text(data, "encoding", "utf-8")
     try:
         "a".encode(encoding)
-    except (LookupError, ValueError):  # unknown; `undefined` refuses every text; a NUL or a lone surrogate (S1509 RT-1)
+    except (LookupError, ValueError):  # unknown; `undefined` refuses every text; a NUL (S1509 RT-1)
         raise _Invalid("encoding", "This is not a text encoding Finzytrack knows.") from None
     fmt = date_format(_text(data, "date_format", "%Y-%m-%d"))
     if isinstance(fmt, Unreadable):

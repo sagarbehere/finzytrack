@@ -260,6 +260,23 @@ def test_a_rule_whose_encoding_python_refuses_beside_a_good_one_changes_nothing(
     assert data["source"]["rule"] == "CSV"
 
 
+def test_a_rules_account_that_utf_8_cannot_write_is_the_rules_fault(rig: SessionRig, tmp_path: Path) -> None:
+    """BL-1565: it reached SQLite and answered INTERNAL."""
+    rig.rule(
+        "broken.yaml",
+        'name: Broken\ncolumns: {date: 1, amount: 2}\ncolumn_count: 2\ndefault_account: "Assets:\\uD800"\n',
+    )
+    path = write(tmp_path, b"2026-03-01,1.00\n", "march.csv")
+    r = rig.post("import.parse_file", {"request_id": uid(), "file": {"path": path}, "rule": "Broken"})
+    told = body(r)["error"]
+    assert (told["code"], told["details"]["rule"], told["details"]["key"]) == (
+        "RULE_INVALID",
+        "Broken",
+        "default_account",
+    )
+    assert rig.files() == {}
+
+
 @pytest.mark.parametrize(("line", "bucket"), [(b"x\n", "not_transactions"), (b"1\n", "rejected")])
 def test_a_file_of_one_repeated_shape_costs_one_entry(
     rig: SessionRig, tmp_path: Path, line: bytes, bucket: str

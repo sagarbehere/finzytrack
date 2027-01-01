@@ -18,7 +18,10 @@ The sign may be written one way, never two:
 - a trailing `-` (`1.234,56-`);
 - parentheses around the amount (`(12.00)`, accounting style);
 - `Dr` or `Cr` before or after it, any case, with an optional dot (`1,234.00 Dr` is -1234.00, `500 Cr` is +500):
-  a debit is money out of the statement's account, on a bank and on a card statement alike.
+  a debit is money out of the statement's account, on a bank and on a card statement alike. The other words for a
+  side, `Db`, `Debit` and `Credit`, are not read beside an amount (`500.00 Debit` is refused as not a number); the
+  words themselves have their one list here (`debit_word_in`, `credit_word_in`, `is_side_word`; BR-66), which the
+  spreadsheet reader asks of a number format's text, where all five name a side.
 A currency symbol (`$`, `₹`, `€`, any of Unicode's currency signs), an ISO 4217 code in capitals (`INR`) or `Rs`
 (any case, the same code as `INR`) may stand before or after the number, outside or inside the sign; it is not read
 (stated limit: a currency named in a cell is not compared with the account's; A-import D10 refuses a foreign-
@@ -71,9 +74,12 @@ __all__ = [
     "DecimalMark",
     "Unreadable",
     "WrittenSign",
+    "credit_word_in",
     "date_format",
+    "debit_word_in",
     "has_digit",
     "is_currency_word",
+    "is_side_word",
     "parse_amount",
     "parse_date",
     "parse_signed_amount",
@@ -125,6 +131,10 @@ DATE_NOT_IN_FORMAT: Final = Unreadable("date_not_in_format", "The date does not 
 _MINUS: Final = frozenset("-\u2212\u2013\ufe63\uff0d")
 _GROUPS_AFTER_DOT: Final = frozenset(",'\u2019 \u00a0\u2007\u2009\u202f")
 _GROUPS_AFTER_COMMA: Final = frozenset(".'\u2019 \u00a0\u2007\u2009\u202f")
+_DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db|debit)(?![a-z])")
+_CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(cr|credit)(?![a-z])")
+"""Every word that names a side, each as a whole word in any case. An amount's own text takes `Dr` and `Cr` only (the
+two patterns below; taking the others too is BL-1574)."""
 _DR_CR_START: Final = re.compile(r"(?i)^(dr|cr)\.?(?![a-z])")
 _DR_CR_END: Final = re.compile(r"(?i)(?<![a-z])(dr|cr)\.?$")
 _ISO_4217: Final = ISO_4217_CODES
@@ -229,6 +239,21 @@ def is_currency_word(word: str) -> bool:
     """Whether `word` is a currency mark the amount parser takes beside a number: an ISO 4217 code in capitals or
     `Rs` (any case, an optional dot). The spreadsheet reader asks it of a number format's words (S0321 fix round 1)."""
     return _is_code(word)
+
+
+def debit_word_in(text: str) -> bool:
+    """Whether the text holds a debit word (`Dr`, `Db`, `Debit`)."""
+    return _DEBIT_WORD.search(text) is not None
+
+
+def credit_word_in(text: str) -> bool:
+    """Whether the text holds a credit word (`Cr`, `Credit`)."""
+    return _CREDIT_WORD.search(text) is not None
+
+
+def is_side_word(word: str) -> bool:
+    """Whether `word` is a debit or a credit word and nothing else."""
+    return _DEBIT_WORD.fullmatch(word) is not None or _CREDIT_WORD.fullmatch(word) is not None
 
 
 def _code(word: str) -> str:
