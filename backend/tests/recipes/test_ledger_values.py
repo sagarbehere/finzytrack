@@ -455,6 +455,59 @@ def test_long_names_are_cut_between_them(tmp_path: Path) -> None:
     assert one["args"]["names"] == ", ".join(f"{name} (USD, valued in EUR)" for name in names[:2]) + " ..."
 
 
+@pytest.mark.parametrize(("long", "shown"), [(116, 3), (117, 2), (120, 2)])
+def test_names_whose_dots_do_not_fit_are_cut_between_them_too(tmp_path: Path, long: int, shown: int) -> None:
+    """Verifier V5-F2: three pairs of 116 characters have room for " ..." within 120, and of 117 they have not."""
+    names = ["A" * 17, "B" * 17, "C" * (long - 3 * len(" (USD, valued in EUR)") - 2 * len(", ") - 34), "D"]
+    legs = [("Assets:A", "1", name, cost("5 USD")) for name in names]
+    got = held(tmp_path, *legs, prices=tuple(f"2026-02-01 {n} 9 EUR" for n in names)).card(step(measure="value"))
+    [one] = got["issues"]
+    pairs = [f"{name} (USD, valued in EUR)" for name in names]
+    assert len(", ".join(pairs[:3])) == long
+    assert one["args"]["names"] == ", ".join(pairs[:shown]) + " ..."
+
+
+def test_worth_0_in_a_currency_it_was_not_paid_in_is_a_row_only_beside_a_gain_not_known(tmp_path: Path) -> None:
+    """Verifier V5-F2: 6 VXUS paid in USD and priced at 0 EUR. Nothing was paid in EUR, so the empty cost is none."""
+    r = held(tmp_path, ("Assets:B", "6", "VXUS", cost("100 USD")), prices=("2026-02-01 VXUS 0 EUR",))
+    assert table(r.card(step(measure=["value", "cost"])), "currency", "value", "cost") == [("USD", None, "600")]
+    both = [("USD", None, "600", None), ("EUR", "0", None, None)]
+    assert table(r.card(step(measure=ALL)), "currency", *ALL) == both
+
+
+def test_an_added_total_may_be_empty_where_the_steps_own_is_known(tmp_path: Path) -> None:
+    """B.4's stated limit, round 5: 10 BONUS worth 0 have no row by account, and 1 BTC paid for SOL has one that a
+    balance alone stands for."""
+    (tmp_path / "coin").mkdir()
+    legs = [("Assets:A", "10", "BONUS", cost("0 USD")), ("Assets:B", "6", "VXUS", cost("100 USD"))]
+    r = held(tmp_path, *legs, prices=("2026-02-01 BONUS 0 USD", "2026-02-01 VXUS 90 EUR"))
+    add = fn("f", "groupBy", "main", key="currency", sum=ALL)
+    assert table(r.card(step(measure=ALL)), "currency", "value", "cost")[0] == ("USD", "0", "600")
+    assert table(r.card(step(measure=ALL, by=["account"]), add), "currency", "value", "cost")[0] == ("USD", None, "600")
+    legs = [("Assets:A", "1", "BTC", cost("50000 USD")), ("Assets:B", "100", "SOL", cost("0.002 BTC"))]
+    r = held(tmp_path / "coin", *legs, prices=("2026-02-01 BTC 60000 USD", "2026-02-01 SOL 0.003 BTC"))
+    spec: dict[str, Any] = {"measure": ["balance", *ALL]}
+    own = {row[0]: row[1:] for row in table(r.card(step(**spec)), "currency", *ALL)}
+    added = {row[0]: row[1:] for row in table(r.card(step(by=["account"], **spec), add), "currency", *ALL)}
+    assert (own["BTC"], added["BTC"]) == (("0.300", "0.200", "0.100"), ("0.300", None, None))
+
+
+def test_a_series_has_no_row_when_nothing_is_held_at_the_end_and_in_the_middle_too(tmp_path: Path) -> None:
+    """Red team RT5-1: the newest row of a series is not today's figure."""
+    txns = [
+        txn("2026-02-02", ("Assets:B", "100", "VTI", cost("100 USD"))),
+        txn("2026-04-02", ("Assets:B", "-100", "VTI", cost("100 USD"))),
+        txn("2026-09-02", ("Assets:B", "50", "VTI", cost("120 USD"))),
+        txn("2026-11-02", ("Assets:B", "-50", "VTI", cost("120 USD"))),
+    ]
+    r = rig(tmp_path, Held(txns=txns, prices=("2026-02-03 VTI 110 USD", "2026-10-01 VTI 131 USD")))
+    got = r.card(step(measure="value", every="month", start="2026-01-01", as_of="2026-12-14"))
+    found = table(got, "period", "value")
+    assert [month for month, _ in found] == ["2026-02", "2026-03", "2026-09", "2026-10"]
+    assert found[-1] == ("2026-10", "6550")
+    assert r.card(step(measure="value"))["frame"]["rows"] == []
+
+
 def test_only_what_has_no_price_in_the_currency_paid_is_named_and_three_of_many(tmp_path: Path) -> None:
     legs = [("Assets:A", "1", f"H{n}", cost("5 USD" if n % 2 else "5 INR")) for n in range(7)]
     legs += [("Assets:B", "1", "TWO", cost("5 USD")), ("Assets:B", "1", "TWO", cost("5 INR")), ("Assets:B", "1", "TWO")]
@@ -518,6 +571,12 @@ def test_what_moved_and_what_is_held_are_not_of_one_step(r: Rig, measure: list[s
             )
     for fine in (["flow"], ["flow", "balance"], ["balance", measure[0] if measure[0] != "flow" else measure[1]]):
         assert r.card(step(measure=fine))["status"] == "ok"
+
+
+def test_of_both_refusals_in_one_step_the_measures_is_said(r: Rig) -> None:
+    """Verifier V5-F2: one thing at a time, and the first is the one that makes two cards of it."""
+    got = r.card(step(measure=["flow", "value"], zeros="keep"))
+    assert [(one["code"], one["path"]) for one in got["issues"]] == [("BAD_VALUE", "/widgets/0/steps/0/ledger/measure")]
 
 
 @pytest.mark.parametrize("measure", [*ALL, ["balance", "cost"]])

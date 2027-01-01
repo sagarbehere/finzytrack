@@ -64,6 +64,11 @@ FIRST: Final = (
     " say what it left out. To rank another currency, keep only its rows first (`where` on the currency's column)."
 )
 """What each function that takes the first rows says of a sort of several currencies (S2536)."""
+ADDED: Final = (
+    "A total a function adds may be empty where the step's own is known, never the other way round: for the exact"
+    " figure take the step's own (the step without the dimension)."
+)
+"""What each measure of holdings says of an added total (S2532)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -483,8 +488,9 @@ def _measures() -> tuple[Entry, ...]:
             " (`valued_at_cost`, and how many of the row's holdings do, `valued_at_cost_count`), and with no known cost"
             " either it has a row in its own commodity; `priced` is false for both. Money is worth its balance, so the"
             " value of the accounts of kind Assets and Liabilities is net worth. Never in one step with `flow`,"
-            " nor with `zeros` `keep`: what is held no more has no row. An empty cell: nothing of the row is valued in"
-            " that currency.",
+            " nor with `zeros` `keep`. A period in which nothing is held has no row, at the end and in the middle too."
+            " For today's figure use a step without `every`, never the newest row of a series. An empty cell: nothing"
+            " of the row is valued in that currency. " + ADDED,
             "money: value; yes/no: priced, valued_at_cost; number: valued_at_cost_count; date: price_date",
         ),
         measure(
@@ -494,7 +500,7 @@ def _measures() -> tuple[Entry, ...]:
             " row has no recorded cost: not known, never 0. Some units with no recorded cost make that of the whole"
             " holding not known. Empty too in a currency nothing was paid in, beside a value in it. Any sum of"
             " rows with an empty one is empty. Money costs its balance; name the accounts to leave it out. Never in one"
-            " step with `flow`, nor with `zeros` `keep`.",
+            " step with `flow`, nor with `zeros` `keep`. A period in which nothing is held has no row. " + ADDED,
             "money: cost",
         ),
         measure(
@@ -502,7 +508,8 @@ def _measures() -> tuple[Entry, ...]:
             "What holdings are worth less what you paid.",
             "`value` less `cost`, both in one currency. Empty when it is not known for every holding of the row: no"
             " recorded cost, no price, or a price in another currency than the one paid. Never 0 for that. Any sum of"
-            " rows with an empty one is empty too. Never in one step with `flow`, nor with `zeros` `keep`.",
+            " rows with an empty one is empty too. Never in one step with `flow`, nor with `zeros` `keep`. A period in"
+            " which nothing is held has no row. " + ADDED,
             "money: unrealized_gain",
         ),
         measure("budget", "The budgeted amount over a period.", "Budgets spread by day, each pot once.", "money"),

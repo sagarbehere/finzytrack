@@ -2447,7 +2447,7 @@ demo = "yes: seed dashboards"
 backlog = ["L5-01", "L5.M2", "L5.M1"]
 adrs = []
 code = ["backend/src/app/recipes/catalog/ledger.py", "backend/src/app/recipes/usecases/figures.py", "backend/src/app/measures/ledger.py", "backend/src/app/measures/facts.py"]
-tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_facts.py", "backend/tests/recipes/test_ledger_oracle.py", "backend/tests/recipes/test_ledger_values.py", "backend/tests/investments/test_valuation_oracle.py", "backend/tests/measures/test_periods.py"]
+tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_facts.py", "backend/tests/recipes/test_ledger_oracle.py", "backend/tests/recipes/test_ledger_values.py", "backend/tests/recipes/test_ledger_cell_kinds.py", "backend/tests/investments/test_valuation_oracle.py", "backend/tests/measures/test_periods.py"]
 
 [[capability]]
 id = "CAP-DASH-SQL-OVER-STEPS"
@@ -2735,7 +2735,7 @@ demo = "yes: seed dashboards"
 backlog = ["L5-01", "L5-04", "L5-11", "L5-22"]
 adrs = []
 code = ["backend/src/app/measures/ledger.py", "backend/src/app/measures/periods.py", "backend/src/app/measures/holdings.py", "backend/src/app/domain/balances.py", "backend/src/app/domain/investments/valuation.py"]
-tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_oracle.py", "backend/tests/recipes/test_ledger_values.py", "backend/tests/domain/test_valuation.py", "backend/tests/investments/test_valuation_oracle.py", "backend/tests/architecture/test_measures_derive_nothing.py"]
+tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_oracle.py", "backend/tests/recipes/test_ledger_values.py", "backend/tests/recipes/test_ledger_cell_kinds.py", "backend/tests/domain/test_valuation.py", "backend/tests/investments/test_valuation_oracle.py", "backend/tests/architecture/test_measures_derive_nothing.py"]
 
 [[capability]]
 id = "CAP-TX-NONE"
