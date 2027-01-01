@@ -60,8 +60,8 @@ CURRENCIES: Final = (
 )
 """What `where` says of currencies (S2535; kept by the owner, S2536)."""
 FIRST: Final = (
-    " After `sortBy` on amounts of several currencies, these may all be of one currency, and the card does not say what"
-    " it left out. To rank another currency, keep only its rows first (`where` on the currency's column)."
+    " After `sortBy` on amounts of several currencies, the first rows may all be of one currency, and the card does not"
+    " say what it left out. To rank another currency, keep only its rows first (`where` on the currency's column)."
 )
 """What each function that takes the first rows says of a sort of several currencies (S2536)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
