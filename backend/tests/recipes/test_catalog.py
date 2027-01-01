@@ -313,5 +313,6 @@ def test_the_functions_that_compare_amounts_say_what_they_do_with_currencies() -
     entries = {e.name: e.description for e in catalog().section("functions")}
     assert {name for name, words in entries.items() if "whatever their currency" in words} == {"where"}
     assert "each currency is sorted by itself" in entries["sortBy"]
+    assert "default currencies first and then A to Z" in entries["pivot"]
     first = {name for name, words in entries.items() if "may all be of one currency" in words}
-    assert first == {"firstRow", "firstValue", "limit"}
+    assert first == {"firstRow", "firstValue", "limit", "appendTotal"}

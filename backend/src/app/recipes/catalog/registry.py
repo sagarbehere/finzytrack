@@ -232,8 +232,9 @@ def _functions() -> tuple[Entry, ...]:
             "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
             "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
             "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
-            "2026-01 as January 2026; rows come largest total first in each currency unless `sortRowsBy` says "
-            "otherwise. " + DAYS,
+            "2026-01 as January 2026; the rows of one currency stand together, the "
+            "ledger's default currencies first and then A to Z, and come largest total first unless `sortRowsBy` says "
+            "otherwise (by label, rows of equal labels go in that order of currencies). " + DAYS,
             "pivot",
             example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),
@@ -279,7 +280,8 @@ def _functions() -> tuple[Entry, ...]:
             "Rows with a total row.",
             "Adds a total row (`isTotal`) of `field` over all the rows for each currency, and for each value of "
             "`groupField` when given, with `label` in the column `labelField`; `count` then keeps the first rows, the "
-            "totals still of all. " + DAYS,
+            "totals still of all. After `sortBy` on amounts of several currencies, those rows may all be of one "
+            "currency. " + DAYS,
             "rows: the input's columns, isTotal",
             example={"args": {"field": "amount", "labelField": "account"}},
         ),

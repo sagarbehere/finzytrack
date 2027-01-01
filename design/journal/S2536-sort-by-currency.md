@@ -15,7 +15,7 @@
 | 5 | Of which currency a row without one is | None. Such a row has no amount (`frames.typed` refuses the other), and stands where an empty cell does |
 | 6 | That an amount whose currency's column was dropped is of one currency | It is refused, as in a sum (no function that runs today drops it) |
 | 7 | That a total row (`isTotal`) belongs at the end | Nothing: it is a row of its currency and sorts as before. Sort first, then `appendTotal` |
-| 8 | That the first rows after a sort are "the largest" of all | **Kept, and said**: `limit`, `firstRow` and `firstValue` take from the first currency; the owner was told. The catalog says it at each |
+| 8 | That the first rows after a sort are "the largest" of all | **Kept, and said**: `limit`, `firstRow`, `firstValue` and `appendTotal` with `count` take from the first currency; the owner was told. The catalog says it at each |
 
 - Goal: in "largest accounts" on a USD ledger, 100 USD stands before 9,000 JPY, and no card of one currency changes.
 - Vertical design: `B-dashboards-core.md` B.4, B.7; B-boards **[UX4-D6]** (one order of currencies everywhere).
@@ -52,8 +52,18 @@
 - Self-mutation: not run (optional for this weight).
 - Population: the places that ordered currencies: the `ledger` step, the negated lines, the `currencies` source, the pivot (4), all on the one rule. Out, found and left: a pivot's columns when they are the currencies (A to Z, as any key), `runningSum` with an amount as `orderBy`; both stated in B.7.
 - Shipped dashboards: the 0.2 and 0.3 releases' sort by `pctUsed` and `period` alone.
-- New regexes, dependencies, backlog rows: none.
+- New regexes, dependencies: none. Rows filed: BL-2548 (a flake of CI on S2535, at the orchestrator's request).
 - Not run: CI, Windows and macOS (pyright covers their types).
 
+## Verifier
+- Round 1 (Light), head 42cf2df1: PASS WITH FINDINGS, 0 High, 0 Medium, 4 Low. Attacks: the old code against the new, a run whose ledger alone differs, rows with no currency, mutants (one lived, F1).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | A pivot's line with no currency moved to the end, unsaid and untested. Kept last, as any line with no total is; B.7 says it, `test_pivot.py::test_a_line_with_no_currency_stands_last_of_its_equals` holds it. |
+| F2 | Low | d | B.7's Memo left the default currencies out of the key of a node that reads nothing of the ledger. The design now has them for `sortBy` and `pivot`; no memo is built. |
+| F3 | Low | d | `appendTotal` with `count` takes the first rows too. Its catalog entry and B.7 say so, and `test_catalog.py`'s set has it. |
+| F4 | Low | d | The pivot's row and catalog entry did not say which currency comes first. They do, and B.7 says that the totals' lines and the lines of equal labels moved too. |
+
 ## Retro
-- Build 110 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the full suite (50 min) found a wrong key in this slice's own new test, which running that one file after its last edit finds in 15 s. Process checks: none fired.
+- Build 110 min, fix 20 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: the full suite (50 min) found a wrong key in this slice's own new test, which running that one file after its last edit finds in 15 s. Process checks: none fired.

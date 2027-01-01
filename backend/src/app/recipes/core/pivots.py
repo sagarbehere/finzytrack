@@ -104,7 +104,7 @@ def pivot(frame: Frame, args: Mapping[str, object], operating: Sequence[str]) ->
         return PivotLine(line.key, line.currency, sums, value.sum(line.rows) if total else None)
 
     place = currency_order(operating)
-    # a line with no currency has no amount, and stands last
+    # a line with no currency has no total, and stands last whichever way the totals go, as such a line does
     ordered = sorted(by_currency.values(), key=lambda one: (not one.currency, place(str(one.currency or ""))))
     done = _sorted(
         [made(line, cells=True, total=row_totals) for line in lines.values()],

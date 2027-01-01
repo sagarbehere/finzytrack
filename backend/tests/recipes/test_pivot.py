@@ -296,6 +296,18 @@ def test_the_currencies_stand_in_one_order_in_a_pivot_and_a_sort(operating: tupl
     assert [one.currency for one in got.totals] == first
 
 
+@pytest.mark.parametrize("by", ["total_desc", "total_asc", "label_asc", "label_desc"])
+def test_a_line_with_no_currency_stands_last_of_its_equals(by: str) -> None:
+    """S2536 V1-F1. Must not pass: it first, because its row came first or its code is the shortest; and its totals'
+    line the same. By label it comes last among lines of one label."""
+    nothing, dollars = ("a", "2026-01", None, None), ("a", "2026-01", "USD", "1")
+    for rows in ((nothing, dollars), (nothing, ("a", "2026-01", "JPY", "2"), dollars)):
+        got = table(money(*rows), unknown=1, sortRowsBy=by)
+        codes = ["USD", "JPY", None] if len(rows) == 3 else ["USD", None]
+        assert [one.currency for one in got.lines] == codes
+        assert [one.currency for one in got.totals] == codes
+
+
 def test_totals_are_compared_exactly() -> None:
     frame = money(
         ("a", "x", "USD", "1234567890123456789012345678901.1"), ("b", "x", "USD", "1234567890123456789012345678901.2")
