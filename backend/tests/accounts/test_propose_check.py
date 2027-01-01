@@ -23,15 +23,15 @@ from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.platform.callers import Caller, CallerKind
-from app.platform.engine import PreviewError, PreviewPad, PreviewSplice
+from app.platform.engine import PreviewError, PreviewPad
 from app.platform.errors import ErrorCode
-from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.transactions import add, propose
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
+from tests.accounts.check_support import ROOT, kept
 from tests.api.support import body, client, create_app
-from tests.transactions.add_operation_support import MADE, FakePreviews
+from tests.transactions.add_operation_support import FakePreviews
 from tests.transactions.support import K, P, Rig, T, refusal
 
 pytestmark = [
@@ -40,8 +40,6 @@ pytestmark = [
     pytest.mark.inv("INV-15"),
     pytest.mark.inv("INV-13"),
 ]
-
-ROOT = "/books/main.beancount"
 
 
 def account(
@@ -136,26 +134,6 @@ ASSERTIONS = [  # the checks the ledger has: Assets:Bank's EUR at the start of 2
         "passed": 0,
     },
 ]
-
-
-OLD = "2024-01-01 open Assets:Bank EUR\n"
-ADDED = "2024-02-01 balance Assets:Bank  6900.00 EUR\n"
-
-
-def kept() -> Previewed:
-    """The plan the fake job keeps: one check inserted at the end of the root file."""
-    return Previewed(
-        plan_id=PlanId("plan-1"),
-        preview_hash=PreviewHash("h" * 64),
-        files=(PlannedFile(ROOT, "a" * 64, "b" * 64, OLD + "\n" + ADDED),),
-        new_errors=(),
-        errors=0,
-        large_files=(),
-        splices=((PreviewSplice(len(OLD), len(OLD), "", "\n" + ADDED, len(OLD)),),),
-        net_effect=(),
-        entries=(),
-        expires_at=MADE,
-    )
 
 
 class CheckRig(Rig):

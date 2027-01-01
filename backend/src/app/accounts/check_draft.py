@@ -195,7 +195,7 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
     held = dict(rows.held)
     fields: list[DraftField] = []
     for code in codes:
-        ledger = exact_context().create_decimal(held.get(code, "0"))
+        ledger = exact_context().create_decimal(held.get(code, "0"))  # exact: the mirror's plain decimal text
         lines, count = pending_lines(rows.pending, code)
         before = rows.previous.get(code)
         fields.append(
@@ -211,7 +211,7 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
                     day_end=day_before(before.date),
                     amount=before.amount,
                     passes=before.passed,
-                    needs=None if before.off_by is None else plain(negated(Decimal(before.off_by))),
+                    needs=None if before.off_by is None else _turned(before.off_by),
                     padded_from=None if before.pad_source is None else before.pad_source.text,
                 ),
                 pending=[
@@ -227,6 +227,11 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
         refusal = pad_refusal(facts.allowed, facts.posted, codes, facts.is_currency, facts.operating)
         pad = PadOffer(offered=refusal is None, why=refusal)
     return CheckDraft(account=inp.account, day_end=inp.day_end, check_date=check_date, fields=fields, pad=pad)
+
+
+def _turned(off_by: str) -> str:
+    """The change the ledger needs, from Beancount's difference (ledger minus check)."""
+    return plain(negated(Decimal(off_by)))  # exact: the mirror's plain decimal text
 
 
 def _typed(ledger: Decimal, number: str, digits: int) -> TypedCheck:

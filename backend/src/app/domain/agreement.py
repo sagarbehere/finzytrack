@@ -49,7 +49,7 @@ def gap(ledger: Decimal, number: str, scale: int) -> Gap:
     account's balance with its sub-accounts at the check, exact)."""
     written = at_scale(number, scale)
     exact = exact_context()
-    needs = exact.subtract(exact.create_decimal(written), ledger)
+    needs = exact.subtract(exact.create_decimal(written), ledger)  # exact: plain decimal text
     return Gap(written, needs if needs != 0 else needs.copy_abs())
 
 
@@ -92,7 +92,7 @@ def pending_lines(postings: Sequence[PendingPosting], commodity: str) -> tuple[t
         if p.commodity != commodity:
             continue
         first, total = nets.get(p.txn, (p, Decimal(0)))
-        nets[p.txn] = (first, exact.add(total, exact.create_decimal(p.amount)))
+        nets[p.txn] = (first, exact.add(total, exact.create_decimal(p.amount)))  # exact: the mirror's text
     lines = [
         (p.date, txn, PendingLine(p.date, p.payee, p.narration, total))
         for txn, (p, total) in nets.items()

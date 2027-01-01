@@ -20,7 +20,7 @@ import pytest
 from app.accounts.checks import MAX_AMOUNTS
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from tests.accounts.test_propose_check import kept
+from tests.accounts.check_support import kept
 from tests.api.support import body, client, create_app
 from tests.transactions.add_operation_support import FakePreviews
 from tests.transactions.support import GEN1, K, P, Rig, T, refusal
