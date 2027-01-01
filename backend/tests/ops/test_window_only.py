@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
-import threading
 from collections import deque
 from enum import Enum, StrEnum
 from functools import cached_property
@@ -179,17 +178,29 @@ def test_a_change_during_the_walk_is_judged_or_not_there(monkeypatch: pytest.Mon
     assert all(row == {"row": 1} for row in shown["named"].values())
 
 
-def test_answers_to_an_ai_of_a_value_another_thread_still_fills_quote_nothing() -> None:
-    """The red team's case with real threads, through the dispatcher and the encoder."""
+def test_an_answer_filled_between_the_walk_and_the_encoder_goes_out_as_judged() -> None:
+    """The red team's case through the dispatcher, its moment set by the test and not by a race of threads."""
+    live = _mixed()
 
     def run(ctx: OpContext, _inp: NoInput) -> Mixed:
         ctx.answered("1/sha256:" + "1" * 64)
-        live = _mixed(cells=["x"] * 2000)
-        threading.Thread(target=lambda: [live.cells.append(ROW) for _ in range(20000)], daemon=True).start()
         return live
 
-    for _ in range(20):
-        assert QUOTED.encode() not in ask(Mixed, run).body
+    def encode(envelope: Any) -> bytes:
+        fill_list(live)
+        fill_dictionary(live)
+        set_field(live)
+        return http_json(envelope)
+
+    assert json.loads(ask(Mixed, run, encode=encode).body)["data"] == {"cells": [], "named": {}, "one": "x"}
+
+
+def test_a_value_that_holds_itself_ends_in_an_error() -> None:
+    """The walk reads finite copies, so only a value without an end in depth could hold it: Python's limit stops it."""
+    endless: list[Any] = []
+    endless.append(endless)
+    with pytest.raises(RecursionError):
+        cleaned(_free(endless))
 
 
 def test_an_empty_marked_field_is_taken_out_too() -> None:
@@ -859,7 +870,15 @@ def test_one_answer_is_cleaned_and_encoded_at_a_time(monkeypatch: pytest.MonkeyP
     assert not server.encoding.locked()
 
 
-def ask(output: type[BaseModel], run: Any, *, errors: Any = (), strict: bool = True, log: Any = None) -> Any:
+def ask(
+    output: type[BaseModel],
+    run: Any,
+    *,
+    errors: Any = (),
+    strict: bool = True,
+    log: Any = None,
+    encode: Any = http_json,
+) -> Any:
     """One AI call of a probe operation through the dispatcher."""
     read = query(
         name="test.rows", version=1, scope="ledger", summary="s", input=NoInput, output=output, errors=errors, run=run
@@ -870,7 +889,7 @@ def ask(output: type[BaseModel], run: Any, *, errors: Any = (), strict: bool = T
     if log is not None:
         container.log = log
     dispatcher = Dispatcher(Registry((read,)), container, to_thread.run_sync, strict=strict)
-    return asyncio.run(dispatcher.call("test.rows", K, {}, Caller("agent", "Tests", key=AGENT_KEY_ID)))
+    return asyncio.run(dispatcher.call("test.rows", K, {}, Caller("agent", "Tests", key=AGENT_KEY_ID), encode=encode))
 
 
 class BoundLog(RecordingLog):
