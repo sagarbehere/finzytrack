@@ -15,9 +15,10 @@ import pytest
 from app.content.shipped_gen import manifest, pack
 from app.mirror.query import QueryRunner
 from app.recipes.core.colours import contrast
-from app.recipes.core.shipped import from_data
+from app.recipes.core.shipped import build, from_data
 from app.recipes.usecases.check import check_theme
-from app.recipes.usecases.themes import MAX_THEME_BYTES, MAX_THEME_ISSUES
+from app.recipes.usecases.store import FolderEntry, Unreadable
+from app.recipes.usecases.themes import MAX_THEME_BYTES, MAX_THEME_ISSUES, list_themes
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -235,6 +236,37 @@ def test_a_theme_of_your_own_and_two_files_of_one_id(rig: Rig) -> None:
         ("a.json", None, "ocean.json"),
     ]
     assert mine[1]["not_shown"]["code"] == "DUPLICATE_ID"
+
+
+def test_the_undamaged_one_of_two_theme_files_with_one_id_counts(rig: Rig) -> None:
+    """The dashboards' rule (BL-2532, S2525)."""
+    rig.write("ocean.json", {**ocean(), "brand": 1})
+    rig.write("z.json", ocean())
+    mine = [t for t in rig.data()["themes"] if t["id"] == "ocean"]
+    assert [(t["path"], t["source"], t["duplicate_of"], t["status"]) for t in mine] == [
+        ("z.json", "yours", None, "ok"),
+        ("ocean.json", None, "z.json", "errors"),
+    ]
+
+
+def test_an_untouched_theme_of_an_older_version_is_no_damaged_one() -> None:
+    """It is served as the shipped one (B.10 "Pristine"), whatever today's checker says of the old text."""
+    old = {"id": "ocean", "name": "Ocean", "brand": 1}
+    now = {**ocean(), "version": 2}
+    files = {"ocean.json": json.dumps(old).encode(), "z.json": json.dumps({**now, "name": "Mine"}).encode()}
+
+    class Files:
+        def names(self) -> tuple[FolderEntry, ...]:
+            return tuple(FolderEntry(name, regular=True) for name in sorted(files))
+
+        def read(self, name: str) -> bytes | Unreadable:
+            return files[name]
+
+    versions = build([("theme", "ocean", json.dumps(old).encode())], [("theme", "ocean", 2, json.dumps(now).encode())])
+    assert [(one.path, one.source) for one in list_themes(versions, Files())] == [
+        ("ocean.json", "shipped"),
+        ("z.json", None),
+    ]
 
 
 def test_a_theme_file_is_at_most_16_kib(rig: Rig) -> None:

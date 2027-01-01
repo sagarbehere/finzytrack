@@ -90,6 +90,10 @@ ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "register_printf"): (
         "`printf` and `format` that raise where SQLite's give NULL for a text that is too long, before the confinement"
     ),
+    ("app.mirror.prices", "register_price_asof"): (
+        "`price_asof`, which only computes from the generation's prices (S2527), before the confinement"
+    ),
+    ("app.mirror.prices", "price_index"): "the statement's own time limit on the app's read of the prices",
     ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "each statement's own guard, the runner's `Guard` with a resolver of its own, replacing the last one"

@@ -1,8 +1,9 @@
 """The dashboard catalog: one registry per catalog, self-describing, with a version (B-core B.8; S2502, BC2).
 
-Sections (B.8's registries but two): step kinds, functions (`fn`), visualizations (option schema and input grain),
-chart types, formats, generators, `optionsFrom` sources, link pages with their query keys, theme tokens. The `ledger`
-step's measures and dimensions are its own registries, built with it (BC12a). An entry is B.8's: `{name, since,
+Sections (B.8's registries): step kinds (the `ledger` step's spec as its `args`), the `ledger` step's measures and
+dimensions (S2522; those the Investments design defines come with their slices), functions (`fn`), visualizations
+(option schema and input grain), chart types, formats, generators, `optionsFrom` sources, link pages with their query
+keys, theme tokens. An entry is B.8's: `{name, since,
 status, replaced_by?, removed_after?, summary, description, args, inputs, output, reads_ledger, example, docs}`. Dropped
 items stay as entries, so the checker names what to use instead (owner Q3); `replaced_by` is that advice in words.
 
@@ -28,6 +29,7 @@ from typing import Any, Final, Literal, get_args
 from pydantic import BaseModel
 
 from app.recipes.catalog.args import function_args, generator_args, page_query
+from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.format import viz
 
 __all__ = ["SECTIONS", "Catalog", "Entry", "Input", "catalog"]
@@ -36,6 +38,8 @@ type Status = Literal["current", "deprecated", "dropped"]
 
 SECTIONS: Final = (
     "step_kinds",
+    "measures",
+    "dimensions",
     "functions",
     "visualizations",
     "chart_types",
@@ -45,6 +49,11 @@ SECTIONS: Final = (
     "pages",
     "theme_tokens",
 )
+DAYS: Final = (
+    "Balances of different days are never added; an amount from SQL is added over all rows, unless its step says it is"
+    ' a balance and which column has its day ("day:<day column>").'
+)
+"""What each function that sums says of balances (S2526, S2530)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -206,10 +215,12 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "pivot",
             "Rows turned into a table of rows by columns.",
-            "Makes a pivot frame: one row per `rowField`, one column per `columnField`, cells from `valueField`, "
-            "with row, column and grand totals.",
+            "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
+            "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
+            "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
+            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise. " + DAYS,
             "pivot",
-            example={"args": {"rowField": "account", "columnField": "month", "valueField": "amount"}},
+            example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),
         _fn(
             "joinBudgetActual",
@@ -251,23 +262,26 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "appendTotal",
             "Rows with a total row.",
-            "Adds a total row (`isTotal`) summing `field` over all the rows, or one per value of `groupField` "
-            "(such as the currency, so amounts in different currencies are never added); `count` keeps the first rows.",
-            "rows",
-            example={"args": {"field": "amount", "groupField": "currency"}},
+            "Adds a total row (`isTotal`) of `field` over all the rows for each currency, and for each value of "
+            "`groupField` when given, with `label` in the column `labelField`; `count` then keeps the first rows, the "
+            "totals still of all. " + DAYS,
+            "rows: the input's columns, isTotal",
+            example={"args": {"field": "amount", "labelField": "account"}},
         ),
         _fn(
             "groupBy",
             "Totals per group.",
-            "One row per distinct `key` (a column or a list of them), each column of `sum` totalled exactly.",
-            "rows",
+            "One row per distinct `key` (a column or a list of them) and currency, each column of `sum` totalled "
+            "exactly. The other columns are left out. " + DAYS,
+            "rows: the keys, the sums' currency and day columns, the sums",
             example={"args": {"key": ["currency"], "sum": ["amount"]}},
         ),
         _fn(
             "runningSum",
             "Running totals.",
-            "Adds a running total of each column of `fields`, in the order of `orderBy`.",
-            "rows",
+            "Adds a running total of each column of `fields` for each currency, in the order of `orderBy`, as "
+            "`cumulative<Field>`. " + DAYS,
+            "rows: the input's columns, cumulative<Field> for each field",
             example={"args": {"fields": ["amount"], "orderBy": "date"}},
         ),
         _fn(
@@ -390,11 +404,94 @@ def _step_kinds() -> tuple[Entry, ...]:
             "One SQL query over the ledger's views.",
             'One SELECT or WITH; parameters as ":name". `columns` may type its columns: "money:<currency column>" and'
             ' "units:<commodity column>" (decimal text, never a REAL), number, percent, text, date, bool (1 or 0),'
-            " account.",
+            ' account. An amount of a currency is always "money:<currency column>": a "number" has no currency, so a'
+            " function that sums it gives one sum, added over all rows, whatever currencies they are in. An amount is"
+            " added over all rows of its currency. If it is what is held on a day (a balance), name the column with"
+            ' that day, written YYYY-MM-DD: ["money:<currency column>", "day:<day column>"]. Balances of different'
+            " days are then never added. Use the day's own column in a pivot, for each day's total; by any other, such"
+            " as a month's name, a pivot has totals only when all its rows are of one day.",
         ),
         Entry("bql", "One BQL query.", 'SELECT, BALANCES, JOURNAL or PRINT; parameters as ":name".'),
-        Entry("ledger", "Finzytrack's own figures.", "Balances, flows, values and budgets from the ledger."),
+        Entry(
+            "ledger",
+            "Finzytrack's own figures.",
+            "Balances, flows, values and budgets from the ledger, exact, each in the currency the ledger holds it in:"
+            ' measures of the "measures" section by dimensions of the "dimensions" section.',
+            model=LedgerSpec,
+            output="rows: period columns with every, the dimensions of by, currency, then the measures' columns",
+            reads_ledger=True,
+            example={
+                "id": "main",
+                "kind": "ledger",
+                "ledger": {
+                    "measure": "flow",
+                    "by": ["account"],
+                    "accounts": {"under": ["{{params.account}}"]},
+                    "from": "{{period.from}}",
+                    "to": "{{period.to}}",
+                },
+            },
+        ),
         Entry("fn", "One catalog function over earlier steps.", 'A function of the "functions" section.'),
+    )
+
+
+def _measures() -> tuple[Entry, ...]:
+    def measure(name: str, summary: str, description: str, output: str) -> Entry:
+        return Entry(name, summary, description, output=output, reads_ledger=True)
+
+    return (
+        measure(
+            "balance",
+            "What accounts hold at the end of a day.",
+            "The sum of every posting up to the end of `as_of`, pending ones and closed accounts included, of any kind"
+            " of account; `closed_included` is the part closed accounts hold, `closed_accounts` how many of them hold"
+            " something.",
+            "money: balance, closed_included; number: closed_accounts",
+        ),
+        measure(
+            "flow",
+            "The sum of the postings of a period.",
+            "Every posting from `from` to `to`, refunds and later ones included, as the ledger stores it: spending is"
+            " positive, income usually negative (`sign` turns it).",
+            "money: flow",
+        ),
+        measure("value", "What holdings are worth on a day.", "Units at the last price on or before the day.", "money"),
+        measure("cost", "What you paid for what you still hold.", "The cost the ledger books.", "money"),
+        measure("unrealized_gain", "What holdings are worth less what you paid.", "Value minus cost.", "money"),
+        measure("budget", "The budgeted amount over a period.", "Budgets spread by day, each pot once.", "money"),
+        measure("budget_actual", "What was spent or earned against a budget.", "A budget's own postings.", "money"),
+        measure("balance_check", "Balance checks.", "Each account's checks and whether they pass.", "rows"),
+    )
+
+
+def _dimensions() -> tuple[Entry, ...]:
+    return _named(
+        (
+            ("account", "Each account with its own postings, or its ancestor at `account_level`."),
+            ("account_kind", "The kind of account (assets, income and so on), whatever name its root has."),
+            ("currency", "The currency or commodity; always there."),
+            ("period", "The periods `every` makes, with their dates."),
+            (
+                "payee",
+                "The transaction's payee; a row with an empty cell for the postings with none. Of a flow. Name the"
+                " accounts too (such as `kind` Expenses): over all of them each transaction comes to zero.",
+            ),
+            (
+                "tag",
+                "The transaction's tags. A posting with two tags counts whole under each, so these rows are never added"
+                " up; one with none has a row with an empty cell. With the filter `tag` the other tags of the postings"
+                " it takes have rows too: only #trip, a dinner tagged #trip and #food is under both. Of a flow.",
+            ),
+            ("goal", "How a budget is judged."),
+            (
+                "meta",
+                "A metadata key's values, written `meta.<key>`, which is the column's name: what the posting says, else"
+                " its transaction, else its account's `open` (of a balance, the account's `open` alone); a row with an"
+                " empty cell where none does. A date, a number or an account when the vocabulary says so and every"
+                " value is one; yes or no when all are; else text.",
+            ),
+        )
     )
 
 
@@ -529,6 +626,8 @@ def catalog() -> Catalog:
     """The catalog (the module's docstring), built per call."""
     built = {
         "step_kinds": _step_kinds(),
+        "measures": _measures(),
+        "dimensions": _dimensions(),
         "functions": _functions(),
         "visualizations": _visualizations(),
         "chart_types": _chart_types(),

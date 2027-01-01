@@ -148,7 +148,8 @@ REGISTRY: tuple[StateEntry, ...] = (
         "one lock and MAX_RUNS (2) places, each the stop of the run that holds it: one run of a dashboard (at most 64 "
         "MiB of rows, 64 MiB of answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their "
         "peaks are higher, the most measured: 800 MB in a child (a full heap, a printf of 100 long values and the "
-        "widest row in one statement), and 1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
+        "widest row in one statement; the prices `price_asof` reads stand beside it, 19 MB for 100,000, S2527), and "
+        "1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
         "a place is given back when its run has ended, whatever ended it; nothing else is kept; the whole goes with "
         "its WorkspaceContainer at the close",
     ),

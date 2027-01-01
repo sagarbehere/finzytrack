@@ -44,9 +44,12 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Final, Literal, NewType
 
+from app.domain.prices import PriceIndex
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable, absolute, open_mirror, unavailable
+from app.mirror.prices import PriceAsof, price_index, register_price_asof
 
 __all__ = [
     "Guard",
@@ -125,7 +128,9 @@ class QueryLimits:
       value and column name), counted as each row arrives. The row that passes the cap is dropped, so the rows
       kept stay under it and Python holds at most `max_result_bytes` plus one row (both under `max_result_bytes`);
     - the query's text: `max_sql_bytes` (UTF-8), which also bounds the column names SQLite makes from it.
-    A query therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice `max_result_bytes` in Python.
+    A query that asks for no price therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice
+    `max_result_bytes` in Python. **None of these bounds the prices `price_asof` reads**, held in Python beside them:
+    only how many the generation has does (`QueryRunner`, with what was measured).
     """
 
     timeout_s: float = 30.0  # v0.3's limit, now enforced inside SQLite
@@ -285,7 +290,8 @@ PRINTF_CUT: Final = (
     "printf or format made a text that is not valid UTF-8: it was given binary data, or a precision cut a character (a"
     " precision counts bytes; with !, as in %!.10s, characters)"
 )
-PRINTF_GIVEN: Final = "printf or format was given a text that is not valid UTF-8"
+GIVEN: Final = "printf, format or price_asof was given a text that is not valid UTF-8"
+"""For a call of a function of ours that Python could not make: it could not read a text it was given."""
 NO_LIMIT: Final = 1_000_000_000
 """SQLite's own most for a value's length. Its heap ends a text long before; a conversion that asks for a wider one is
 still NULL."""
@@ -319,17 +325,18 @@ class Printf:
     it was too long, an error as SQLite's other functions give it; NULL again means SQLite makes no text of this
     format at all (before any text stands a conversion it does not know, or one is wider than SQLite's own most), an
     error that says both. No format, and an empty one, give NULL as SQLite's do. A text that is not UTF-8, given or
-    made, is an error with its own words (`why`): Python holds none, and binary data, or a precision without `!`,
-    which counts bytes, can make one.
+    made, is an error with its own words (`problem`, `GIVEN`): Python holds none, and binary data, or a precision
+    without `!`, which counts bytes, can make one.
 
     **Memory**: one call's values are Python texts while it runs, `MAX_PRINTF_VALUES` and the format of at most
     `max_value_bytes` each; calls in one another run one after the other, their answers in SQLite's heap. The call made
     again may fill that heap beside them: 378 MB in all, the most measured (S2514's review round 4)."""
 
-    __slots__ = ("_con", "_problem")
+    __slots__ = ("_con", "problem")
 
     def __init__(self, limits: QueryLimits) -> None:
-        self._problem: str | None = None
+        self.problem: str | None = None
+        """The words for the call that raised: SQLite says only that a function did."""
         self._con = sqlite3.connect(":memory:")
         self._con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
 
@@ -345,25 +352,18 @@ class Printf:
                 return None
             if self._too_long(f"SELECT printf({holes}) IS NOT NULL", args):
                 raise OverflowError  # Python gives it to SQLite as "string or blob too big"
-            self._problem = PRINTF_NOTHING
+            self.problem = PRINTF_NOTHING
             raise ValueError(PRINTF_NOTHING)
         try:
             return made.decode("utf-8")
         except UnicodeDecodeError:
-            self._problem = PRINTF_CUT
+            self.problem = PRINTF_CUT
             raise
 
     def _too_long(self, sql: str, args: tuple[SqlValue, ...]) -> bool:
         """The limit stays off: whatever this answers, the call is an error and the statement ends."""
         self._con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, NO_LIMIT)
         return bool(self._con.execute(sql, args).fetchone()[0])
-
-    def why(self, error: sqlite3.Error) -> str | None:
-        """The words for `error` when a call of ours raised it: SQLite says only that a function did. With no problem
-        kept, the call was never made: Python could not read a text it was given."""
-        if str(error) != RAISED:
-            return None
-        return self._problem or PRINTF_GIVEN
 
     def close(self) -> None:
         self._con.close()
@@ -405,9 +405,19 @@ def confine(
 
 class QueryRunner:
     """Runs user SQL against one mirror file. Holds no connection: each call opens, confines, runs and closes its
-    own, so calls on worker threads never share one (ARCHITECTURE.md §9.1) and nothing stays resident (INV-10)."""
+    own, so calls on worker threads never share one (ARCHITECTURE.md §9.1) and nothing stays resident (INV-10).
 
-    __slots__ = ("_limits", "_monotonic", "_never_silent", "path")
+    `price_asof` (`app.mirror.prices`) is there when the runner is given `today`, the caller's civil day (INV-07). Its
+    index is made at the first call of it, once for the runner's life (one request, or one run's process), within that
+    statement's time. It is held in Python beside SQLite's heap, one number for each pair and day, so what bounds it is
+    how many prices the generation has: measured (Linux x86-64), 100,000 take 19 MB and 0.3 s, 1,000,000 of 200
+    commodities 168 MB and 3 s; a call about 2 microseconds. The worst shape, 1,000,000 prices each of a pair of its
+    own, took 869 MB in a run's process, and 519 MB more in the sidecar for `query.sql`. **Stated limit**: the
+    statement's clock is looked at while the prices are read, not while the index is then put in order, 2.2 s past the
+    time at that worst shape. A run's process is ended all the same; for `query.sql` it goes with BL-1151.
+    """
+
+    __slots__ = ("_index", "_limits", "_monotonic", "_never_silent", "_today", "path")
 
     def __init__(
         self,
@@ -416,6 +426,7 @@ class QueryRunner:
         monotonic: Callable[[], float] = time.monotonic,
         *,
         never_silent: bool = False,
+        today: date | None = None,
     ) -> None:
         """`never_silent`: `printf` and `format` raise where SQLite's own give NULL for a text that is too long
         (`Printf`; a dashboard's run)."""
@@ -424,6 +435,16 @@ class QueryRunner:
         self._never_silent = never_silent
         self._limits = limits if limits is not None else QueryLimits()
         self._monotonic = monotonic
+        self._today = today
+        self._index: PriceIndex | None = None
+
+    def _prices(self, today: date, late: Callable[[], bool]) -> PriceIndex | MirrorUnavailable:
+        if self._index is None:
+            found = price_index(self.path, today, late, self._limits.progress_steps)
+            if isinstance(found, MirrorUnavailable):
+                return found
+            self._index = found
+        return self._index
 
     def run_user_sql(
         self,
@@ -449,18 +470,26 @@ class QueryRunner:
         if isinstance(mirror, MirrorUnavailable):
             return mirror
         con = mirror.con
+        deadline = self._monotonic() + limits.timeout_s
+
+        def late() -> bool:
+            return self._monotonic() >= deadline
+
+        today = self._today
+        prices = None if today is None else PriceAsof(lambda: self._prices(today, late))
         resolver = Resolver()
         printf = Printf(limits) if self._never_silent else None
         try:
             try:
                 if printf is not None:
                     register_printf(con, printf)
+                if prices is not None:
+                    register_price_asof(con, prices)
                 objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
                 guard = confine(con, limits, objects, resolver)
             except MemoryError:  # the shared heap was used up before the query ran: not the query's fault
                 return MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
-            deadline = self._monotonic() + limits.timeout_s
-            con.set_progress_handler(lambda: self._monotonic() >= deadline, limits.progress_steps)
+            con.set_progress_handler(late, limits.progress_steps)
             try:
                 cursor = con.execute(sql, bound)
                 if cursor.description is None:  # it ran and returns no rows: no statement, or a no-op such as REINDEX
@@ -475,7 +504,9 @@ class QueryRunner:
             except sqlite3.Error as e:
                 if resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
                     return QueryRefused("too_large", NO_MEMORY)
-                if printf is not None and (why := printf.why(e) or printf_values(e)) is not None:
+                if (raised := _raised(e, printf, prices, guard)) is not None:
+                    return raised
+                if printf is not None and (why := printf_values(e)) is not None:
                     return QueryRefused("invalid", why)
                 return _refusal(e, guard)
             except MemoryError:  # SQLite reached its hard heap limit (SQLITE_NOMEM; Python raises MemoryError)
@@ -527,6 +558,25 @@ def _fetch(cursor: sqlite3.Cursor, columns: tuple[str, ...], cap: int, max_bytes
             return QueryRows(columns, tuple(rows), "bytes")
         rows.append(row)
     return QueryRows(columns, tuple(rows), None)
+
+
+def _raised(
+    error: sqlite3.Error, printf: Printf | None, prices: PriceAsof | None, guard: Guard
+) -> QueryRefused | MirrorUnavailable | None:
+    """The outcome when a function of ours raised, from what it kept: SQLite says only that one did. None for any other
+    error."""
+    if str(error) != RAISED:
+        return None
+    if prices is not None:
+        if prices.unavailable is not None:
+            return prices.unavailable
+        if isinstance(prices.fault, sqlite3.Error):  # its own read ran past the statement's time
+            return _refusal(prices.fault, guard)
+        if prices.fault is not None:
+            raise prices.fault
+        if prices.why is not None:
+            return QueryRefused("invalid", prices.why)
+    return QueryRefused("invalid", (None if printf is None else printf.problem) or GIVEN)
 
 
 def _refusal(error: sqlite3.Error, guard: Guard) -> QueryRefused | MirrorUnavailable:

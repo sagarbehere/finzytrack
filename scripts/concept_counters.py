@@ -352,6 +352,10 @@ REVIEWED: dict[Site, str] = {
         "`_AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a running "
         "balance read from the mirror must have (S0319 fix round 1, verifier F4); it reads no ledger text"
     ),
+    Site("app.prices.core.mfapi", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NAV` compiles the one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that an NAV in mfapi.in's "
+        "answer must have before `Decimal` takes its text (S3008); it reads no ledger text"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"

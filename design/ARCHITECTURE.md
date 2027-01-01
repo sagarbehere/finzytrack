@@ -140,7 +140,8 @@ backend/src/app/
                  get_balance_tolerance; ADR-0024's amendment of 2026-12-14, S0328),
                  the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
                  the five canonical account kinds' one display order (S0251),
-                 balances.py (S2521): the exact figures of `accounts.balances` and `per_commodity`,
+                 balances.py (S2521, S2522): the exact figures of `accounts.balances`, `per_commodity`,
+                 each account's own figure (`own_figures`), for the measures too,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
                  checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
@@ -346,8 +347,8 @@ backend/src/app/
                  `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
-                 (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,
-                 BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
+                 (the price lookup is built, S2527: `prices.py`, read from the mirror by `mirror/prices.py`,
+                 which also gives SQL its `price_asof`; `convert` and the I Bond rule; BL-0651, BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
                  amounts with their attribution, a deposit's principal and interest, XIRR for given flows;
                  BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
                  defined by `specs/verticals/I-investments.md` B.2a; the
@@ -382,12 +383,13 @@ backend/src/app/
                  (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed runs, in
                  `mirror/run_apart.py`'s process), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
                  `run_operation.py` (`dashboards.run`; an AI app's answer shortened by `agent_answer.py`, S2520).
-                 Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
-                 B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
-                 (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
-                 dashboards, Budgets and Investments; `PriceIndex` and the budget resolver are pure, in `domain/`,
-                 as the balance functions are (shared with `accounts.balances`; S2521, BL-0630); the measures register,
-                 name and shape the domain modules' atoms and derive none (ADR-0077, EP-32)
+                 Built (S2522, BC12a): the `ledger` step, its spec in `catalog/ledger.py`, its figures in a run by
+                 `usecases/figures.py`, which asks `measures/`
+  measures/      KERNEL, between the slices and `ops` (S2522; `specs/verticals/B-dashboards-core.md` B.4): the
+                 dashboards' `balance` and `flow` by dimension (`ledger.py`), what a posting, its transaction
+                 and its account say (`facts.py`, S2533) and a series' periods (`periods.py`); it reads `mirror` and calls `domain`, never a slice, and derives no amount itself
+                 (ADR-0077, EP-32). Budgets and Investments are to import it too; the budget resolver is
+                 planned as pure, in `domain/`, as the balance functions and `PriceIndex` are (BL-0630)
   investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event
                  writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's
                  cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
@@ -397,11 +399,15 @@ backend/src/app/
                  `investments/layouts.py`, `investments.layouts` (its rule: `domain/investments/layouts.py`)
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
                  price writes through the contract (sidecar as member file); the lookup and rate rule
-                 are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is
-                 the Investments design's B.1)
-  builders/      Planned (I-investments [JR2-T13], [R15-T9]): a layer between the slices and `ops`,
-                 holding the `txn.batch` step encoder and Accounts' `open`, `balance` and `close`
-                 builders, added by the integrator's slice that moves the first of them
+                 are `domain/prices` (I-investments B.2a; the slice's home of `prices.*` is
+                 the Investments design's B.1). Built (S3008): `core/sources.py` (the table: Yahoo,
+                 mfapi.in; which one a `fetch-symbol` names), `core/yahoo.py` and `core/mfapi.py`
+                 (requests and readers), `core/answers.py` (a price as its source states it, a refusal
+                 and its words), `lookups.py` (one look-up over the `Http` port). No operation yet: the
+                 consent is I-investments P6's, and until then `prices` is a layer of its own (§2.4)
+  builders/      The engine write requests several slices share, a layer between the slices and `ops`
+                 (shared-layer §7.1; I-investments [JR2-T13], [R15-T9]): `balance.py` (S2006); planned,
+                 the `txn.batch` step encoder and Accounts' `open` and `close` builders
   budgets/       SLICE. custom "budget" directives (contract inserts/replaces), budget_resolver (ported)
   documents/     SLICE. Document store, orphan scan (never ledger sources, M-2)
   settings/      SLICE. App and workspace settings stores (ConfigStore successor: no path fields, INV-27)
@@ -640,7 +646,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 | Mirror | `mirror.publish` / `mirror.reader` over SQLite files in the cache dir | the same over a temp dir | Generation files behind a symlink (macOS, Linux) or the pointer file `current.txt` (Windows, S0130) |
 | `Clock` | `zoneinfo`-aware system clock | `FrozenClock` | "today" derives from it: `domain.dates.civil_date(clock.now())` (INV-07). The frontend's: `src/platform/clock.ts` (`nowMs`, an instant for the bell's times and pruning, never a date; the one file its lint lets read the clock, IMP-0101), injected into the notices store |
 | `Ids`, `Rng` | uuid7 (`uuid-utils`), `secrets` | seeded sequences | Every id in the core is injected (EP-10) |
-| `Http` | httpx with timeouts, used by price sources | recorded-response replayer | Price sources build requests as data (EP-08) |
+| `Http` | Built (S3008): `app.platform.http` (`HttpGet` as data, one blocking `get`, `HttpFailed(why)`), `app.platform.adapters.http.HttpxHttp`: httpx's transport without its client, so only `Host`, `Accept` and `Accept-Encoding: identity` are sent, with no redirect, cookie or proxy, and nothing of the environment in what is sent (`SSLKEYLOGFILE` still acts on this computer: no key is written, but an empty file is created there when none exists, and a path that cannot be opened fails the request; BL-3017); a byte cap and one deadline per request. Used by price sources; not wired in `app.main` until the first operation that asks (I-investments P6) | `tests/prices/fake_http.py` (answers by address), a server on this computer | Price sources build requests as data (EP-08) |
 | `Imap` | imaplib with `ssl.create_default_context()` (M-4) | fake mailbox | — |
 | `Llm` | Pydantic AI agents with per-server model profiles. Two calls (`verticals/L-assistant.md` §B.3, AI0a1): `read(model, instructions, content, schema)`, one structured answer with no tools, its content `Text` or `Image` parts (every Read with AI); `converse(model, instructions, history: bytes, tools, limits, emit)`, the chat's turn, whose history is opaque bytes the adapter writes and reads (Pydantic AI's message format never leaves `platform.adapters`) and whose stream parts the adapter writes through `emit`, so the client never sends history. Built (S1507, AI0a1): `app.platform.llm` (the port: `read` for one structured answer from `Text` and `Image` parts, `converse` for one chat turn with tools that writes the AI SDK v7 stream through `emit`, the history opaque bytes; `ModelCaps(tools, images)`; `LlmFailed(why)` in fixed words), `app.platform.adapters.llm.PydanticAiLlm` (Pydantic AI over the `openai` and `anthropic` SDKs; the only module importing them and `httpx2`, contract `llm-in-one-adapter`), loaded at the first AI call by `app.platform.adapters.llm_lazy.LazyLlm` (the app starts without the AI libraries, about 70 MB) | unit: the scripted OpenAI and Anthropic providers behind an `httpx2.MockTransport` (`backend/tests/platform/llm_fakes.py`); acceptance: the OpenAI-compatible `LlmStub` server of `scripts/acceptance/launcher.py` (S0030; streamed replies and the provider settings pointing at it are BL-0072, with AI0a2) | `ModelCaps` per model, with `tools` and `images` (L6-08, ADR-0034; L-assistant T15). S1508 (AI0a2): `probe` (Test connection: tools by a structured answer, pictures by a small red square) and `models` (the service's list); the caller's `KeySource` takes the origin the guard sends to and returns that origin's `Credentials` (the key and the request headers, `app.platform.origin`), so credentials saved for one origin are sent only there; `Tuning` (temperature, extra request settings); the composition root wires `LazyLlm` into `app.platform.ai_provider.AiProvider`. The key comes from the caller as a reader run on a worker thread and is revealed only in the request guard (`Guard`: the model's origin only, https or http to this computer (`localhost` only when it resolves to loopback), headers from an allow list, no redirect, no proxy or `.netrc` from the environment, an uncompressed answer bounded in bytes, the answer's headers filtered, the wait as the longest silence in either direction; S1507 round 1) |
 | `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env`. Built (S1506, A-email-import EM0): `app.platform.secrets` (the port, the file's format, the mailbox sign-in's normal form), `app.platform.adapters.secrets_file.SecretStore` (one per app folder; `scope(key)`, `remove_workspace(key)`); the open workspace's scope is `WorkspaceContainer.secrets()`; `app.env` (S1508, AI0a2): `SecretStore.app()`, the AI key and request headers, each saved with its origin (`parse_app`) | a real store on a test's own app folder | Rules see only their workspace's scope (ADR-0021); passwords per mailbox sign-in (its amendment of 2026-12-17); a `Secret` is revealed only by the modules `tests/architecture/test_secret_reveal.py` lists |
@@ -650,7 +656,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 
 import-linter holds these contracts, in the main sidecar (`backend/.importlinter`) and in the engine (`engine/.importlinter`, S1018), run by the pre-push hook and CI, each with planted violations in its package's `tests/architecture/test_contracts.py` (`PROCESS.md` (structural checks)). There are no silent exemptions: the exceptions are listed below, each with its contract and backlog row.
 
-1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `builders` > `ops` > `boot` > `workspaces` > `categorizer` > `mirror` > `platform` > `domain` in the main sidecar (`builders` since S2006: the engine write requests several slices share, shared-layer §7.1, `app.builders.balance` the first; `categorizer` since S1514: under `workspaces`, whose container will hold its model, BL-1560; S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
+1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `builders` | `measures` > `ops` > `boot` > `workspaces` > `prices` > `categorizer` > `mirror` > `platform` > `domain` in the main sidecar (`builders` since S2006: the engine write requests several slices share, shared-layer §7.1, `app.builders.balance` the first; `measures` since S2522: the figures of the dashboards' `ledger` step; the two are siblings; `prices` since S3008: clients only, on the slices' line once it has its first operation; `categorizer` since S1514: under `workspaces`, whose container will hold its model, BL-1560; S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
    **In the engine** (S1018, BL-1033; contract `engine-layers`): `__main__` > `protocol` > `ledger` (the jobs and the ledger's own parts: they publish and read the mirror) > `mirror` (build, store, publish; its row builders) > `kernel` (the values both use, §2.2's tree) > `fs` | `tla`. The Beancount port is the bottom layer: every module may import it, and it imports no engine module (`port-at-the-bottom`). Exception: it is filed under `ledger/` (INV-02's gateway tooling names that path), so the layers contract carries one ignore line for it (BL-1063 moves it).
 2. **Per-slice layers**, for every slice: `operations` > `usecases` > `core` (S0228: `operations.py` replaces the planned `http.py`), a layer a slice does not have yet optional (contract `slice-layers`, S1018; its containers are the slices' line of rule 1, held equal by a test). Other modules of a slice sit beside these layers; the contract checks that no named layer reaches a higher one through them. No slice has a `schemas` module: its Pydantic models are declared in `operations.py`.
 3. **Purity (forbidden):** no `*.core` module and no `domain` module may import `fastapi`, `pydantic`, `sqlite3`, `httpx`, `portalocker`, `os`, `pathlib`, `subprocess`, `socket`, `time`, `random`, `secrets`, `uuid`, `beancount` or `app.platform.adapters`, directly or through another module (contracts `domain-pure`, `cores-pure`, S1018; a test fails on a `*.core` of `app` that is under neither it nor a listed exception). Pydantic stays at the edges (EP-06). Exception: `app.boot.core` reads the platform's outcome types from modules that do I/O, so only its own imports are held (`boot-core-direct`, its `PurePath` allowed; BL-1064). **In the engine** (`cores-pure`): the kernel and every `core` package import no module of `ledger` or `mirror` outside their own package (by name, so a new one is held at once) but the port, and `ledger.core` may read `mirror.core` (the row builders); no module of `fs` but the port's values (`fs.port`, `fs.pathmodel`, held pure by the same contract), no `protocol`, and none of `pydantic`, `sqlite3`, `os`, `pathlib`, `shutil`, `tempfile`, `subprocess`, `socket`, `threading`, `signal`, `ctypes`, `fcntl`, `time`, `random`, `secrets`, `uuid` (the file-system port's fixed uuid5 namespace is the one allowed `uuid` use). Beancount itself is rule 4's. Stated limit: an import contract cannot tell a date type from a clock read, so a clock or file read through an allowed standard module (`datetime.now()`, `glob.glob`, `io.open`) is not caught (BL-1065).
@@ -658,12 +664,13 @@ import-linter holds these contracts, in the main sidecar (`backend/.importlinter
 5. **Slice independence:** slices do not import each other, except these declared edges, each with an ADR reference in the contract file:
    - `investments → importing.usecases` (the holdings reconciliation reuses the matcher and the report shape, ADR-0032); planned instead by the Investments design (ADR-0032 amendment of 2026-12-15 (e)): `investments → importing.core` and `investments → platform.sessions`, no `investments → transactions` edge (the step encoder is in `builders/`), the calculations in `domain/`;
    - `ai → <slice>.capabilities` (declarations only);
-   - `recipes → budgets.core`, `recipes → investments.core` (measures of the `ledger` step); planned instead by the B-core design (B.4, BC12a): no such edge, the measures are the package `measures/` below the slices (rule 1 gains `(slices) > measures > ops`), with `PriceIndex`, the budget resolver and the balance fold in `domain/`;
+   - `recipes → budgets.core`, `recipes → investments.core` (measures of the `ledger` step): no such edge, since the measures are the package `measures/` below the slices (rule 1; S2522), with the balance functions in `domain/`, and `PriceIndex` and the budget resolver planned there;
    - `importing → accounts.usecases` (anchor-account resolution; the Profile).
 6. **Nothing imports `api` or `main`.**
 7. **`content` is pure** (S0027): no `app.platform`, kernel or edge package above it, and none of rule 3's I/O, clock or randomness modules. The demo generator writes ledger text only; its Beancount checks run in the oracle environment (ADR-0054).
 
 8. **The AI libraries only in the `Llm` adapter** (S1507; contract `llm-in-one-adapter`): no module of `app` but `app.platform.adapters.llm` imports `pydantic_ai`, `openai`, `anthropic` or `httpx2`; that nothing imports the adapter at start is a run-time test (`test_the_app_starts_without_the_ai_libraries`), since a contract cannot forbid a module of its own source.
+9. **One way out for plain requests** (S3008): only `app.platform.adapters.http` imports `httpx` (nor does any other module import `httpcore` or `certifi`; contract `http-in-one-adapter`), only `app.main` may import that adapter (`http-adapter-from-main`), and `api` and `mcp` never reach `app.prices` (`prices-not-from-the-edge`, until its first operation puts it on the slices' line and so under `edge-reads-the-registry`). `socket` and the standard `http` package are held to the modules that use them today (`sockets-where-they-are`), and `urllib.request` is banned by ruff (`TID251`).
 
 A generated package diagram (from the contract file plus the actual import graph) goes to `design/generated/backend-packages.md` on every T1 run (EP-20).
 
@@ -1281,7 +1288,7 @@ The versions below are the newest stable releases published on or before **2026-
 | rapidfuzz | 3.14.6 | matcher text similarity; in the main sidecar since S1510 (A-import I5: the payee likeness in `domain/match.py`); MIT (its wheel's metadata), uploaded 2026-08-30, with wheels for every OS the sidecar ships on |
 | ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules; in the main sidecar since S1509 (BL-1500): the rule files read by its safe loader in pure Python (`importing/rules/store.py`); MIT; this version's wheel is pure Python with no `ruamel.yaml.clib` |
 | jsonschema | 4.26.0 | recipe-schema validation, if the validator keeps a JSON-Schema stage; a dev dependency of both environments since S0035 (protocol contract tests) |
-| httpx | 0.28.1 | Http port |
+| httpx | 0.28.1 | the `Http` port's adapter, in the sidecar's runtime since S3008 (a test dependency before), with httpcore 1.0.9 and certifi 2026.7.22 (the certificates it checks against) |
 
 **Backend dev and verification tools**
 
@@ -1468,7 +1475,7 @@ The three-`scripts/` rule of today's root `CLAUDE.md` survives: backend-internal
 | Security foundations and hosted seams (ADR-0040, ADR-0041) | `ledger/policy`, `platform` (`SecretResolver`, state registry), `mirror/query` (hardening), `recipes` (BQL allowlist), `api` (the headless token check), `tests/architecture` (isolation matrix) |
 | Tauri shell (ADR-0007) | `shell/` |
 | Process, gates, capability map (ADR-0001, ADR-0044, ADR-0045) | `.githooks`, `.github/workflows`, `scripts/check_*`, `.claude/`, `design/` |
-| Ported legacy code (review:backend-survival §2.2) | `mirror/core` (row builders, DDL), `budgets/core` (budget resolver), `importing/registry` (CAS, email extractors), `prices/registry` (Yahoo cleaning, AMFI, I-bonds), `platform/adapters/fs` (atomic backup), `boot` (provenance, v1→v2 converters), `shell/sidecar` (spec) |
+| Ported legacy code (review:backend-survival §2.2) | `mirror/core` (row builders, DDL), `budgets/core` (budget resolver), `importing/registry` (CAS, email extractors), `prices/core` (Yahoo cleaning, AMFI, I-bonds), `platform/adapters/fs` (atomic backup), `boot` (provenance, v1→v2 converters), `shell/sidecar` (spec) |
 
 ---
 

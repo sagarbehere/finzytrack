@@ -234,6 +234,30 @@ class Shape(Base):
         s["compat_function"][0]["status"] = "someday"
         self.refused(s, "budget_for_range: status must be")
 
+    def test_helper_fields(self) -> None:
+        for change, says in (
+            ({"extra": "x"}, "fields differ"),
+            ({"name": "Price-asof"}, "a name is lower_snake_case"),
+            ({"args": []}, "args names each value"),
+            ({"args": ["base", ""]}, "args names each value"),
+            ({"returns": "MONEY"}, "returns must be one of"),
+            ({"meaning": " "}, "meaning is empty"),
+            ({"cites": []}, "a helper needs a citation"),
+            ({"cites": ["ADR-9999"]}, "'ADR-9999' does not resolve"),
+            ({"status": "someday"}, "status must be"),
+        ):
+            with self.subTest(change=change):
+                s = self.spec()
+                s["helper"][0].update(change)
+                self.refused(s, says)
+        s = self.spec()
+        s["helper"].append(dict(s["helper"][0]))
+        self.refused(s, "helper price_asof: listed twice")
+        for none in ({}, {"helper": []}):
+            s = self.spec()
+            s.pop("helper")
+            self.refused({**s, **none}, "no SQL helpers")
+
 
 class V022Accounting(Base):
     """ADR-0048: every v0.2.2 table and column keeps its name; none is dropped."""

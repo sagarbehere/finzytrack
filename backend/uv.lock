@@ -210,6 +210,7 @@ dependencies = [
     { name = "anyio" },
     { name = "defusedxml" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "httpx2" },
     { name = "mcp-types" },
     { name = "ofxtools" },
@@ -230,7 +231,6 @@ dependencies = [
 dev = [
     { name = "coverage" },
     { name = "deptry" },
-    { name = "httpx" },
     { name = "hypothesis" },
     { name = "import-linter" },
     { name = "jsonschema" },
@@ -253,6 +253,7 @@ requires-dist = [
     { name = "anyio", specifier = "==4.15.1" },
     { name = "defusedxml", specifier = "==0.7.1" },
     { name = "fastapi", specifier = "==0.143.0" },
+    { name = "httpx", specifier = "==0.28.1" },
     { name = "httpx2", specifier = "==2.18.0" },
     { name = "mcp-types", specifier = "==2.3.0" },
     { name = "ofxtools", specifier = "==1.0.1" },
@@ -273,7 +274,6 @@ requires-dist = [
 dev = [
     { name = "coverage", specifier = "==7.16.2" },
     { name = "deptry", specifier = "==0.25.1" },
-    { name = "httpx", specifier = "==0.28.1" },
     { name = "hypothesis", specifier = "==6.168.4" },
     { name = "import-linter", specifier = "==2.15" },
     { name = "jsonschema", specifier = "==4.26.0" },

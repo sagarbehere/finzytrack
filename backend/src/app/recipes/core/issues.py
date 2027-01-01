@@ -1,11 +1,12 @@
 """A recipe's located issues and the closed registry of their codes (B-core B.3; F14; S2500).
 
-**An issue** names its place and says what is wrong: `severity` (error: the widget, or the dashboard, does not run and a
-save is refused; warning: it runs and saves; note: the editor only), `code` (a key of the registry), `args` (the values
-of its template's named holes), `at` (its place: the keys and list indexes from the document's root as the recipe has
-them, never cut, so the order and the line are found from it), `path` (`at` as a JSON Pointer, each part cut; the AI's
-place, never shown on screen, [UX-D24]), and, where known, `widget` (the widget's title), `step` (the step's id), `line`
-and `column` (in the text the caller sent) and `suggestion` (a key of our own models, for a near-miss).
+**An issue** names its place and says what is wrong: `severity` (error: the widget, or the dashboard, does not run and
+a save is refused; warning: it runs and saves; note: the editor only, or, from a run, what the card's figures count),
+`code` (a key of the registry), `args` (the values of its template's named holes), `at` (its place: the keys and list
+indexes from the document's root as the recipe has them, never cut, so the order and the line are found from it),
+`path` (`at` as a JSON Pointer, each part cut; the AI's place, never shown on screen, [UX-D24]), and, where known,
+`widget` (the widget's title), `step` (the step's id), `line` and `column` (in the text the caller sent) and
+`suggestion` (a key of our own models, for a near-miss).
 
 **Words and untrusted text** (B.3, [RR-F14]): an issue never carries a composed sentence. Each code's words are a
 template with named holes, and `args` holds the values; the window composes the sentence and an AI gets the template and
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 import re
 import string
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Literal
@@ -31,13 +32,16 @@ __all__ = [
     "SEVERITIES",
     "Code",
     "CodeSpec",
+    "Each",
     "Issue",
     "Parts",
     "Severity",
+    "Words",
     "cut",
     "cut_middle",
     "holes",
     "issue",
+    "plainly",
     "pointer",
     "spec_for",
     "specs",
@@ -47,6 +51,15 @@ type Severity = Literal["error", "warning", "note"]
 type ArgValue = str | int
 type Parts = tuple[str | int, ...]
 """A place in a document: its keys and list indexes from the root."""
+type Each = Callable[[Parts, Callable[[], None]], None]
+"""How a stage of the checker works on one part of a dashboard (a widget, a shared step, a parameter; the part's place,
+and the work): the checker's own keeps a fault to its part (`app.recipes.usecases.check`, S2524)."""
+
+
+def plainly(_at: Parts, work: Callable[[], None]) -> None:
+    """The work done, and nothing kept to its part: a stage by itself."""
+    work()
+
 
 SEVERITIES: Final = ("error", "warning", "note")
 """The levels, most severe first: the issue list's order."""
@@ -87,6 +100,15 @@ class Code(StrEnum):
     ROWS_CAPPED = "ROWS_CAPPED"
     LEDGER_ERRORS = "LEDGER_ERRORS"
     STALE = "STALE"
+    SCHEDULED_INCLUDED = "SCHEDULED_INCLUDED"
+    FUTURE_EXCLUDED = "FUTURE_EXCLUDED"
+    CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
+    RUN_DEADLINE = "RUN_DEADLINE"
+    INTERNAL = "INTERNAL"
+    NOT_THERE = "NOT_THERE"
+    OWN_STEP_WINS = "OWN_STEP_WINS"
+    NOT_ADDITIVE = "NOT_ADDITIVE"
+    UNKNOWN_LEFT_OUT = "UNKNOWN_LEFT_OUT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,12 +301,60 @@ def spec_for(code: Code) -> CodeSpec:
                 'Change the query, the step\'s "columns", or what the card draws.',
             )
         case Code.RUN_TIMEOUT:
-            # S2514 (Part A 1, [UX-D3]): one query's own limit; the whole run's is the operation's RUN_DEADLINE
+            # S2514 (Part A 1, [UX-D3]): one query's own limit; the whole run's is RUN_DEADLINE
             return CodeSpec(
                 code,
                 "error",
                 "This query took longer than {seconds} seconds and was stopped.",
                 "Ask for a shorter period, or make the query simpler.",
+            )
+        case Code.RUN_DEADLINE:
+            # S2524 (Part A 1): the whole run's limit, on each card that was not done
+            return CodeSpec(
+                code,
+                "error",
+                "This dashboard took longer than {seconds} seconds in all, so this card was not finished.",
+                "Ask for a shorter period, or show fewer charts.",
+            )
+        case Code.INTERNAL:
+            # S2524: a bug of ours in this one part (`app.recipes.usecases.contained`), its details in the log
+            return CodeSpec(
+                code,
+                "error",
+                "Something went wrong inside Finzytrack here.",
+                "Try again. If it happens again, report it.",
+            )
+        case Code.NOT_THERE:
+            # S2524 (B.7): a run was asked for a card, or given a value, that is not the dashboard's; `what` is ours
+            return CodeSpec(
+                code,
+                "warning",
+                '"{name}" is not a {what} now, so it was left out.',
+                "Read the dashboard again to see its cards and parameters.",
+            )
+        case Code.OWN_STEP_WINS:
+            # S2524 (B.1): on the shared step, once, however many cards have such a step
+            return CodeSpec(
+                code,
+                "warning",
+                'A card has a step "{id}" of its own too. Inside that card, "{id}" is the card\'s own step.',
+                "Give one of them another id.",
+            )
+        case Code.NOT_ADDITIVE:
+            # S2526 (BC8; B.4 "Columns are typed", B.7): `why` is ours, with the recipe's names in it
+            return CodeSpec(
+                code,
+                "error",
+                "These amounts cannot be added up: {why}.",
+                "Ask the step it reads for one day, or for the total itself, and add nothing here.",
+            )
+        case Code.UNKNOWN_LEFT_OUT:
+            # S2526 (BC8; the owner, 2026-12-31: "Total what is known, say so"): `count`, the amounts, never zero
+            return CodeSpec(
+                code,
+                "note",
+                "Amounts not known, so left out of the totals: {count}.",
+                "Find why they are not known, such as a holding with no price.",
             )
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])
@@ -304,6 +374,30 @@ def spec_for(code: Code) -> CodeSpec:
                 "warning",
                 "The ledger changed while this ran: these figures are from before the change.",
                 "Run it again.",
+            )
+        case Code.SCHEDULED_INCLUDED:
+            # S2522 (BC12a; Part A 1, ADR-0025 as amended 2026-12-17): `count`, the postings
+            return CodeSpec(
+                code,
+                "note",
+                "Including {count} scheduled lines dated after today.",
+                'Choose today, or write "future": "exclude", to leave them out.',
+            )
+        case Code.FUTURE_EXCLUDED:
+            # S2522 (BC12a; Part A 1): `count`, the transactions; only of a step that says `future: "exclude"`
+            return CodeSpec(
+                code,
+                "note",
+                "{count} entries dated after today are not counted.",
+                'Take "future" out of the step to count them.',
+            )
+        case Code.CLOSED_LEFT_OUT:
+            # S2522 (BC12a; conventions §3, "Count it and say so"): only of a step that says `include_closed: false`
+            return CodeSpec(
+                code,
+                "note",
+                "These rows leave out {count} closed accounts that hold money.",
+                'Take "include_closed" out of the step to list them.',
             )
 
 
@@ -345,10 +439,16 @@ def issue(code: Code, at: Parts, *, suggestion: str | None = None, **args: ArgVa
     return Issue(
         spec.severity,
         code,
-        {k: cut(v) if isinstance(v, str) else v for k, v in args.items()},
+        {k: _value(v) for k, v in args.items()},
         at,
         suggestion=suggestion,
     )
+
+
+def _value(value: ArgValue) -> ArgValue:
+    if isinstance(value, Words):
+        return str(value)
+    return cut(value) if isinstance(value, str) else value
 
 
 _ESCAPE: Final = re.compile(r"[~/]")
@@ -361,6 +461,12 @@ round 2, RT-H2 / V2-F3)."""
 MAX_PART: Final = 64
 """The most characters of one part of an issue's place: a longer key is cut, with an ellipsis (RT-H2). Such a place is
 no exact pointer; the window and the AI still see which object holds it."""
+
+
+class Words(str):
+    """A text of ours with nothing of the recipe's in it, which an issue never cuts."""
+
+    __slots__ = ()
 
 
 def cut(text: str, limit: int = MAX_ECHO) -> str:

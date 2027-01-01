@@ -1319,6 +1319,7 @@ class DocsSelectionInventory(unittest.TestCase):
         # S0228: `query.schema`'s data is generated from the mirror surface spec; a test holds it to the spec
         "backend/scripts/gen_query_surface.py": ("design/specs/mirror/surface.toml",),
         "backend/tests/query/test_query_ops.py": ("design/specs/mirror/surface.toml",),
+        "backend/tests/mirror/test_price_asof.py": ("design/specs/mirror/surface.toml",),  # S2527: its SQL helpers
         "backend/scripts/gen_statecharts.py": (),
         "backend/tests/architecture/test_tla_mapping.py": ("design/backlog.md",),
         # S0333: a planned job's backlog row must exist (`app.mcp.jobs.PLANNED`)

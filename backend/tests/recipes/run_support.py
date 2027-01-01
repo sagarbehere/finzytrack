@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -39,9 +39,9 @@ def make(path: Path, version: str = V1, rows: Sequence[Row] = ROWS, operating: S
     con = sqlite3.connect(path)
     con.executescript(DDL.read_text(encoding="utf-8"))
     con.executemany(
-        "INSERT INTO m_postings (posting_id, year, account, account_kind, amount, currency, transaction_date)"
-        " VALUES (?, ?, ?, ?, ?, ?, ? || '-03-01')",
-        [(i, *row, row[0]) for i, row in enumerate(rows, start=1)],
+        "INSERT INTO m_postings (posting_id, transaction_ordinal, year, account, account_kind, amount, currency,"
+        " transaction_date) VALUES (?, ?, ?, ?, ?, ?, ?, ? || '-03-01')",
+        [(i, i, *row, row[0]) for i, row in enumerate(rows, start=1)],
     )
     accounts = sorted({(row[1], row[2]) for row in rows})
     con.executemany("INSERT INTO m_accounts (name, account_kind, open_date) VALUES (?, ?, '2020-01-01')", accounts)
@@ -55,10 +55,20 @@ def make(path: Path, version: str = V1, rows: Sequence[Row] = ROWS, operating: S
 
 
 class Rig:
-    def __init__(self, tmp: Path, now: datetime = NOW, rows: Sequence[Row] = ROWS, **more: Any) -> None:
+    def __init__(
+        self,
+        tmp: Path,
+        now: datetime = NOW,
+        rows: Sequence[Row] = ROWS,
+        build: Callable[[Path], None] | None = None,
+        **more: Any,
+    ) -> None:
         self.mirror = tmp / "mirror"
         self.mirror.mkdir()
-        make(self.mirror / GEN1, rows=rows, **more)
+        if build is None:
+            make(self.mirror / GEN1, rows=rows, **more)
+        else:
+            build(self.mirror / GEN1)
         publish(self.mirror, GEN1)
         self.workspace = tmp / "ws"
         self.folder = self.workspace / ".finzytrack" / "dashboards"
@@ -79,7 +89,9 @@ class Rig:
 
     def post(self, op: str, payload: dict[str, Any]) -> Any:
         app = client(create_app(lambda: self.container), raise_app_exceptions=False)
-        return app.request("POST", f"/api/w/{K}/ops/{op}", json=payload)
+        # escaped, so half a character (a lone surrogate) reaches the server as a client can send it
+        text, kind = json.dumps(payload), {"content-type": "application/json"}
+        return app.request("POST", f"/api/w/{K}/ops/{op}", content=text.encode("ascii"), headers=kind)
 
     def run(self, doc: dict[str, Any] | str, **more: Any) -> dict[str, Any]:
         """The answer's data for a document, or for an id."""
@@ -103,6 +115,16 @@ def sql(sid: str, text: str, **more: Any) -> dict[str, Any]:
 
 def fn(sid: str, name: str, *inputs: str, **args: Any) -> dict[str, Any]:
     return {"id": sid, "kind": "fn", "fn": name, "inputs": list(inputs), **({"args": args} if args else {})}
+
+
+def many_cells(rows: int, r: str = "x % 100", c: str = "x / 100") -> tuple[dict[str, Any], dict[str, Any]]:
+    """Steps that make a pivot of `rows` cells of 1; `r` and `c` say which row and column the row `x` is of."""
+    text = (
+        f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {rows})"  # noqa: S608 (ours)
+        f" SELECT 'r' || ({r}) AS r, 'c' || ({c}) AS c, 1 AS v FROM n"
+    )
+    args = {"rowField": "r", "columnField": "c", "valueField": "v"}
+    return sql("q", text, columns={"v": "number"}), fn("f", "pivot", "q", **args)
 
 
 CHART: dict[str, Any] = {"type": "chart", "chartType": "bar"}

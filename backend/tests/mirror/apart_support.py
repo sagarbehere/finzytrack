@@ -14,6 +14,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -26,6 +27,9 @@ from app.mirror.run_apart import Answer, RunSql
 from app.mirror.schema_only import Passed
 from app.platform.observability.events import SQL_CHILD_FAILED
 from tests.api.support import RecordingLog
+
+TODAY: Final = date(2026, 12, 31)
+"""The runs' civil day."""
 
 SOON: Final = 30.0
 """Seconds that are soon for a slow machine, and nothing beside what the statements below would take."""
@@ -54,7 +58,7 @@ def ask(run: RunSql, sql: str, **more: Any) -> Answer:
 
 
 def run_one(mirror: Path, sql: str, children: SqlChildren | None = None, **more: Any) -> Answer:
-    with RunSql(str(mirror), children or SqlChildren(), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, children or SqlChildren(), time.monotonic) as run:
         return ask(run, sql, **more)
 
 

@@ -27,6 +27,7 @@ from tests.mirror.apart_support import (
     MANY_VALUES,
     ONE_STEP,
     SOON,
+    TODAY,
     TOO_MANY_VALUES,
     answering,
     ask,
@@ -105,7 +106,7 @@ def test_a_statement_outside_the_allowlist_is_refused_here_too(mirror: Path, tem
 
 def test_one_process_runs_every_statement_of_a_run(mirror: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = record_children(monkeypatch)
-    with RunSql(str(mirror), SqlChildren(), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(), time.monotonic) as run:
         assert started == []  # nor any before the first
         for n in range(5):
             assert ask(run, f"SELECT {n} AS n") == QueryRows(("n",), ((n,),), None)
@@ -228,8 +229,8 @@ CUT = (
         (f"printf('%.*s', 5, {HINDI})", CUT),
         ("printf('%s', x'ff')", CUT),
         ("printf(x'2573ff', 'a')", CUT),
-        (f"printf('%s', {NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
-        (f"printf({NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
+        (f"printf('%s', {NOT_UTF8})", "printf, format or price_asof was given a text that is not valid UTF-8"),
+        (f"printf({NOT_UTF8})", "printf, format or price_asof was given a text that is not valid UTF-8"),
     ],
 )
 def test_a_text_cut_inside_a_character_says_so(mirror: Path, call: str, says: str) -> None:
@@ -248,7 +249,7 @@ def test_the_way_the_message_names_counts_characters(mirror: Path) -> None:
 def test_a_statement_past_its_time_costs_the_next_one_nothing(mirror: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started = record_children(monkeypatch)
     log = RecordingLog()
-    with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(log=log), time.monotonic) as run:
         assert ask(run, "SELECT 1 AS n") == QueryRows(("n",), ((1,),), None)
         assert ask(run, ONE_STEP, timeout_s=0.5) == NoAnswer("timeout")
         assert ask(run, "SELECT 2 AS n") == QueryRows(("n",), ((2,),), None)
@@ -260,7 +261,7 @@ def test_a_statement_past_its_time_costs_the_next_one_nothing(mirror: Path, monk
 
 def test_a_child_that_waited_is_still_watched(mirror: Path) -> None:
     """V3-F3: between two statements it has no time of its own, and the next one's is kept all the same."""
-    with RunSql(str(mirror), SqlChildren(), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(), time.monotonic) as run:
         assert ask(run, "SELECT 1 AS n") == QueryRows(("n",), ((1,),), None)
         child = run._child  # pyright: ignore[reportPrivateUsage]
         threading.Event().wait(0.2)  # several looks of the keeper's (`TICK_S`)
@@ -285,7 +286,7 @@ def test_a_text_that_is_not_utf8_is_the_statements_own_mistake(mirror: Path, sql
     """RT3-L2: SQLite quotes it in its message, which then is no text either; the child ended, and the card said "try
     again"."""
     log = RecordingLog()
-    with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(log=log), time.monotonic) as run:
         got = ask(run, sql)
         assert isinstance(got, QueryRefused)
         assert (got.reason, says in got.message) == ("invalid", True)
@@ -296,7 +297,7 @@ def test_a_text_that_is_not_utf8_is_the_statements_own_mistake(mirror: Path, sql
 
 
 def test_a_child_ended_between_two_statements_is_replaced(mirror: Path) -> None:
-    with RunSql(str(mirror), SqlChildren(), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(), time.monotonic) as run:
         assert ask(run, "SELECT 1 AS n") == QueryRows(("n",), ((1,),), None)
         child = run._child  # pyright: ignore[reportPrivateUsage]
         assert child is not None
@@ -311,7 +312,7 @@ def test_a_statement_that_needs_more_memory_than_a_run_may_use_is_an_error(mirro
         " FROM n"
     )
     log = RecordingLog()
-    with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(log=log), time.monotonic) as run:
         got = ask(run, hungry)
         assert got == QueryRefused("too_large", "The query needs more memory than one query of a dashboard may use.")
         assert ask(run, "SELECT 2 AS n") == QueryRows(("n",), ((2,),), None)
@@ -427,7 +428,7 @@ def test_a_statement_that_ends_its_process_is_its_own_error_alone(
     )
     boot(monkeypatch, crash)
     log = RecordingLog()
-    with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
+    with RunSql(str(mirror), TODAY, SqlChildren(log=log), time.monotonic) as run:
         assert ask(run, "SELECT 'crash'") == NoAnswer("failed")
         assert ask(run, "SELECT 1 AS n") == QueryRows(("n",), ((1,),), None)
     assert failures(log) == [("run", "ended")]

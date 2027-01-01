@@ -50,6 +50,13 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
+    ("app.recipes.usecases.contained", "Contained.run", "swallow"): (
+        1,
+        'the boundary around one card, step, parameter or file of the dashboards (S2524; the owner: "one broke '
+        'dashboard or widget should never take down the rest"): logged each time as `recipes.part_failed`, that part '
+        "answers an error naming no cause, and the others go on; `EndsAll` (told to stop, no mirror) passes through "
+        "(test_contained.py, test_contained_named.py)",
+    ),
     ("app.importing.rules.store", "_load", "swallow"): (
         1,
         "the YAML loader on one rule file of the workspace (S1509, BL-1500): ruamel.yaml raises many kinds on a "
@@ -151,6 +158,10 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "feeds the supervision table `Interrupted`, then re-raises",
     ),
+    ("app.mirror.prices", "PriceAsof.__call__", "reraise"): (
+        1,
+        "SQLite says only that a function raised: what it was is kept for the runner, which raises it again (S2527)",
+    ),
     ("app.mirror.files", "open_mirror", "swallow"): (
         1,
         "closes the connection; only the named outcomes become values (`NotAMirrorError`, `MemoryError`, a SQLite "
@@ -211,7 +222,7 @@ TEXT_MATCH: dict[tuple[str, str], str] = {
         "SQLite's own message for a call with too many values (no code of its own): it only chooses the words; a "
         "mismatch leaves SQLite's, still an error (S2514)"
     ),
-    ("app.mirror.query", "Printf.why"): (
+    ("app.mirror.query", "_raised"): (
         "Python's one message for a function of ours that failed, whatever it raised: it only chooses the words; a "
         "mismatch leaves Python's, still an error (S2514)"
     ),

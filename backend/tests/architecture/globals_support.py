@@ -57,6 +57,7 @@ RECORD_CALLS = frozenset(
         "WrongTool",
         "Preset",
         "Tuning",
+        "Source",
     }
 )
 

@@ -1,0 +1,25 @@
+; Synthetic. Beancount's `implicit_prices` makes prices of the postings' own; a written one stands on the same day.
+option "title" "Prices, by plugin"
+plugin "beancount.plugins.implicit_prices"
+
+2020-01-01 open Assets:Broker
+2020-01-01 open Assets:Cash
+2020-01-01 open Assets:Rupees
+
+2020-01-02 * "Bought"
+  Assets:Broker   10 VTI {100.00 USD}
+  Assets:Cash
+
+2020-01-03 price VTI 102.00 USD
+2020-01-03 * "Bought on a day with a written price"
+  Assets:Broker   10 VTI {101.00 USD}
+  Assets:Cash
+
+2020-01-04 * "Bought on a day with a later written price"
+  Assets:Broker   10 VTI {103.00 USD}
+  Assets:Cash
+2020-01-04 price VTI 104.00 USD
+
+2020-01-05 * "Changed money, at a total"
+  Assets:Rupees  1000 INR @@ 13 USD
+  Assets:Cash

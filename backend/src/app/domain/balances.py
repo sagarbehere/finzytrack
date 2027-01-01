@@ -26,6 +26,9 @@ sub-accounts** after a posting, with and without the pending `!` transactions) a
   accounts by name with its own figure in the commodities it holds money in, the terms of that sum, so the window
   lists them ("OldSavings, closed 2025-06-30, 12.40 EUR") without adding anything up.
 
+`own_figures` gives each account's own figure under a basis the caller names, whatever the account's kind: a dashboard's
+`balance` of an Income account is its balance (S2522).
+
 Every subtraction is in the context that never rounds (`app.domain.money.exact_context`); a zero is never `-0`.
 """
 
@@ -50,6 +53,7 @@ __all__ = [
     "Sums",
     "basis_of",
     "figures_of",
+    "own_figures",
     "per_commodity",
 ]
 
@@ -152,6 +156,23 @@ def figures_of(
     return Figures(basis, figures, _in_closed(below, children, held, basis))
 
 
+def own_figures(
+    accounts: Iterable[str], basis: Basis, held: Mapping[str, Sequence[HeldAt]], parent: Mapping[str, str | None]
+) -> dict[str, dict[str, Decimal]]:
+    """What each of `accounts` holds itself under `basis`, per commodity it or an account below it has a posting in
+    within that scope. `held` holds the sums of each of `accounts` and of its direct sub-accounts (one absent holds
+    nothing), `parent` every name's parent."""
+    children = _children(parent, held)
+    return {name: _itself(name, children, held, basis) for name in accounts}
+
+
+def _itself(
+    name: str, children: Mapping[str, Sequence[str]], held: Mapping[str, Sequence[HeldAt]], basis: Basis
+) -> dict[str, Decimal]:
+    mine = _scoped(held.get(name, ()), basis)
+    return _own(name, mine, children, held, basis) if children.get(name) else {c: u for c, (u, _) in mine.items()}
+
+
 def _children(parent: Mapping[str, str | None], held: Mapping[str, Sequence[HeldAt]]) -> dict[str, list[str]]:
     """Each account's direct sub-accounts that hold postings (only those count in a figure)."""
     out: dict[str, list[str]] = {}
@@ -218,8 +239,7 @@ def _in_closed(
     exact = exact_context()
     holding: list[tuple[str, dict[str, Decimal]]] = []
     for name in accounts:
-        mine = _scoped(held.get(name, ()), basis)
-        own = _own(name, mine, children, held, basis) if children.get(name) else {c: u for c, (u, _) in mine.items()}
+        own = _itself(name, children, held, basis)
         if any(v != Decimal(0) for v in own.values()):
             holding.append((name, own))
     if not holding:

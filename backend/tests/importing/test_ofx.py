@@ -709,7 +709,7 @@ def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch
     loaded, S1501)."""
     import builtins
     import socket
-    import urllib.request
+    import urllib.request  # noqa: TID251 (refused below, never used)
 
     def refuse(*_: object, **__: object) -> object:
         """The reader reached outside the file it was given."""
@@ -717,7 +717,7 @@ def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(socket, "socket", refuse)
     monkeypatch.setattr(socket, "create_connection", refuse)
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)  # noqa: TID251 (the ban's own reason)
     monkeypatch.setattr(builtins, "open", refuse)
     (line,) = lines(only(v1(bank(trn()))))
     assert line.amount == Decimal("-12.50")

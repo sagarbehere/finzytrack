@@ -214,10 +214,30 @@ def _issue(e: Any) -> DomainIssue:
     return DomainIssue(path=pointer(loc), message=str(e.get("msg", "")))
 
 
+def _unread(exc: HTTPException) -> str | None:
+    """Why the framework could not read a body as JSON (its 400 names no cause; BL-2502), or None for another error."""
+    if exc.status_code != 400:
+        return None
+    match exc.__cause__:
+        case RecursionError():
+            return "it is nested too deeply"
+        case UnicodeDecodeError():
+            return "it is not UTF-8 text"
+        case ValueError():  # Python's own limit on a whole number's digits; a syntax error is a validation error
+            return "it holds a number too long to read"
+        case _:
+            return None
+
+
 async def on_http_error(request: Request, exc: Exception) -> JSONResponse:
     """The router's own refusals: no route for this path (404) or method (405) is `ROUTE_NOT_FOUND`; any other HTTP
     exception is not something our code raises, so it is `INTERNAL`."""
     ctx = context_of(request)
+    if isinstance(exc, HTTPException) and (why := _unread(exc)) is not None:
+        issue = DomainIssue(path="/body", message=f"The request's body cannot be read: {why}.")
+        err = DomainError(ErrorCode.VALIDATION_FAILED, issues=(issue,))
+        spec = _registry(ErrorCode.VALIDATION_FAILED)
+        return _response(spec, ctx.request_id, ctx, err, saves=saves_ledger(request.scope))
     if isinstance(exc, HTTPException) and exc.status_code in (404, 405):
         return _response(_registry(ErrorCode.ROUTE_NOT_FOUND), ctx.request_id, ctx, None)
     return _internal(ctx, exc, request.scope)

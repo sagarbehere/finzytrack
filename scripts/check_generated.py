@@ -83,6 +83,30 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The dashboards' `ledger` step's oracle (S2522; INV-02): Beancount's own sums for each step of its cases
+    # (backend/tests/recipes/test_ledger_oracle.py), over the balances oracle's ledgers.
+    "corpora/vectors/ledger_step/ledger_step.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_ledger_step_vectors.py", "--stdout"],
+        [
+            "scripts/oracle/gen_ledger_step_vectors.py",
+            "corpora/vectors/ledger_step/",
+            "corpora/vectors/balances/",
+            "engine/uv.lock",
+        ],
+    ),
+    # The price lookup's oracle (S2527; L3-12; INV-02): Beancount's own price of every pair on every day of its ledgers
+    # (backend/tests/domain/test_prices.py), and the order of its price entries, which the mirror's rows must keep
+    # (backend/tests/mirror/test_prices_real_mirror.py).
+    "corpora/vectors/prices/prices.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_prices_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_prices_vectors.py", "corpora/vectors/prices/", "engine/uv.lock"],
+    ),
+    # The oracle of the dashboard functions that sum (S2526; INV-02): Beancount's own sums behind each of its random
+    # calls, over a random ledger the same script writes (backend/tests/recipes/test_sums_oracle.py).
+    "corpora/vectors/sums/sums.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_sum_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_sum_vectors.py", "corpora/vectors/sums/", "engine/uv.lock"],
+    ),
     # The lots oracle (S3000; I-investments D1, [T5]; INV-02): Beancount's own inventory per account at the end of
     # each day, which the lots folded from the mirror must equal (backend/tests/investments/test_lots_oracle.py).
     "corpora/vectors/lots/lots.json": (
