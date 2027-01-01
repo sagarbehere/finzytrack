@@ -108,14 +108,17 @@ BAD_REQUEST_TEXT: Final = (
     "Beancount would not read this as the change asked for. Check the account and commodity names (no invisible "
     "characters), the amounts and the texts."
 )
-STATED: Final[dict[tuple[str, str], str]] = {
-    ("plan", "negative_price"): "A price cannot be negative.",
-    ("plan", "units_left_out"): "A total price (@@) or a cost needs the units written.",
-    ("plan", "zero_under_total"): "A total price or cost cannot be spread over zero units.",
-}
+NEGATIVE_PRICE_TEXT: Final = "A price cannot be negative."
+UNITS_LEFT_OUT_TEXT: Final = "A total price (@@) or a cost needs the units written."
+ZERO_UNDER_TOTAL_TEXT: Final = "A total price or cost cannot be spread over zero units."
+STATED: Final[tuple[tuple[tuple[str, str], str], ...]] = (
+    (("plan", "negative_price"), NEGATIVE_PRICE_TEXT),
+    (("plan", "units_left_out"), UNITS_LEFT_OUT_TEXT),
+    (("plan", "zero_under_total"), ZERO_UNDER_TOTAL_TEXT),
+)
 """S1079 (BL-1195): the posting shapes the engine refuses with their own reason before Beancount's read-back, each in
 our words for a non-native reader (A-transactions B.2.2's `TRANSACTION_NOT_READ`)."""
-STATED_TEXTS: Final = frozenset(STATED.values())
+STATED_TEXTS: Final = frozenset({NEGATIVE_PRICE_TEXT, UNITS_LEFT_OUT_TEXT, ZERO_UNDER_TOTAL_TEXT})
 """The words of a stated reason: `app.transactions.propose` keeps such an issue on the transaction it names, and
 never the generic text, which states no reason."""
 SHAPED: Final = frozenset({"txn.batch", "txn.add"})
@@ -272,8 +275,10 @@ def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
     if (step, reason) == BAD_REQUEST:
         return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=BAD_REQUEST_TEXT),)))
-    if mutator in SHAPED and (words := STATED.get((step, reason))) is not None:
-        return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=words),)))
+    if mutator in SHAPED:
+        for pair, words in STATED:
+            if (step, reason) == pair:
+                return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=words),)))
     if step in TEXT_STEPS and reason not in NOT_RUN:
         return _not_prepared(ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE, ContractStepDetails(step))
     return _not_prepared(ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails(step))
