@@ -7,6 +7,10 @@ figures the definitions give, written here from the specs and apart from the pro
   0 in a currency in which nothing is valued. And "a holding with no price counts at **cost**": the cost of
   the units held. Where a part of them has no recorded cost, that is not known (meaning 3), so the holding has neither,
   and is listed in its own commodity (B-core Part A, "with neither"): its units, all of them.
+- *A holding some of whose units have no recorded cost* is valued whole (the owner, 2027-01-01, "as recommended for
+  both": "All units get one price, and the cost shows as "—""): in the currency its lots were paid in when that is one
+  alone with a price in it, else by the newest price.
+- *The rate of a pair somebody names* (the currency paid in) is the newer of its two directions, the direct on one day.
 - *A price of a commodity* is a `price` line of it. The inverse is a way to read a rate of a pair somebody asks for, or
   of money; a line that prices another holding is none of this one's. So "the newest price" walks the lines
   (`stated`), and asks Beancount's price map nothing.
@@ -66,6 +70,9 @@ KINDS = {
     "nothing held": "Beancount keeps positions whose units come to 0, with a cost",
 }
 SHAPES = {
+    "some units without a cost, beside lots paid in several currencies": "split by them, the order of purchases counted",
+    "some units without a cost, beside a lot paid in another holding": "whose price in it says what it is worth",
+    "lots paid in two, one of them another holding": "each by its own, all their costs known",
     "no price, and some units without a cost": "lots valued at cost would be more units, or fewer, than are held",
     "a newer line prices the other holding of the pair": "read the other way round it would be the newest price",
     "cash spent to nothing on what is valued in another currency": "a 0 beside the cost would read as a total loss",
@@ -92,7 +99,7 @@ DAYS = {
         "2026-12-12",
     ),
 }
-SEED = 2537
+SEED = 2542
 DRAWN = {"one": ("USD",), "two": ("USD", "EUR"), "three": ()}
 """Their default currencies, in their order."""
 ENTRIES = 180
@@ -153,6 +160,20 @@ class Ledger:
                     found[e.currency] = (e.date, place, Decimal(1) / e.amount.number)
         return found
 
+    def rate(self, code: str, currency: str, day: datetime.date) -> tuple[datetime.date, Decimal] | None:
+        """What one `code` is in `currency`, the pair being named."""
+        direct = [e for e in self.lines if (e.currency, e.amount.currency) == (code, currency) and e.date <= day]
+        inverse = [
+            e
+            for e in self.lines
+            if (e.currency, e.amount.currency) == (currency, code) and e.date <= day and e.amount.number != 0
+        ]
+        # of one day the last line written, but of an inverse day's several lines the last of them is its price
+        by_day = {e.date: e.amount.number for e in inverse}
+        if direct and (not by_day or direct[-1].date >= max(by_day)):
+            return direct[-1].date, direct[-1].amount.number
+        return (max(by_day), Decimal(1) / by_day[max(by_day)]) if by_day else None
+
     def newest(self, code: str, day: datetime.date) -> tuple[str, datetime.date, Decimal]:
         """The price of the newest day of `stated`, which has one."""
         found = self.stated(code, day)
@@ -189,40 +210,50 @@ class Ledger:
         if some_unknown:
             kinds.add("no recorded cost")
         paid_in = {p.cost.currency for p in held if p.cost is not None}
-        stated = self.stated(code, day)
-        if not stated and some_unknown:
-            if paid_in:
-                self.shapes.add("no price, and some units without a cost")
-            one = {"in": code, "value": units, "paid": paid_in, "cost": None, "gain": None, "money": False}
-            return [one | {"priced": False}], kinds
+        others = paid_in - MONEY
+        if some_unknown and len(paid_in) > 1:
+            self.shapes.add("some units without a cost, beside lots paid in several currencies")
+        if some_unknown and others:
+            self.shapes.add("some units without a cost, beside a lot paid in another holding")
+        if not some_unknown and others and len(paid_in) > 1:
+            self.shapes.add("lots paid in two, one of them another holding")
+        priced = bool(self.stated(code, day))
+        if some_unknown:
+            held_by: list[tuple[str | None, Decimal, Decimal | None]] = [
+                (next(iter(paid_in)) if len(paid_in) == 1 else None, units, None)
+            ]
+        else:
+            held_by = [(p.cost.currency, p.units.number, exact(p.units.number, p.cost.number)) for p in held]
         parts: list[dict[str, Any]] = []
-        for p in held:
-            paid = p.cost.currency if p.cost is not None else None
-            asked = paid or (next(iter(paid_in)) if len(paid_in) == 1 else None)
-            cost = exact(p.units.number, p.cost.number) if p.cost is not None else None
-            one = {
-                "paid": {paid} if paid else set(),
-                "cost": None if some_unknown else cost,
+        for asked, number_of, cost in held_by:
+            one: dict[str, Any] = {
+                "paid": paid_in if some_unknown else {asked},
+                "cost": cost,
                 "gain": None,
                 "money": False,
             }
             parts.append(one)
-            if not stated:
-                kinds.add("valued at cost")
-                one |= {"in": paid, "value": cost, "priced": False, "at_cost": True}
-                continue
-            if asked in stated:
-                currency = asked
-                on, _, number = stated[asked]
-            else:
+            rate = self.rate(code, asked, day) if asked else None
+            if rate is not None:
+                currency, (on, number) = asked, rate
+            elif priced:
                 currency, on, number = self.newest(code, day)
-                if p.cost is not None:
+                if paid_in:
                     kinds.add("priced in another currency")
-            value = exact(p.units.number, number)
+            elif cost is not None:
+                kinds.add("valued at cost")
+                one |= {"in": asked, "value": cost, "priced": False, "at_cost": True}
+                continue
+            else:
+                if paid_in:
+                    self.shapes.add("no price, and some units without a cost")
+                one |= {"in": code, "value": number_of, "priced": False}
+                continue
+            value = exact(number_of, number)
             one |= {"in": currency, "value": value, "priced": True, "day": on}
-            if p.cost is None:
+            if cost is None:
                 kinds.add("no recorded cost, priced")
-            elif not some_unknown and currency == paid:
+            elif currency == asked:
                 one["gain"] = added([value, cost.copy_negate()])
         return parts, kinds
 
@@ -283,7 +314,7 @@ def inventory_of(value: Any) -> Money:
 
 def differs(theirs: Money, ours: Money) -> bool:
     """Beancount works in 28 digits; these are exact."""
-    return theirs.keys() != ours.keys() or any(abs(theirs[c] - ours[c]) > Decimal("1e-20") for c in ours)
+    return theirs.keys() != ours.keys() or any(abs(theirs[c] - ours[c]) > Decimal("1e-20") * max(1, abs(ours[c])) for c in ours)
 
 
 def answers(
@@ -440,6 +471,8 @@ def drawn(rng: random.Random, operating: tuple[str, ...]) -> str:
         units = Decimal(rng.randrange(1, 90_000)) / rng.choice([1, 10, 1000, 10000])
         each = Decimal(rng.randrange(0, 30_000)) / 100
         paid = rng.choice(["USD", "USD", "USD", "EUR", "INR"])
+        if rng.random() < 0.15:  # paid in another holding, a coin for a coin
+            paid = rng.choice([one for one in codes if one not in (code, never)])
         key = (account, code)
         what = rng.random()
         if what < 0.30:
@@ -451,6 +484,7 @@ def drawn(rng: random.Random, operating: tuple[str, ...]) -> str:
             if form < 0.15:  # a pair of two holdings, in time written both ways
                 other = rng.choice([one for one in codes if one not in (code, never, "EEE")])
                 if (other, day) not in priced:
+                    priced.add((other, day))
                     lines.append(f"{day} price {code} {number + 1} {other}")
                 continue
             if form < 0.22 and code == "DDD":  # money priced in it
@@ -549,6 +583,12 @@ def vectors() -> tuple[dict[str, Any], dict[str, str]]:
         }
         made += steps(ledger, name, rng, STEPS, seen)
         if name == "hand":
+            turned = [one for one in found if one["account"] in ("Assets:Coin", "Assets:Nioc")]
+            if {json.dumps(one["figures"]) for one in turned if one["day"] == "2024-08-31"} != {
+                '{"ETH": "- - - - - ? -", "USD": "- - - - - ? -", "XRP": "3 False False 0 - ? -"}'
+            }:
+                msg = f"the owner's example is 3 XRP and no amount, in both orders: {turned}"
+                raise SystemExit(msg)
             spent = {"measure": list(MEASURES), "by": ["account"], "as_of": "2024-06-30"}
             spent["accounts"] = {"kind": ["Assets"], "under": ["Assets:Spent"]}
             made.append({"ledger": name, "spec": spent, "rows": rows_of(ledger, spent, seen)})

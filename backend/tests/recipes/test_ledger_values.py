@@ -116,14 +116,97 @@ def test_values_of_different_days_are_never_added(r: Rig, measure: str) -> None:
 
 
 def test_a_function_that_adds_gains_says_what_it_leaves_out(tmp_path: Path) -> None:
-    """A partly known gain must not read as a whole one: the step gives none, and a sum of its rows says so."""
+    """A partly known gain must not read as a whole one: the step gives none, and neither does a sum of its rows (S2526
+    gave the known part until the owner's answer of 2027-01-01, "as recommended for both")."""
     legs = [("Assets:A", "2", "VTI", cost("200 USD")), ("Assets:B", "1", "VTI")]
     r = held(tmp_path, *legs, prices=PRICES)
     gains = step(measure="unrealized_gain", by=["account"])
     assert table(r.card(gains), "account", "unrealized_gain") == [("Assets:A", "100.00"), ("Assets:B", None)]
     assert table(r.card(step(measure="unrealized_gain")), "unrealized_gain") == [(None,)]
     got = r.card(gains, fn("sum", "groupBy", "main", key="currency", sum=["unrealized_gain"]))
-    assert [said(one) for one in got["issues"]] == ["Empty amounts, left out of the totals: 1."]
+    assert table(got, "unrealized_gain") == [(None,)]
+    assert [said(one) for one in got["issues"]] == [
+        "Empty amounts: 1. A total of costs or gains with one is empty too; any other leaves them out."
+    ]
+
+
+HIS = [
+    ("Assets:A", "10", "VTI", cost("100 USD")),
+    ("Assets:B", "0.5", "BTC"),
+]
+"""The owner's example: 10 VTI bought for 1,000 USD and 0.5 BTC with no recorded cost, worth 1,100 and 30,000 USD."""
+ADDED = {"value": "31100.0", "cost": None, "unrealized_gain": None}
+
+
+@pytest.mark.parametrize("measure", ALL)
+def test_an_added_cost_or_gain_is_not_known_when_one_of_them_is_not(tmp_path: Path, measure: str) -> None:
+    """The owner, 2027-01-01, "as recommended for both": 31,100, and no 1,000 and no 100, by every way of adding; and a
+    column's new name changes nothing."""
+    r = held(tmp_path, *HIS, prices=("2026-02-01 VTI 110 USD", "2026-02-01 BTC 60000 USD"))
+    rows = step(measure=ALL, by=["account"])
+    want, known = ADDED[measure], {"value": "1100", "cost": "1000", "unrealized_gain": "100"}[measure]
+    notes = [] if want else ["UNKNOWN_LEFT_OUT"]
+    assert table(r.card(step(measure=ALL)), measure) == [(want,)]
+    group = r.card(rows, fn("f", "groupBy", "main", key="currency", sum=[measure]))
+    assert (table(group, measure), codes(group)) == ([(want,)], notes)
+    total = r.card(rows, fn("f", "appendTotal", "main", field=measure, labelField="account"))
+    assert (table(total, "account", measure)[0], table(total, "account", measure)[-1]) == (
+        ("Assets:A", known),
+        ("Total", want),
+    )
+    name = f"cumulative{measure[:1].upper()}{measure[1:]}"
+    running = r.card(rows, fn("f", "runningSum", "main", fields=[measure]))
+    assert (table(running, name), codes(running)) == ([(known,), (want,)], notes)
+    (tmp_path / "turned").mkdir()
+    turned = [("Assets:B", *HIS[0][1:]), ("Assets:A", *HIS[1][1:])]
+    other = held(tmp_path / "turned", *turned, prices=("2026-02-01 VTI 110 USD", "2026-02-01 BTC 60000 USD"))
+    running = other.card(rows, fn("f", "runningSum", "main", fields=[measure]))
+    assert table(running, name)[-1] == (want,), "once not known, never known again"
+
+
+@pytest.mark.parametrize("measure", ALL)
+def test_a_pivots_totals_of_costs_and_gains_are_not_known_either(tmp_path: Path, measure: str) -> None:
+    r = held(tmp_path, *HIS, prices=("2026-02-01 VTI 110 USD", "2026-02-01 BTC 60000 USD"))
+    made = fn("f", "pivot", "main", rowField="account", columnField="currency", valueField=measure)
+    table_of = card("p", step(measure=ALL, by=["account"]), made, visualization={"type": "pivot"})
+    [got] = r.run(board(table_of))["widgets"]
+    found = got["frame"]["pivot"]
+    assert [one["total"] for one in found["totals"]] == [ADDED[measure]]
+    assert [one["cells"][0]["value"] for one in found["totals"]] == [ADDED[measure]]
+    assert {one["key"]: one["total"] for one in found["rows"]}["Assets:A"] is not None
+
+
+def test_a_value_empty_in_one_row_leaves_the_others_added(tmp_path: Path) -> None:
+    """All other sums still total what is known: 100 USD in one account, and in the other what was paid in USD alone."""
+    legs = [("Assets:A", "2", "VXUS", cost("100 USD")), ("Assets:B", "100.00", "USD")]
+    r = held(tmp_path, *legs, prices=("2026-02-01 VXUS 90 EUR",))
+    got = r.card(step(measure=ALL, by=["account"]), fn("f", "groupBy", "main", key="currency", sum=ALL))
+    assert sorted(table(got, "currency", *ALL)) == [("EUR", "180", None, None), ("USD", "100.00", "300.00", None)]
+
+
+def test_costs_and_gains_all_known_add_up_as_any_amount(tmp_path: Path) -> None:
+    """value - cost = gain in every row that shows all three."""
+    legs = [("Assets:A", "10", "VTI", cost("100 USD")), ("Assets:B", "1", "BTC", cost("50000 USD"))]
+    r = held(tmp_path, *legs, prices=("2026-02-01 VTI 110 USD", "2026-02-01 BTC 60000 USD"))
+    got = r.card(step(measure=ALL, by=["account"]), fn("f", "groupBy", "main", key="currency", sum=ALL))
+    assert (table(got, *ALL), codes(got)) == ([("61100", "51000", "10100")], [])
+
+
+def test_an_empty_cost_is_never_taken_for_none(tmp_path: Path) -> None:
+    """A stated limit, on the safe side: 2 VXUS paid in USD and priced in EUR have an empty cost in their EUR row, for
+    none of it is in EUR, and the frame does not say which kind of empty that is. Cost alone has no such row."""
+    legs = [("Assets:A", "2", "VXUS", cost("100 USD")), ("Assets:B", "1", "VTI", cost("80 EUR"))]
+    r = held(tmp_path, *legs, prices=("2026-02-01 VXUS 90 EUR", "2026-02-01 VTI 95 EUR"))
+    add = fn("f", "groupBy", "main", key="currency", sum=["cost"])
+    whole = r.card(step(measure=ALL, by=["account"]), add)
+    assert sorted(table(whole, "currency", "cost")) == [("EUR", None), ("USD", "200")]
+    values = r.card(step(measure=ALL, by=["account"]), fn("f", "groupBy", "main", key="currency", sum=["value"]))
+    assert (sorted(table(values, "currency", "value"), key=str), codes(values)) == (
+        [("EUR", "275"), ("USD", None)],
+        ["UNKNOWN_LEFT_OUT"],
+    )
+    alone = r.card(step(measure="cost", by=["account"]), add)
+    assert (sorted(table(alone, "currency", "cost")), codes(alone)) == ([("EUR", "80"), ("USD", "200")], [])
 
 
 def test_a_pending_entry_counts_and_a_closed_accounts_holdings_too(tmp_path: Path) -> None:

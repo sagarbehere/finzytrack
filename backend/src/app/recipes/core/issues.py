@@ -355,7 +355,7 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "note",
-                "Empty amounts, left out of the totals: {count}.",
+                "Empty amounts: {count}. A total of costs or gains with one is empty too; any other leaves them out.",
                 "An empty amount is not known, such as the gain of a holding with no recorded cost, or there is none in"
                 " that currency.",
             )

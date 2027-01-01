@@ -136,6 +136,8 @@ class MeasuredColumn:
     counts one posting in several rows."""
     period: bool = False
     """Whether its cells say which period a row is of."""
+    whole: bool = False
+    """Whether a sum with an empty amount in it is not known either: a cost's and a gain's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -686,7 +688,7 @@ class _Waiting:
     holds: list[frozenset[Holding]] = field(default_factory=list[frozenset[Holding]])
     """What is held in each period, one set for as long as it stays the same."""
     ever: dict[Holding, set[Group]] = field(default_factory=dict[Holding, set[Group]])
-    """The groups a holding was ever valued or paid in."""
+    """The groups a holding was ever valued in; those it was paid in are there whenever it is held."""
     rows: int = 0
 
     def held(self, parts: Iterable[tuple[Head, Part]]) -> None:
@@ -695,8 +697,7 @@ class _Waiting:
         for head, part in parts:
             one = (part.account, part.commodity)
             seen.add(one)
-            codes = part.paid_in if part.value is None else (*part.paid_in, part.currency)
-            self.ever.setdefault(one, set()).update((*head, code) for code in codes)
+            self.ever.setdefault(one, set()).add((*head, part.currency))
         now = frozenset(seen)
         self.holds.append(self.holds[-1] if self.holds and self.holds[-1] == now else now)
 
@@ -781,7 +782,7 @@ def _columns(ask: Ask, kinds: Kinds) -> tuple[MeasuredColumn, ...]:
             continue
         day = None if ask.every is None else "period_to"  # without a series every row is of the one day
         if measure != "balance":
-            out.append(MeasuredColumn(measure, "money", "currency", day))
+            out.append(MeasuredColumn(measure, "money", "currency", day, whole=measure != "value"))
             if measure == "value":
                 out += [MeasuredColumn("priced", "bool"), MeasuredColumn("valued_at_cost", "bool")]
                 out.append(MeasuredColumn("valued_at_cost_count", "number", adds="never"))  # as closed_accounts

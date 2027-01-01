@@ -123,8 +123,8 @@ class Amounts:
         return None if self.day is None else row[self.day]
 
     def sum(self, rows: Iterable[Row]) -> Cell:
-        """The exact sum of the amounts known, rows of one currency given; None when none is known. Balances of two
-        days are refused (`NotAdditive`)."""
+        """The exact sum of the amounts known, rows of one currency given; None when none is known, or one of a column
+        that is `whole` is not. Balances of two days are refused (`NotAdditive`)."""
         rows = list(rows)
         self.the_day(rows)
         return self.added([row[self.at] for row in rows])
@@ -141,6 +141,9 @@ class Amounts:
         return next(iter(days), None)
 
     def added(self, cells: Iterable[Cell]) -> Cell:
+        cells = list(cells)
+        if self.column.whole and any(cell is None for cell in cells):
+            return None
         known = [
             cell if isinstance(cell, str) else Decimal(cell)  # exact: an int or a Decimal, for no cell is a float
             for cell in cells

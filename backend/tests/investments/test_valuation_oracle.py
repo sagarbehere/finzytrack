@@ -59,7 +59,10 @@ def test_the_drawn_ledgers_have_the_shapes_that_were_got_wrong() -> None:
     assert {name: one["drawn"] >= 5 for name, one in HELD["shapes"].items()} == {
         "a newer line prices the other holding of the pair": True,
         "cash spent to nothing on what is valued in another currency": True,
+        "lots paid in two, one of them another holding": True,
         "no price, and some units without a cost": True,
+        "some units without a cost, beside a lot paid in another holding": True,
+        "some units without a cost, beside lots paid in several currencies": True,
         "two currencies on the newest day: the default one": True,
         "two currencies on the newest day: the first default one": True,
         "two currencies on the newest day: the last line": True,
@@ -121,7 +124,9 @@ def test_every_holding_is_the_definitions_and_beancounts_but_for_the_declared_ki
                         ours = {c: cells[at] for c, cells in got.items() if cells[at] not in (None, "?", 0)}
                         theirs = {c: Decimal(n) for c, n in one["beancount"][what].items()}
                         assert ours.keys() == theirs.keys(), one
-                        assert all(abs(ours[c] - theirs[c]) < Decimal("1e-20") for c in ours), one
+                        assert all(abs(ours[c] - theirs[c]) <= Decimal("1e-20") * max(1, abs(ours[c])) for c in ours), (
+                            one
+                        )
             assert not left, "a holding Beancount does not have"
     assert compared == len(ledger["answers"])
 

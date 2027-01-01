@@ -13,14 +13,14 @@ booking NONE).
 **The value** is units x price on the day, exact, in the currency the holding was paid in (the owner, 2027-01-01:
 "2. A"). The price is `PriceIndex`'s: the last on or before the day, written either way, as written at 0 too:
 - each lot goes by its own cost's currency, as in Beancount, so a holding paid in two has a figure in each;
-- units without a cost beside lots go by the lots' currency, when those have one alone;
+- a holding some of whose units have no recorded cost is one: all its units at one price (the owner, 2027-01-01: "as
+  recommended for both"), in the currency its lots were paid in when that is one alone;
 - with no price in it, or no currency paid in, the newest price the ledger states (`PriceIndex.newest_on`). Of several
   currencies priced on that day, the ledger's first default currency among them, else the one whose line comes last
   (the owner, 2027-01-01: "as recommended for all 3");
 - with no price at all, the lots' cost, `valued_at_cost`; with no cost known either, the units in the commodity itself,
-  neither `priced` nor at cost. Never 0, and never left out. A holding with some units without a cost has no cost that
-  is known (below), so it is all its units in itself: 10 bought at 50 USD and 9 sold without `{}` are 1 unit, and its
-  lots' 500 USD are not its value.
+  neither `priced` nor at cost. Never 0, and never left out. So 10 bought at 50 USD and 9
+  sold without `{}` are 1 unit, and the lots' 500 USD are not its value.
 
 **The cost** is the lots' (Beancount's booking), in the currency paid in; units without one have an unknown cost, never
 0, and so has a holding that has some beside its lots: what was paid is then not for the units held. A cost of 0 is a
@@ -38,7 +38,7 @@ kind in `tests/investments/test_valuation_oracle.py`.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Context, Decimal
 
@@ -190,24 +190,14 @@ class Holdings:
                 Part(account, commodity, None, commodity, held[currency].cost, (currency,), None, priced=False)
                 for currency in paid
             ]
-        alone = paid[0] if len(paid) == 1 else None
-        parts = [
-            self._part(
-                account,
-                commodity,
-                day,
-                one.units,
-                None if currency is None or one.unnumbered else one.cost,
-                currency,
-                alone if currency is None else currency,
-            )
+        if len(paid) < len(held):
+            alone = paid[0] if len(paid) == 1 else None
+            return [self._part(account, commodity, day, units, None, paid, alone)]
+        return [
+            self._part(account, commodity, day, one.units, None if one.unnumbered else one.cost, (currency,), currency)
             for currency, one in held.items()
+            if currency is not None
         ]
-        if len(parts) == len(paid):
-            return parts
-        if not parts[0].priced:  # no price at all: so for every part
-            return [Part(account, commodity, units, commodity, None, paid, None, priced=False)]
-        return [replace(part, cost=None, gain=None) for part in parts]  # the lots' cost is of other units than are held
 
     def _part(
         self,
@@ -216,24 +206,24 @@ class Holdings:
         day: date,
         units: Decimal,
         cost: Decimal | None,
-        cost_currency: str | None,
-        paid_in: str | None,
+        paid_in: tuple[str, ...],
+        asked: str | None,
     ) -> Part:
-        costs = () if cost_currency is None else (cost_currency,)
-        currency = paid_in
-        price = None if paid_in is None else self._prices().price_on(commodity, paid_in, day)
+        """`units` at one price: in `asked`, the currency paid in, when there is one in it, else the newest."""
+        currency = asked
+        price = None if asked is None else self._prices().price_on(commodity, asked, day)
         if price is None:
             newest = self._prices().newest_on(commodity, day, self._is_money, self._default)
             currency, price = (None, None) if newest is None else newest
         if price is not None and currency is not None:
             value = self._exact.multiply(units, price.number)
-            gain = self._exact.subtract(value, cost) if cost is not None and currency == cost_currency else None
+            gain = self._exact.subtract(value, cost) if cost is not None and currency == asked else None
             return Part(
-                account, commodity, value, currency, cost, costs, gain, priced=True, price_date=price.price_date
+                account, commodity, value, currency, cost, paid_in, gain, priced=True, price_date=price.price_date
             )
-        if cost is not None and cost_currency is not None:
-            return Part(account, commodity, cost, cost_currency, cost, costs, None, priced=False, valued_at_cost=True)
-        return Part(account, commodity, units, commodity, cost, costs, None, priced=False)
+        if cost is not None and asked is not None:
+            return Part(account, commodity, cost, asked, cost, paid_in, None, priced=False, valued_at_cost=True)
+        return Part(account, commodity, units, commodity, cost, paid_in, None, priced=False)
 
 
 @dataclass(slots=True)

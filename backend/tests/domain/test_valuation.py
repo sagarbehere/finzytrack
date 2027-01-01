@@ -121,14 +121,49 @@ def test_units_without_a_cost_beside_lots_go_by_the_lots_currency() -> None:
     assert not got["USD"].no_cost
 
 
-def test_units_without_a_cost_beside_lots_of_two_currencies_take_the_newest_price() -> None:
+@pytest.mark.parametrize("turned", [False, True])
+def test_units_without_a_cost_beside_lots_of_two_currencies_make_one_figure(turned: bool) -> None:
+    """The owner, 2027-01-01, "as recommended for both": all 13 units at one price, the newest, whatever their lots were
+    paid in and in whatever order, and no cost known in any of the currencies."""
     prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 95 EUR", "2026-02-04 VTI 80 GBP")
-    got = worth(prices, at("10", "100 USD"), at("4", "90 EUR"), at("1"))
-    values = {code: (three(one), one.no_cost) for code, one in got.items()}
-    assert values == {
-        "USD": (("1100", None, None), False),
-        "EUR": (("380", None, None), False),
-        "GBP": (("80", None, None), False),
+    bought = [at("10", "100 USD"), at("4", "90 EUR")]
+    found = parts(prices, *(reversed(bought) if turned else bought), at("-1"))
+    assert [(part.value, part.currency, part.cost, part.gain) for part in found] == [(1040, "GBP", None, None)]
+    got = totals(found)
+    assert {code: (three(one), one.no_cost) for code, one in got.items()} == {
+        "GBP": (("1040", None, None), False),
+        "USD": ((None, None, None), False),
+        "EUR": ((None, None, None), False),
+    }
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_lot_paid_in_a_coin_makes_no_order_of_purchases_count(turned: bool) -> None:
+    """V2-F1, R2-F2, as the owner was asked it: 2 BTC bought with ETH, 10 at 50,000 USD, 9 sold without saying which,
+    and ETH priced in BTC. 3 BTC, and never 500,000 USD."""
+    bought = [at("2", "20 ETH", "BTC"), at("10", "50000 USD", "BTC")]
+    postings = [*(reversed(bought) if turned else bought), at("-9", code="BTC")]
+    [one] = parts(index("2026-03-10 ETH 0.05 BTC"), *postings)
+    assert (one.value, one.currency, one.cost, one.unpriced, one.valued_at_cost) == (3, "BTC", None, True, False)
+    [priced] = parts(index("2026-03-10 ETH 0.05 BTC", "2026-01-09 BTC 60000 USD"), *postings)
+    assert (priced.value, priced.currency, priced.price_date) == (180000, "USD", date(2026, 1, 9))
+
+
+def test_all_lots_paid_in_one_currency_with_a_price_still_choose_it() -> None:
+    """\"2. A\" holds for such a holding too, a coin it was paid in included, and by an inverse."""
+    newer = index("2026-02-02 BTC 110 USD", "2026-02-03 BTC 95 EUR", "2026-02-04 ETH 0.05 BTC")
+    for bought, currency, value in ((at("2", "100 USD", "BTC"), "USD", 110), (at("2", "20 ETH", "BTC"), "ETH", 20)):
+        [one] = parts(newer, bought, at("-1", code="BTC"))
+        assert (one.value, one.currency, one.cost) == (value, currency, None)
+
+
+def test_lots_that_all_have_a_cost_stay_apart_one_of_them_without_a_price() -> None:
+    """A holding whose units all have a cost is unchanged: paid in ETH, 2 BTC go by ETH; paid in USD, by USD."""
+    prices = index("2026-02-02 BTC 60000 USD", "2026-03-10 ETH 0.05 BTC")
+    got = worth(prices, at("2", "20 ETH", "BTC"), at("10", "50000 USD", "BTC"))
+    assert {code: three(one) for code, one in got.items()} == {
+        "ETH": ("40", "40", "0"),
+        "USD": ("600000", "500000", "100000"),
     }
 
 

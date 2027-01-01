@@ -111,5 +111,38 @@
 - Population: 1385 holdings and balances against bean-query, 648 the same; the others by kind (one may be of several): money held at cost 12, no recorded cost 538, no recorded cost, priced 365, nothing held 11, priced in another currency 102, valued at cost 104. Shapes in the drawn ledgers: a newer line prices the other holding of the pair 8, no price, and some units without a cost 132, two currencies on the newest day: the default one 16, two currencies on the newest day: the first default one 9, two currencies on the newest day: the last line 25. 120 random steps.
 - New regexes, dependencies: none. Contracts: the catalog's text of `value`.
 
+## Verifier, round 2
+- Round 2, head 27e2e53b: the verifier FAIL (1 High), the finance red team FAIL (2 High, one the same).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1, R2-F2 | High | b | A holding with lots paid in two currencies beside units without a cost was judged by its first lot: 500,000 USD or 3 BTC by the order of the purchases. It is one part, all its units at one price, its cost not known: `test_valuation.py::test_a_lot_paid_in_a_coin_makes_no_order_of_purchases_count`. |
+| R2-F1 | High | b | Money an account held once read 0.00 beside a cost in its currency. 0 is nothing held, for money too: `test_ledger_values.py::test_cash_spent_to_nothing_is_no_value_of_0`. |
+| R2-F3 | Medium | b | The functions' sums brought back the partial cost the step leaves unknown. A cost's or a gain's total is not known either: `test_an_added_cost_or_gain_is_not_known_when_one_of_them_is_not`. |
+| R2-F4 | Medium | b | `zeros: "keep"` said 0 USD of a holding worth 900 EUR then. Empty: `test_zeros_kept_are_no_figure_of_what_is_valued_in_another_currency_then`. The jump itself has no note: a stated limit and BL-2551. |
+| V2-F3 | Low | c | The guard of `app/measures` passed `exact_sum` over an unknown call, `negated` by another name, `/`, `%` and `__import__`. Each is planted and refused. |
+| V2-F4 | Low | c | Two properties had no test: a commodity priced in itself, and a lot without a number that is gone. Both added. |
+| R2-F5 | Low | d | `NO_PRICE` counts commodities and said "holdings". It says commodities. |
+
+Options note: the owner was asked two questions, 2027-01-01, before this round; of the first, option A simplifies the rule and option C removes it:
+1. "A holding where some units have no recorded cost, beside purchases that have one (second fix round on this rule). Example: 2 BTC bought with ETH, 10 BTC at 50,000 USD, 9 BTC sold without saying which; no BTC price in money. Held: 3 BTC. Shown: 500,000 USD, or 3 BTC, by the order of the purchases." **A (recommended, simplest)**: "treat the whole holding as having no recorded cost. All units get one price, and the cost shows as "—". With no usable price, the card shows "3 BTC" and no amount." B: keep splitting it by the currency of each purchase and patch the check. C (removes it): never an amount for such a holding, its units only.
+2. "Adding up costs with a dashboard function when one holding has no recorded cost. His two earlier answers meet: "Total what is known, say so" (sums, 2026-12-31) and "unknown" for a group's cost (2027-01-01)." **A (recommended)**: "for cost and gain, the added-up total is also "—", with the note. All other sums still total what is known." B: keep the partial total with its note.
+
+The owner, 2027-01-01, verbatim: **"as recommended for both"**: A to both.
+
+## Decisions, fix round 2
+- **A holding some of whose units have no recorded cost is valued whole** (question 1, A): one part, its net units at one price, its cost not known in any currency its lots were paid in. This removes the split by lots for such a holding, and the check of the first part with it. A holding whose units all have a cost is unchanged.
+- **Which price, for it** (the orchestrator's reading, not the owner's words; it follows from "all units get one price"): when its lots were all paid in one currency that has a price, that one, as "2. A" says; lots of several currencies name none, so the newest price decides, with its two tie-breaks. I found no line of the specs that says otherwise.
+- **An added cost or gain is not known when one amount in it is not** (question 2, A), in `groupBy`, `appendTotal`, `runningSum` and a pivot's cells and totals. The step marks the two columns (`MeasuredColumn.whole`, `Column.whole`) and every function that hands a column on keeps its mark. `value`, `balance`, `flow` and SQL's columns are added as S2526 has it.
+- **An empty cell does not say whether it is not known or there is none in that currency** (agent): telling them apart needs a second kind of empty cell through every function, or a visible column. So any empty cell makes the total empty: never a partial one that reads as whole. A step of `cost` alone has no such cells. A stated limit in B.4.
+- **The note's words** (agent): "left out of the totals" is not true of a cost's total that is empty. They say both now.
+
+## Hand-off, fix round 2
+- Every test of the table fails on 27e2e53b, or is of a property no test held (V2-F4).
+- **The red team's second model** (`model.py`, `gen.py`, `run2.py`), run again with both of the owner's rules stated in a copy, and with every way of adding the rows by account beside each step: 300 ledgers, 7,800 steps, 36,117 holdings, 359,338 cells and 152,632 sums, none different. 22,216 of the sums are empty where a part was known; some units without a cost stood beside lots paid in several currencies in 116 holdings and beside a lot paid in another holding in 389.
+- Self-mutation, the changed lines only: 24 loosening mutants, 22 killed at first. One showed a part of a line that did nothing (taken out); for the other, `value` added as a cost is, a test was added. Both are settled by that.
+- Population: 1491 cases against bean-query, 655 the same; by kind: money held at cost 12, no recorded cost 499, no recorded cost, priced 344, nothing held 14, priced in another currency 317, valued at cost 143. Shapes in the drawn ledgers: a newer line prices the other holding of the pair 6, cash spent to nothing on what is valued in another currency 12, lots paid in two, one of them another holding 158, no price, and some units without a cost 86, some units without a cost, beside a lot paid in another holding 47, some units without a cost, beside lots paid in several currencies 176, two currencies on the newest day: the default one 43, two currencies on the newest day: the first default one 6, two currencies on the newest day: the last line 32. 121 steps.
+- New regexes, dependencies: none. Contracts: the catalog's text of `cost` and `unrealized_gain`.
+
 ## Retro
-- Build 110 min, fix 90 min, 1 verifier rounds, findings 2H/3M/4L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive
+- Build 110 min, fix 170 min, 2 verifier rounds, findings 4H/5M/7L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

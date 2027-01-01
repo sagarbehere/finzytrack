@@ -8,8 +8,10 @@ its own sum, whatever the arguments say (L5-13); what adds up is `app.recipes.co
 - `runningSum` gives every row, in the order of `orderBy`, with `cumulative<Field>`: the sum of the amounts known up to
   it in its currency.
 
+A sum of costs or gains with one not known is not known (`Column.whole`).
+
 What a total row or a running total holds is never added again (`Column.adds`). Each function answers its frame and how
-many amounts it left out because they are not known. Pure.
+many amounts of what it adds are empty. Pure.
 """
 
 from __future__ import annotations
@@ -130,7 +132,7 @@ def running_sum(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
             day = one.day_of(row)
             if day is not None and days.setdefault(of, day) != day:
                 raise two_days(one.column.name, one.key)
-            so_far[of] = one.added((so_far.get(of), row[one.at]))
+            so_far[of] = one.added((so_far[of], row[one.at]) if of in so_far else (row[one.at],))
             more.append(so_far[of])
         out.append((*row, *more))
     return Frame("rows", tuple(columns), tuple(out)), sum(one.unknown(rows) for one in added.values())

@@ -92,6 +92,9 @@ class Column:
     """The column that says which rows are totals of others."""
     period: bool = False
     """Whether its cells say which period a row is of, as the step that made it states."""
+    whole: bool = False
+    """Whether a sum with an empty amount in it is empty too, as a cost's and a gain's is (the owner, 2027-01-01: "as
+    recommended for both"): a part of them would read as the whole. Any other sum is of the amounts known."""
 
     @property
     def additive(self) -> bool:

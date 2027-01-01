@@ -232,5 +232,5 @@ def test_adding_what_the_domain_gave_passes(source: str) -> None:
 def test_the_domain_read_as_a_measure_is_refused() -> None:
     """Not vacuous."""
     found = problems((SRC / "app/domain/investments/valuation.py").read_text("utf-8"))
-    for what in ("price_on", "newest_on", "multiply", "subtract", "Part", "OpenLots", "replace"):
+    for what in ("price_on", "newest_on", "multiply", "subtract", "Part", "OpenLots"):
         assert any(what in one for one in found), what

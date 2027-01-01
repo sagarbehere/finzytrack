@@ -909,7 +909,7 @@ def _pivot(found: Pivot) -> Obj:
 
 
 def _measured(one: MeasuredColumn) -> Column:
-    return Column(one.name, one.type, one.currency_column, one.day_column, one.adds, period=one.period)
+    return Column(one.name, one.type, one.currency_column, one.day_column, one.adds, period=one.period, whole=one.whole)
 
 
 def _param_size(one: Resolved) -> int:

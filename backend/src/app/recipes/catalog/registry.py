@@ -473,15 +473,17 @@ def _measures() -> tuple[Entry, ...]:
             "cost",
             "What you paid for what you still hold.",
             "The cost of the lots still held, as the ledger books it, in the currency paid. Empty when a holding of the"
-            " row has no recorded cost: not known, never 0. Money costs its balance; name the accounts to leave it"
-            " out.",
+            " row has no recorded cost: not known, never 0. Some units with no recorded cost make that of the whole"
+            " holding not known. Any sum of rows with an empty one is empty too. Money costs its balance; name the"
+            " accounts to leave it out.",
             "money: cost",
         ),
         measure(
             "unrealized_gain",
             "What holdings are worth less what you paid.",
             "`value` less `cost`, both in one currency. Empty when it is not known for every holding of the row: no"
-            " recorded cost, no price, or a price in another currency than the one paid. Never 0 for that.",
+            " recorded cost, no price, or a price in another currency than the one paid. Never 0 for that. Any sum of"
+            " rows with an empty one is empty too.",
             "money: unrealized_gain",
         ),
         measure("budget", "The budgeted amount over a period.", "Budgets spread by day, each pot once.", "money"),
