@@ -1407,3 +1407,31 @@ Format:
 - Expected effect: the exemption covers one generated, invented file. Metric: entries in `SYNTHETIC_ASSETS` (5).
 - Status: kept (owner-approved; S1074).
 - Owner approval: 2026-12-31, in session, answering the orchestrator's options A "Add this one exact file (corpora/vectors/draft_fold/draft_fold.json) to the guard's list of known test files; any other name stays refused, and the file must still read as test data" (Cheapest and Cleanest, Recommended), B "Rewrite the file so it no longer looks like a statement", C "Generate the cases at test time, no file": "A".
+
+## IMP-0157: fewer rounds and no repeated gates: supported setups at the brief, Low-only rounds land, one full gate per landing, guards just in time, B takes the guard rows (owner, 2027-01-01)
+- Trigger: the owner asked whether the process is needlessly heavy, given two machines and slow visible progress. Evidence (retro tally over 340 journals: 115 High, 556 Medium, 1,771 Low, about 7 findings a slice; Highs cluster in a few slices: S0282 11 over 9 rounds, S1510 12, S1515 5, S1074 5 over 7 rounds, S1078 4 rounds, all stateful UI, matching or concurrency, most needing a rare setup; S1074's round 7 existed only for Lows; each landing ran the full suites three times: the landing agent's gate, the pre-push gate, CI; A's queue held about 40 agent days of triage guards ahead of U2's features, while B lands 3 to 6 slices a day).
+- What changed (process; owner-approved loosening of Full review, integrity rules unchanged):
+  1. The brief names its **supported setups** (default: one GUI window per workspace, EP-34; a local sidecar that answers or stops); reviewers get them; a finding needing an unsupported setup is a stated limit or a row, never a High, unless ledger bytes are lost or falsified in a supported setup (PROCESS.md §3.1 item 4).
+  2. A round whose findings are all Low **lands without a confirming round** on the implementer's must-not-pass tests and gates (§3.5's Full row rule).
+  3. **One full gate per landing**: run as the pre-push hook at the lands commit so the push reuses its green record; verifiers rerun only what their attacks need (§3.6 item 3). CI stays the Windows/Linux authority.
+  4. **Guards just in time**: each triage guard or theme lands right before the first slice that needs it, not as a block ahead of U2 (roadmap §1 next actions re-ordered at the next records commit).
+  5. **B takes the guard and CI rows that do not touch Transactions** (BL-1028 Hypothesis, BL-1169 timing module with S1533's counted steps, BL-1170 macOS CI, BL-1024's profiles in CI, BL-1203's audit outside the draft), on its agreement in COORDINATION.md; A keeps U2.
+- PROCESS.md section: §3.1, §3.5, §3.6.
+- Why: the cost is rework rounds on rare setups and repeated runs, not too few checks; the safety core (verifier on every slice, red team on writes, integrity blocks) stays.
+- Expected effect: fewer rounds a slice and about one full local run fewer a landing. Metric: fix rounds a Full slice (retro tally) and landed slices a day on `next`, compared at the U2 pace re-projection.
+- Status: in force from 2027-01-01.
+- Owner approval: 2027-01-01, in session: asked "Are we doing anything unnecessarily heavy process-wise?"; answered the orchestrator's five proposals with "Yes" (record them as a process change and offer B the guard and CI rows).
+
+## IMP-0158: races found by a model, not by rounds; more slices at once; one mechanism per Full slice; the cheaper push gate first (owner, 2027-01-01)
+- Trigger: the owner asked what else could speed development without compromising integrity or features (after IMP-0157). Evidence read in code: the kept draft (`frontend/src/features/transactions/draft/keptStore.ts`) is hand-written async state with flags, not a statechart (only `features/changes/proposalMachine.ts` is), and no frontend test uses model-based commands; S1066, S1074 and S1078's Highs were interleavings found one per review round. S1074 built three mechanisms and its findings crossed them. BL-1183 (the owner's OQ-2 "C") is decided but queued; the pre-push medians doubled since G2.
+- What changed (process; no check loosened):
+  1. A stateful store or workflow is a statechart with a **model-based test** (EP-17, EP-18's pattern in the window): random sequences of user acts and server events (late, lost, refused answers; another window's act within EP-34's stop) checked against the brief's stated properties (e.g. the server never holds a step the window does not show; nothing is written twice). First in BL-1204, which rewrites the kept draft's window side; TS19c builds on it (PROCESS.md §3.1 item 5).
+  2. A runs **two or three slices at once** on disjoint files (S1078 beside BL-1195 in the engine and Accounts' U2 balance-check parts); hot files still claimed in COORDINATION.md.
+  3. **One mechanism per Full slice** (§3.1 item 5).
+  4. **BL-1183** (the cheaper push gate) moves to the front of A's tooling queue (after S1078 frees a slot).
+- PROCESS.md section: §3.1.
+- Why: a model checks thousands of orders in minutes and stays in the suite; review rounds find one order each. Disjoint parallel slices and smaller Full slices cut waiting and cross-finding rework.
+- Expected effect: Full stateful slices land in at most two review rounds; A lands more slices a day. Metric: fix rounds a Full slice and landed slices a day on `next` (retro tally), at the U2 pace re-projection.
+- Status: in force from 2027-01-01.
+- Owner approval: 2027-01-01, in session: "Let's do 1 to 4" (the orchestrator's proposals 1 model-based tests, 2 parallel slices, 3 smaller slices, 4 BL-1183 first; 5, longer sessions, left to the owner).
+

@@ -490,6 +490,13 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 
 **Enforcement.** The brief names each behaviour that waits on an answer and how it meets this rule; verifier and technical-reviewer checklist `[EP-33]`; the audit BL-1203 for what exists.
 
+### EP-34 One GUI window edits a workspace at a time (owner, 2027-01-01)
+**Rule.** One GUI window edits a workspace at a time, and the server enforces it: another window on the same workspace is read-only and offers "Use it here", which moves editing to it and brings the first window to a stop (it keeps nothing it cannot confirm, says so, and offers Reload). We never build logic that reconciles two windows' edits (re-reading another window's draft, carrying on after it, re-sending into it). The server's integrity checks stay: a stale revision is refused (`DRAFT_STALE`), a target changed by an agent or an outside edit is refused at save (`TARGET_CHANGED`), and only integrity checks block a save. Other callers (AI apps, outside edits) are not windows and keep their own drafts and checks.
+
+**Why.** Owner, 2027-01-01, after S1078's three failed rounds, every High of which needed two windows on one draft: "don't try to guard hard against two or more simultaneous edits from different GUI windows", agreed as this wording. A second window is a rare setup (the desktop app has one window); cooperation between windows is where the races lived (EP-30: remove the risk class; EP-33).
+
+**Enforcement.** The server's window hold (BL-1204) before TS19c; verifier and technical-reviewer checklist `[EP-34]`.
+
 ## 3. Verifier checklist (generated from this file)
 
 The verifier prompt includes this list. **Every finding cites at least one ID**: an `INV-nn` (must), an `EP-nn` (should), an `ADR-nnnn`, a `CAP-…` row, a `SPEC:<file>#<anchor>`, or `BUG` with a repro. It gives a repro or the rule it breaks (`PROCESS.md` (agents)).
@@ -529,6 +536,7 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 | EP-31 | Anything hover-only, right-click-only, mouse-only, or a primitive that makes the page scroll sideways at 400 px? | partly (the vuejs-accessibility lint for hover without focus; BL-0363 adds the gallery's 400 px check) |
 | EP-32 | Does a page, seed dashboard, operation, measure or AI tool state a one-answer finance figure (balance, value, cost, gain, conversion, budget actual, needs) without the canonical domain function, or does a design define such a figure outside its domain? (User recipes may compute freely.) | no |
 | EP-33 | Does any behaviour's correctness depend on which event comes first, how long something takes, or a chosen delay or timeout (rather than one request at a time, answers naming what they answer, late answers only shown)? | no |
+| EP-34 | Does a screen or store reconcile two GUI windows' edits, instead of relying on the server's one-window hold and its integrity checks? | no |
 
 ---
 
