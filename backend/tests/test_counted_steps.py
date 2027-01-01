@@ -146,7 +146,7 @@ def test_a_module_refused_by_name_is_counted_once_it_is_a_root() -> None:
 
 WRITTEN = """
 import os
-from os import path as p
+from io import BytesIO as B, BytesIO
 type T = int
 class K[A, *B, **C]:
     n: int = 1
@@ -173,8 +173,8 @@ def read(t):
     for i in z:
         if i: continue
         break
-    while False: pass
-    with __import__("io").BytesIO() as s: pass
+    while False: a.real @ a
+    with BytesIO() as s: pass
     try: raise ValueError
     except ValueError: pass
     match [1, {"k": 2}, t, None]:
@@ -203,7 +203,17 @@ def test_every_kind_of_syntax_is_counted_or_refused() -> None:
     for source in REFUSED.values():
         with pytest.raises(Uncounted):
             counted.written(source)
-    families = (ast.stmt, ast.expr, ast.pattern, ast.operator, ast.unaryop, ast.cmpop, ast.boolop, ast.type_param)
+    families = (
+        ast.stmt,
+        ast.expr,
+        ast.expr_context,
+        ast.pattern,
+        ast.operator,
+        ast.unaryop,
+        ast.cmpop,
+        ast.boolop,
+        ast.type_param,
+    )
     kinds = {name for name in dir(_ast) for kind in [getattr(_ast, name)] if kind not in families and _is_kind(kind)}
     assert {type(node).__name__ for node in ast.walk(ast.parse(WRITTEN))} | set(REFUSED) >= kinds
 

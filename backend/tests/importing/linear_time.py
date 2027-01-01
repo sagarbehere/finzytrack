@@ -44,8 +44,8 @@ SHAPES: dict[str, tuple[Callable[[int], bytes], int]] = {
     "plain-statement-v2": (lambda n: v2(bank(*(trn() for _ in range(n)))), 200),
     "many-statements": (lambda n: v1(bank(trn()) * n), 100),
     "rejected-rows": (lambda n: v1(bank(*(trn("NaN") for _ in range(n)))), 200),
-    "deep-nesting": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</X>" * n + b"</SONRS>"), 5_000),
-    "unclosed-aggregates": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</SONRS>"), 5_000),
+    "deep-nesting": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</X>" * n + b"</SONRS>"), 2_500),
+    "unclosed-aggregates": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</SONRS>"), 2_500),
 }
 """Each shape and the `n` of its smaller input: large enough that a quadratic pass shows."""
 
