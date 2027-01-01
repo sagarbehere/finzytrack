@@ -2,47 +2,66 @@
 generally relies on timing is bound to fail eventually"). The same input gives the same count on every machine.
 
 **How.** `CountedCode(roots)` loads its own copies of the modules under `roots` (the product's own, and the library's in
-Python that it uses) from their source files, compiled with each place that does work charged to a meter. Nothing is
-patched: the modules the process has imported stay as they are, and a copy imports copies.
-- **Python**: one step for each call and each turn of a loop or a comprehension (a `while`'s test too).
-- **A call into C** costs what it may look at: the length of every text and container it is given, its own object
-  included, and of what it makes. Less only where a rule here says why: `find` from a place costs the characters it
-  passed, a list's `append` one step. So a call nobody thought of is charged too much, never too little.
-- **A slice, a join of two texts, an f-string, `in`, `==` of two texts** cost the characters they copy or compare.
+Python that it uses) from their source files, compiled with each place that does work sent through a meter. The modules
+the process has imported stay as they are, and a copy imports copies.
+- **Every call, operator, comparison, subscript, store and deletion is one call** (`_Meter.op`): one step, and, when C
+  runs it, the size of everything it is given and of what it makes. What it is given is sized (its length, and its
+  texts' lengths for a list), or wrapped so that it counts as it is used (an iterator, a function in C), or refused.
+- **`LESS` is the one list of exceptions**: what costs less than that, and by what.
+- **A turn of a loop, and an item unpacked or spread**, is one step.
 - **A regular expression** costs the steps of a backtracking match (`tests.regex_steps`), checked against `re`'s answer.
-- **A Python function outside the roots**, called or given to a call, raises `Uncounted`: the guard fails until its
-  module is counted too.
+- **What is not known is refused** (`Uncounted`): Python outside the roots, an object of no known size, a kind of syntax
+  the compiler here has no case for.
 
 **The rule** (`Growth`): an input is read at n, 2n and 4n, and what 4n adds over 2n is 2 times what 2n adds over n when
 the steps are linear in the input (whatever their fixed part), 4 times when they are quadratic. It must be under 2.1
 (`BOUND`), which a quadratic part of about 2% of the steps passes, and at least 1.9 (`LEAST`), so an input past a cap of
-the reader, where it stops reading, is refused rather than taken for linear. The count is exact, so the bound needs no
-room for noise. A count that passes its bound stops there, so a quadratic reader ends soon on any input.
+the reader, where it stops reading, is refused rather than taken for linear. A count that passes its bound stops there.
 
 **What it cannot see**: what the machine does under the code (memory given back and asked for again, caches, freeing a
-deep tree); a hash table's collisions; arithmetic on very long numbers; Python run by an operator or a property of a
-class outside the roots; a cost that starts only past the sizes read; and a smaller quadratic part than the bound
-shows. `s += t` is charged as a copy of both,
-though CPython often grows `s` in place."""
+deep tree); a hash table's collisions; arithmetic on very long numbers; Python that C runs by itself, such as a
+property or an operator of a class outside the roots; texts deeper than one list; a cost that starts only past the
+sizes read; a smaller quadratic part than the bound shows. `s += t` is a copy of both, though CPython often grows `s`
+in place. **What runs without a bound**: those, and one call into C whose result is far larger than what it is given
+(`"a" * 10**12`), whose size is charged once it is made. So a test that plants code has a limit of its own."""
 
+# pyright: reportImplicitOverride=false, reportUnknownLambdaType=false, reportUnknownArgumentType=false
+# (`visit_<Kind>` below are `ast.NodeTransformer`'s by name)
 from __future__ import annotations
 
 import ast
 import builtins
+import faulthandler
 import importlib
 import importlib.util
+import io
 import math
+import operator
 import re
 import sys
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, fields, is_dataclass
+from copy import copy
+from dataclasses import dataclass, fields, is_dataclass, replace
+from datetime import date, time, timedelta, tzinfo
+from decimal import Context, Decimal
 from enum import Enum
+from functools import partial
+from heapq import heappop, heappush
 from importlib.machinery import ModuleSpec
 from pathlib import Path
-from types import BuiltinFunctionType, FunctionType, MethodType, MethodWrapperType, ModuleType
+from types import (
+    BuiltinFunctionType,
+    FunctionType,
+    MethodDescriptorType,
+    MethodType,
+    MethodWrapperType,
+    ModuleType,
+    SimpleNamespace,
+    WrapperDescriptorType,
+)
 from typing import Any, Literal, cast, override
-from xml.etree.ElementTree import Element
+from xml.etree.ElementTree import Element, TreeBuilder
 
 from tests.regex_steps import steps as regex_steps
 
@@ -53,10 +72,17 @@ SIZES = (1, 2, 4)
 BOUND = 2.1
 LEAST = 1.9
 """The rule's bounds (module docstring)."""
-_MOST = 6_000_000
+_MOST = 12_000_000
 """The smallest input's steps stop here, a few seconds: no shape read so takes half of it."""
 _STEEP = 5
 """The middle input's steps stop at this many times the smallest one's: no linear reader takes over twice as many."""
+
+_HANG = 300
+"""Seconds after which a reading that runs where nothing counts ends its process, telling where it was: it decides
+nothing else."""
+
+type Place = tuple[str, int, str]
+"""A module, a line of it, and the operation there."""
 
 
 class TooManySteps(BaseException):
@@ -69,9 +95,11 @@ class Uncounted(BaseException):
 
 @dataclass(frozen=True)
 class Growth:
-    """The steps of a reader at each of `SIZES`; fewer than three when one reached its budget."""
+    """The steps of a reader at each of `SIZES`, fewer than three when one reached its budget; and each place's steps,
+    up to the budget in the last."""
 
     steps: tuple[int, ...]
+    places: tuple[Counter[Place], ...] = ()
 
     @property
     def verdict(self) -> Literal["linear", "steeper", "flatter"]:
@@ -81,6 +109,17 @@ class Growth:
         if large - middle >= BOUND * (middle - small) > 0:
             return "steeper"
         return "linear" if middle > small and large - middle >= LEAST * (middle - small) else "flatter"
+
+    @override
+    def __repr__(self) -> str:
+        """The places that grew most past twice, each with its steps at n, 2n and 4n."""
+        last, before = [*reversed(self.places), Counter[Place](), Counter[Place]()][:2]
+        top = sorted(last, key=lambda place: 2 * before[place] - last[place])[:6]
+        said = [
+            f"{m}:{line} {what}: {', '.join(f'{c[m, line, what]:,}' for c in self.places)}" for m, line, what in top
+        ]
+        stopped = "" if len(self.steps) == len(SIZES) else ", then stopped at its bound"
+        return "\n  ".join([f"{self.verdict}: {self.steps} steps{stopped}; by place:", *said])
 
 
 def plain(value: object) -> object:
@@ -92,93 +131,174 @@ def plain(value: object) -> object:
     return str(value) if isinstance(value, Enum) else value
 
 
-_Text: tuple[type[Any], ...] = (str, bytes, bytearray, memoryview)
-_Sized: tuple[type[Any], ...] = (*_Text, list, tuple, set, frozenset, dict, deque)
-_FREE = frozenset(
-    {len, isinstance, issubclass, id, callable, hasattr, getattr, setattr, type, iter, next, ord, chr, cast}
+# --- what things cost ------------------------------------------------------------------------------------------------
+
+_TEXT = (str, bytes, bytearray, memoryview)
+_IN_C = (BuiltinFunctionType, MethodWrapperType, MethodDescriptorType, WrapperDescriptorType, type, partial)
+_NO_SIZE = (
+    *(type(None), bool, int, float, Decimal, Context, date, time, timedelta, tzinfo, slice, BaseException, ModuleType),
+    *(*_IN_C, FunctionType, MethodType, re.Pattern, re.Match, io.IOBase, TreeBuilder),
 )
-"""Functions that look at no text, however long what they are given."""
-_ONE_STEP: dict[type, frozenset[str]] = {
-    list: frozenset({"append"}),
-    deque: frozenset({"append", "appendleft", "pop", "popleft"}),
-    dict: frozenset({"get", "setdefault", "pop", "__contains__", "keys", "values", "items"}),
-    set: frozenset({"add", "discard", "__contains__"}),
-    frozenset: frozenset({"__contains__"}),
-    Element: frozenset({"append", "get", "set"}),
+"""Kinds whose values hold nothing to walk: what a call makes of one is charged as made."""
+_RE_METHODS = {
+    **dict.fromkeys(("match", "fullmatch", "search", "finditer", "findall"), ("string", "pos", "endpos")),
+    **{"sub": ("repl", "string", "count"), "subn": ("repl", "string", "count"), "split": ("string", "maxsplit")},
 }
-"""Methods that take one step whatever their container holds (a view of a dict is walked by a counted loop)."""
-_CHARGED_WHOLE = frozenset({re.compile})
-"""Python outside the roots that is charged as a call into C is: all it is given."""
-_RE_METHODS = frozenset({"match", "fullmatch", "search", "finditer", "findall", "sub", "subn", "split"})
 
 
-def _is(value: object, kinds: type[Any] | tuple[type[Any], ...]) -> bool:
+def _is(value: object, kinds: Any) -> bool:
     """`isinstance`, which leaves `value` untyped."""
     return isinstance(value, kinds)
 
 
 def _size(value: Any) -> int:
-    return len(value) if _is(value, _Sized) else 0
+    """The items a call may walk in `value`, and the characters of the texts in a list."""
+    kind: Any = value.__class__
+    if _is(value, (list, tuple)):
+        return len(value) + sum(len(item) for item in value if _is(item, _TEXT))
+    if hasattr(kind, "__len__"):
+        return len(value)
+    if (
+        kind is object or _is(value, _NO_SIZE) or hasattr(kind, "__next__") or "__firstlineno__" in vars(kind)
+    ):  # a class in Python
+        return 0
+    raise Uncounted(kind.__qualname__, "a kind of value of no known size: see `_size`")
 
 
-def _made(value: object) -> int:
-    """What making `value` cost: its length, and its texts' when it is a list of them."""
-    if isinstance(value, list | tuple):
-        items = cast("Sequence[object]", value)
-        return len(items) + sum(_size(item) for item in items if isinstance(item, _Text))
-    return _size(value)
+def _deep(value: Any) -> int:
+    parts = value.values() if _is(value, dict) else value if _is(value, (list, tuple)) else ()
+    return _size(value) + sum(map(_deep, parts))
 
 
-def _find_cost(text: Any, name: str, args: tuple[Any, ...], found: int) -> int:
+def _sought(name: str, text: Any, what: Any, start: int | None = None, stop: int | None = None) -> int:
     """`find` and its kind pass the characters between where they start and what they find."""
-    what, start, stop = (*args, None, None)[:3]
     low, high, _ = slice(start, stop).indices(len(text))
-    if name == "count" or found < 0:
-        return max(0, high - low)
-    return (high - found if name.startswith("r") else found - low) + _size(what)
+    at = -1 if name == "count" else text.rfind(what, low, high) if name[0] == "r" else text.find(what, low, high)
+    return max(0, high - low) if at < 0 else (high - at if name[0] == "r" else at - low) + _size(what)
+
+
+def _within(item: Any, container: Any) -> int | None:
+    if _is(container, (dict, set, frozenset, type({}.keys()))):
+        return 0
+    return _sought("find", container, item) if _is(container, (str, bytes)) else None
+
+
+def _tree(element: Element, path: str = "/") -> int | None:
+    """A path, `iter` and `itertext` go through everything under the element, a name through its children."""
+    return sum(1 for _ in element.iter()) if "/" in path else None
+
+
+def _nothing(*_: Any) -> int:
+    return 0
+
+
+def _added(_owner: Any, *args: Any) -> int:
+    return sum(map(_size, args))
+
+
+_OPS: Any = SimpleNamespace(
+    **{**vars(operator), "slice": slice, "format": format, "str": str, "repr": repr, "ascii": ascii},
+    holds=lambda item, container: item in container,
+    lacks=lambda item, container: item not in container,
+    joined=lambda *texts: "".join(texts),
+    looked=lambda value: value,  # what may walk all of `value`
+    cut=lambda owner: owner,  # a container about to have a part put in or taken out
+)
+"""Python's operators as functions, with those that `operator` lacks."""
+_AS_IF_IN_C = frozenset({re.compile, replace, _OPS.holds, _OPS.lacks, _OPS.joined, _OPS.looked, _OPS.cut})
+"""Python outside the roots that is charged as a call into C is."""
+
+_METHODS: Any = (
+    (_nothing, (list, deque, Element), "append"),
+    (_nothing, (deque,), "appendleft pop popleft"),
+    (_nothing, (dict,), "get setdefault pop keys values items"),
+    (_nothing, (set,), "add discard remove"),
+    (_nothing, (Element,), "get set"),
+    (_added, (list, deque, dict, set), "extend update"),
+    (_added, (str, bytes), "startswith endswith"),
+    *((partial(_sought, name), (str, bytes), name) for name in ("find", "rfind", "index", "rindex", "count")),
+    (_tree, (Element,), "iter itertext find findall findtext"),
+    (lambda owner, at=-1: 0 if at == -1 else _size(owner), (list,), "pop"),
+)
+LESS: dict[Any, Callable[..., int | None]] = {
+    **{(kind, name): cost for cost, kinds, names in _METHODS for kind in kinds for name in names.split()},
+    **dict.fromkeys((len, isinstance, issubclass, id, callable, hasattr, getattr, setattr, type, iter, next), _nothing),
+    **dict.fromkeys(
+        (range, slice, cast, _OPS.truth, heappush, heappop), _nothing
+    ),  # a heap's steps are its length's logarithm
+    **dict.fromkeys((_OPS.holds, _OPS.lacks), _within),
+    **dict.fromkeys(
+        (_OPS.iadd, _OPS.ior, _OPS.isub), lambda a, b: _size(b) if _is(a, (list, set, dict, deque)) else None
+    ),
+    **dict.fromkeys((_OPS.eq, _OPS.ne, _OPS.lt, _OPS.le, _OPS.gt, _OPS.ge), lambda a, b: min(_size(a), _size(b))),
+    _OPS.getitem: lambda a, key: _size(a[key]) if _is(key, slice) or _is(a, re.Match) else 0,
+    _OPS.cut: lambda owner: 0 if _is(owner, dict) else _size(owner),
+    _OPS.looked: _deep,
+}
+"""**The exceptions**: what C does for less (or, for `looked`, more) than the size of all it is given and makes. A
+function, or a class and its method, and its cost beyond one step; None when this call is no exception."""
 
 
 class _Meter:
-    """The steps so far, and the charged forms of Python's own operations the copies call."""
+    """The steps so far, by place, and the charged forms of Python's own operations the copies call."""
 
     def __init__(self) -> None:
+        self.start(None)
         self.on = False
-        self.steps = 0
-        self.budget: int | None = None
 
-    def spend(self, steps: int) -> None:
+    def start(self, budget: int | None) -> None:
+        self.on, self.steps, self.budget, self.places = True, 0, budget, Counter[Place]()
+
+    def spend(self, place: Place, steps: int) -> None:
         self.steps += steps
+        self.places[place] += steps
         if self.budget is not None and self.steps >= self.budget:
             raise TooManySteps
 
-    # --- what the compiled copies call ---
-
-    def call(self, f: Any, /, *args: Any, **kwargs: Any) -> Any:
+    def op(self, module: str, line: int, f: Any, /, *args: Any, **kwargs: Any) -> Any:
+        """`f(*args, **kwargs)`, charged."""
         if not self.on:
             return f(*args, **kwargs)
-        owner = getattr(f, "__self__", None)  # a built-in function's is its module
-        if isinstance(f, BuiltinFunctionType | MethodWrapperType) and not isinstance(owner, ModuleType | None):
-            return self._method(f, owner, args, kwargs)
-        self.spend(1)
-        if f in _FREE or self._in_python(f):
+        if isinstance(f, partial):
+            return self.op(module, line, f.func, *f.args, *args, **{**f.keywords, **kwargs})
+        if f.__class__ is FunctionType and f.__module__ == "re" and f.__name__ in _RE_METHODS and len(args) < 4:
+            pattern, *args = args
+            f = getattr(re.compile(pattern), f.__name__)
+        place = module, line, getattr(f, "__qualname__", f.__class__.__qualname__)
+        self.spend(place, 1)
+        owner: Any = getattr(f, "__self__", None) if _is(f, (BuiltinFunctionType, MethodWrapperType)) else None
+        if _is(owner, re.Pattern) and f.__name__ in _RE_METHODS:
+            self._pattern(place, owner, f.__name__, args, kwargs)
             return f(*args, **kwargs)
-        self.spend(self._given(args, kwargs))
+        holder = () if owner is None or _is(owner, ModuleType) else (owner,)  # a built-in function's is its module
+        keys = [(kind, f.__name__) for kind in owner.__class__.__mro__] if holder else [f] if f.__hash__ else []
+        less = next((LESS[key] for key in keys if key in LESS), None)
+        cost = None if less is None else less(*holder, *args)
+        if (cost is not None and less is not _added) or (less is None and self._in_python(f)):
+            self.spend(place, cost or 0)
+            return f(*args, **kwargs)
+        args = tuple(self._ready(place, value) for value in args)
+        kwargs = {name: self._ready(place, value) for name, value in kwargs.items()}
+        self.spend(place, sum(map(_size, (*holder, *args, *kwargs.values()))) if cost is None else cost)
         out = f(*args, **kwargs)
-        self.spend(_made(out))
+        self.spend(place, _size(out) if cost is None else 0)
         return out
 
-    def _given(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> int:
-        """What a call into C may look at of its arguments; a function among them (a sort's key) must be counted too."""
-        given = (*args, *kwargs.values())
-        for value in given:
-            if isinstance(value, FunctionType | MethodType):
-                self._in_python(value)
-        return sum(map(_size, given))
+    def _ready(self, place: Place, value: Any) -> Any:
+        """An argument of a call into C, so that what C does with it is counted: an iterator by its items, a function
+        by its calls."""
+        if isinstance(value, io.IOBase):
+            raise Uncounted(*place, "a file given to a call into C")
+        if hasattr(value.__class__, "__next__"):
+            return self.each(*place, value)
+        if callable(value) and "__firstlineno__" not in vars(value.__class__) and not self._in_python(value):
+            return partial(self.op, place[0], place[1], value)
+        return value
 
     def _in_python(self, called: object) -> bool:
-        """Whether `f` is Python whose own steps are counted as it runs; raises for Python that is not."""
+        """Whether `called` is Python whose own steps are counted as it runs; raises for Python that is not."""
         f: Any = called  # untyped from here: what follows asks what it is
-        if f in _CHARGED_WHOLE:
+        if f.__hash__ and f in _AS_IF_IN_C:
             return False
         if isinstance(f, MethodType):
             f = f.__func__
@@ -188,244 +308,218 @@ class _Meter:
                 return True
             raise Uncounted(file, f.__code__.co_qualname)
         if isinstance(f, type):
-            makers = [m for m in (f.__new__, f.__init__) if isinstance(m, FunctionType)]
-            return [self._in_python(m) for m in makers] != []
+            return [self._in_python(m) for m in (f.__new__, f.__init__) if isinstance(m, FunctionType)] != []
         if (inner := getattr(f, "__wrapped__", None) or getattr(f, "func", None)) is not None:  # a cache, a partial
             self._in_python(inner)
         kind: type[Any] = f.__class__
         runs = vars(kind).get("__call__")
         return isinstance(runs, FunctionType) and self._in_python(runs)
 
-    def _method(self, f: Any, owner: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-        name: str = f.__name__
-        if _is(owner, re.Pattern) and name in _RE_METHODS:
-            self._pattern(owner, name, args, kwargs)
-            out = f(*args, **kwargs)
-            self.spend(1 + _made(out))
-            return out
-        if _is(owner, _Text) and name in ("find", "rfind", "index", "rindex", "count"):
+    def _pattern(self, place: Place, pattern: re.Pattern[Any], name: str, args: tuple[Any, ...], kwargs: Any) -> None:
+        given = {**dict(zip(_RE_METHODS[name], args, strict=False)), **kwargs}
+        text, repl = given["string"], given.get("repl", "")
+        if callable(repl) and not self._in_python(repl):
+            raise Uncounted(*place, "a pattern's replacement made in C")
+        pos, endpos = given.get("pos", 0), given.get("endpos", sys.maxsize)
+        regex_steps(pattern, name, text, pos, endpos, partial(self.spend, place))
+
+    def each(self, module: str, line: int, what: str, items: Iterable[Any]) -> Iterator[Any]:
+        walk = iter(items)
+        while True:
             try:
-                out = f(*args)
-            except ValueError:  # `index` of what is not there: it looked at everything
-                self.spend(1 + _find_cost(owner, name, args, -1))
-                raise
-            self.spend(1 + _find_cost(owner, name, args, out))
-            return out
-        if _is(owner, _Text) and name in ("startswith", "endswith"):
-            self.spend(1 + (sum(map(_size, args[0])) if _is(args[0], tuple) else _size(args[0])))
-            return f(*args)
-        last = _is(owner, list) and name == "pop" and (not args or args[0] == -1)
-        if last or name in _ONE_STEP.get(owner.__class__, ()):
-            self.spend(1)
-            return f(*args, **kwargs)
-        if _is(owner, Element):
-            self.spend(1 + self._walked(owner, name, args))
-            return f(*args, **kwargs)
-        self.spend(1 + _size(owner) + self._given(args, kwargs))
-        out = f(*args, **kwargs)
-        self.spend(_made(out))
-        return out
-
-    @staticmethod
-    def _walked(element: Element, name: str, args: tuple[Any, ...]) -> int:
-        """`iter` and a path go through everything under the element, a plain name through its children."""
-        if name in ("find", "findall", "findtext") and "/" not in args[0]:
-            return len(element)
-        return sum(1 for _ in element.iter())
-
-    def _pattern(self, pattern: re.Pattern[Any], name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
-        if kwargs:
-            raise Uncounted(name, "a pattern's method given named arguments")
-        text, *rest = args[1:] if name in ("sub", "subn") else args
-        pos, endpos = (
-            (*rest, *(0, sys.maxsize)[len(rest) :]) if name not in ("sub", "subn", "split") else (0, sys.maxsize)
-        )
-        regex_steps(pattern, name, text, pos, endpos, self.spend)
-
-    def each(self, items: Iterable[Any]) -> Iterator[Any]:
-        for item in items:
+                item = next(walk)
+            except StopIteration as end:
+                return end.value  # a generator's own, for a `yield from`
             if self.on:
-                self.spend(1)
+                self.spend((module, line, what), 1)
             yield item
 
-    def turn(self, test: Any) -> Any:
-        if self.on:
-            self.spend(1)
-        return test
 
-    def item(self, value: Any, key: Any) -> Any:
-        out = value[key]
-        if self.on:
-            self.spend(1 + (_size(out) if isinstance(key, slice) or isinstance(value, re.Match) else 0))
-        return out
-
-    def made(self, value: Any) -> Any:
-        if self.on:
-            self.spend(1 + _size(value))
-        return value
-
-    def grown(self, value: Any, more: Any) -> Any:
-        """`value += more`: a list grows in place, a text is made again."""
-        if self.on:
-            self.spend(1 + _size(more) + (_size(value) if isinstance(value, _Text) else 0))
-        return more
-
-    def whole(self, value: Any) -> None:
-        """A part of a list deleted or replaced moves what follows it."""
-        if self.on:
-            self.spend(1 + (_size(value) if _is(value, (list, bytearray)) else 0))
-
-    def within(self, item: Any, container: Any) -> bool:
-        found = item in container
-        if self.on:
-            cost = _size(container) if isinstance(container, (*_Text, list, tuple, deque)) else 0
-            if found and isinstance(container, str | bytes) and isinstance(item, str | bytes):
-                cost = cast("Any", container).find(item) + len(item)
-            self.spend(1 + cost)
-        return found
-
-    def same(self, left: Any, right: Any) -> Any:
-        if self.on and isinstance(left, _Text) and isinstance(right, _Text) and len(left) == len(right):
-            self.spend(1 + len(left))
-        return left == right
-
+# --- the copies' source ----------------------------------------------------------------------------------------------
 
 _COUNTED = "<counted "
-_NAMES = {
-    name: f"__ft_{name}__" for name in ("call", "each", "turn", "item", "made", "grown", "whole", "within", "same")
+_NAMES = {name: f"__ft_{name}__" for name in ("op", "each", "ops")}
+_OPERATORS: dict[type[ast.AST], str] = {
+    **{ast.Add: "add", ast.Sub: "sub", ast.Mult: "mul", ast.MatMult: "matmul", ast.Div: "truediv", ast.Mod: "mod"},
+    **{ast.Pow: "pow", ast.LShift: "lshift", ast.RShift: "rshift", ast.BitOr: "or_", ast.BitXor: "xor"},
+    **{ast.BitAnd: "and_", ast.FloorDiv: "floordiv", ast.Invert: "invert", ast.UAdd: "pos", ast.USub: "neg"},
+    **{ast.Eq: "eq", ast.NotEq: "ne", ast.Lt: "lt", ast.LtE: "le", ast.Gt: "gt", ast.GtE: "ge"},
+    **{ast.Is: "is_", ast.IsNot: "is_not", ast.In: "holds", ast.NotIn: "lacks", ast.Not: "not_"},
 }
+_PLAIN = (
+    *(ast.Module, ast.Expr, ast.Return, ast.If, ast.Raise, ast.Assert, ast.Pass, ast.Break, ast.Continue, ast.Global),
+    *(
+        ast.Nonlocal,
+        ast.Import,
+        ast.ImportFrom,
+        ast.alias,
+        ast.ClassDef,
+        ast.Try,
+        ast.ExceptHandler,
+        ast.With,
+        ast.Delete,
+    ),
+    *(ast.Name, ast.Constant, ast.Attribute, ast.IfExp, ast.BoolOp, ast.NamedExpr, ast.Lambda, ast.keyword),
+    *(ast.arguments, ast.Tuple, ast.List, ast.Set, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp),
+    *(ast.Yield, ast.match_case, ast.pattern, ast.expr_context, ast.boolop, ast.operator, ast.unaryop, ast.cmpop),
+)
+"""Syntax that does no work beyond its parts' (a display or a comprehension is its items, each counted; what a pattern
+looks at is charged with the subject)."""
 
 
 class _Charge(ast.NodeTransformer):
-    """A module's tree with each operation that does work sent through the meter."""
+    """A module's tree with each operation that does work sent through the meter. A kind of node with no case here is
+    refused (`generic_visit`), so new syntax is never passed over."""
 
-    @staticmethod
-    def _through(name: str, *args: ast.expr, at: ast.AST) -> ast.Call:
-        made = ast.Call(ast.Name(_NAMES[name], ast.Load()), list(args), [])
-        return ast.fix_missing_locations(ast.copy_location(made, at))
+    def __init__(self, module: str) -> None:
+        self._module = module
+        self._kept = 0
 
-    def _expr(self, node: ast.expr) -> ast.expr:
-        return cast("ast.expr", self.visit(node))
+    def generic_visit(self, node: ast.AST) -> ast.AST:
+        if not isinstance(node, _PLAIN):
+            raise Uncounted(self._module, getattr(node, "lineno", 0), f"no case for `{type(node).__name__}`")
+        return self._inside(node)
 
-    # Annotations are never evaluated (`from __future__ import annotations`) or only once, at import.
-    @override
-    def visit_arg(self, node: ast.arg) -> ast.arg:
+    def _inside(self, node: ast.AST) -> Any:
+        return super().generic_visit(node)
+
+    def _through(self, name: str, at: ast.AST, *args: ast.expr) -> ast.Call:
+        """A call of the meter's `name`, told where `at` stands."""
+        where = [ast.Constant(self._module), ast.Constant(getattr(at, "lineno", 0))]
+        return ast.copy_location(ast.Call(ast.Name(_NAMES[name], ast.Load()), [*where, *args], []), at)
+
+    def _op(self, at: ast.AST, name: str, *args: ast.expr) -> ast.Call:
+        return self._through("op", at, ast.Attribute(ast.Name(_NAMES["ops"], ast.Load()), name, ast.Load()), *args)
+
+    def _each(self, what: str, items: ast.expr, target: ast.AST | None = None) -> ast.Call:
+        """`items` counted one by one; also whole when `target` names the rest of some of them."""
+        rest = target is not None and any(isinstance(part, ast.Starred) for part in ast.walk(target))
+        return self._through("each", items, ast.Constant(what), self._op(items, "looked", items) if rest else items)
+
+    # An annotation is never evaluated (`from __future__ import annotations`), or only once, at import.
+    def _as_it_is(self, node: Any) -> ast.AST:
         return node
 
-    @override
-    def visit_TypeAlias(self, node: ast.TypeAlias) -> ast.TypeAlias:
-        return node
+    visit_TypeAlias = visit_TypeVar = visit_ParamSpec = visit_TypeVarTuple = visit_arg = _as_it_is
 
-    @override
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
         returns, node.returns = node.returns, None
-        self.generic_visit(node)
-        node.returns = returns
+        self._inside(node).returns = returns
         return node
 
-    @override
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AnnAssign:
-        node.value = self._expr(node.value) if node.value is not None else None
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+        node.target, node.value = self.visit(node.target), node.value and self.visit(node.value)
         return node
 
-    @override
-    def visit_Call(self, node: ast.Call) -> ast.expr:
-        self.generic_visit(node)
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self._inside(node)
         if isinstance(node.func, ast.Name) and node.func.id == "super":
             return node  # reads its caller's frame
-        made = self._through("call", at=node)
-        made.args, made.keywords = [node.func, *node.args], node.keywords
+        made = self._through("op", node, node.func, *node.args)
+        made.keywords = [k if k.arg else ast.keyword(None, self._op(node, "looked", k.value)) for k in node.keywords]
         return made
 
-    @override
-    def visit_For(self, node: ast.For) -> ast.For:
-        self.generic_visit(node)
-        node.iter = self._through("each", node.iter, at=node.iter)
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        self._inside(node)
+        return self._op(node, _OPERATORS[type(node.op)], node.left, node.right)
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.AST:
+        self._inside(node)
+        free = isinstance(node.operand, ast.Constant) or isinstance(node.op, ast.Not)
+        return node if free else self._op(node, _OPERATORS[type(node.op)], node.operand)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.AST:
+        self._inside(node)
+        if len(node.ops) == 1:
+            return self._op(node, _OPERATORS[type(node.ops[0])], node.left, *node.comparators)
+        node.left = self._op(node, "looked", node.left)
+        node.comparators = [self._op(node, "looked", part) for part in node.comparators]
         return node
 
-    @override
-    def visit_comprehension(self, node: ast.comprehension) -> ast.comprehension:
-        self.generic_visit(node)
-        node.iter = self._through("each", node.iter, at=node.iter)
+    def visit_Dict(self, node: ast.Dict) -> ast.AST:
+        self._inside(node)
+        pairs = zip(node.keys, node.values, strict=True)
+        node.values = [value if key else self._op(node, "looked", value) for key, value in pairs]
         return node
 
-    @override
-    def visit_While(self, node: ast.While) -> ast.While:
-        self.generic_visit(node)
-        node.test = self._through("turn", node.test, at=node.test)
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:
+        return self._op(node, "joined", *self._inside(node).values)
+
+    def visit_FormattedValue(self, node: ast.FormattedValue) -> ast.AST:
+        self._inside(node)
+        kind = {ord("s"): "str", ord("r"): "repr", ord("a"): "ascii"}.get(node.conversion)
+        value = self._op(node, kind, node.value) if kind else node.value
+        return self._op(node, "format", value, node.format_spec or ast.Constant(""))
+
+    def visit_Starred(self, node: ast.Starred) -> ast.AST:
+        self._inside(node)
+        node.value = self._each("*", node.value) if isinstance(node.ctx, ast.Load) else node.value
         return node
 
-    @override
-    def visit_Starred(self, node: ast.Starred) -> ast.Starred:
-        self.generic_visit(node)
+    def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
+        """Read, it is an operator; set or deleted, its owner is charged where it stands."""
+        cut = isinstance(node.slice, ast.Slice)
+        if isinstance(node.slice, ast.Slice):
+            parts = [part or ast.Constant(None) for part in (node.slice.lower, node.slice.upper, node.slice.step)]
+            node.slice = ast.copy_location(ast.Call(ast.Name("slice", ast.Load()), parts, []), node)
+        self._inside(node)
         if isinstance(node.ctx, ast.Load):
-            node.value = self._through("each", node.value, at=node)
+            return self._op(node, "getitem", node.value, node.slice)
+        if cut or isinstance(node.ctx, ast.Del):
+            node.value = self._op(node, "cut", node.value)
         return node
 
-    @override
-    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
-        self.generic_visit(node)
-        if not isinstance(node.ctx, ast.Load):
-            return node
-        key = node.slice
-        if isinstance(key, ast.Slice):
-            none = ast.Constant(None)
-            parts = [key.lower or none, key.upper or none, key.step or none]
-            key = ast.fix_missing_locations(ast.copy_location(ast.Call(ast.Name("slice", ast.Load()), parts, []), node))
-        return self._through("item", node.value, key, at=node)
-
-    @override
-    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
-        self.generic_visit(node)
-        return self._through("made", node, at=node) if isinstance(node.op, ast.Add | ast.Mult | ast.Mod) else node
-
-    @override
-    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.expr:
-        for part in node.values:
-            if isinstance(part, ast.FormattedValue):
-                part.value = self._expr(part.value)
-        return self._through("made", node, at=node)
-
-    @override
-    def visit_Compare(self, node: ast.Compare) -> ast.expr:
-        self.generic_visit(node)
-        kinds = (ast.In, ast.NotIn, ast.Eq, ast.NotEq)
-        if len(node.ops) > 1:
-            if any(isinstance(o, ast.In | ast.NotIn) for o in node.ops):
-                raise Uncounted(node.lineno, "a chain of comparisons with `in`")
-            return node
-        (kind,), (right,) = node.ops, node.comparators
-        if not isinstance(kind, kinds):
-            return node
-        made: ast.expr = self._through(
-            "within" if isinstance(kind, ast.In | ast.NotIn) else "same", node.left, right, at=node
-        )
-        if isinstance(kind, ast.NotIn | ast.NotEq):
-            made = ast.copy_location(ast.UnaryOp(ast.Not(), made), node)
-        return made
-
-    @override
-    def visit_AugAssign(self, node: ast.AugAssign) -> ast.AugAssign:
-        now = ast.parse(ast.unparse(node.target), mode="eval").body  # the target, read
-        if any(isinstance(n, ast.Call | ast.NamedExpr) for n in ast.walk(now)):
-            raise Uncounted(node.lineno, "`+=` on what a call gives")
-        self.generic_visit(node)
-        node.value = self._through("grown", now, node.value, at=node)
+    def visit_For(self, node: ast.For | ast.comprehension) -> ast.AST:
+        self._inside(node)
+        node.iter = self._each("for", node.iter, node.target)
         return node
 
-    def _parts(self, targets: list[ast.expr], node: ast.stmt) -> list[ast.stmt]:
-        self.generic_visit(node)
-        cut = [t.value for t in targets if isinstance(t, ast.Subscript)]
-        return [*(ast.copy_location(ast.Expr(self._through("whole", v, at=node)), node) for v in cut), node]
+    visit_comprehension = visit_For
 
-    @override
-    def visit_Delete(self, node: ast.Delete) -> list[ast.stmt]:
-        return self._parts(node.targets, node)
+    def visit_While(self, node: ast.While) -> ast.AST:
+        self._inside(node).test = self._op(node, "truth", node.test)
+        return node
 
-    @override
-    def visit_Assign(self, node: ast.Assign) -> list[ast.stmt]:
-        sliced = [t for t in node.targets if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Slice)]
-        return self._parts(cast("list[ast.expr]", sliced), node)
+    def visit_YieldFrom(self, node: ast.YieldFrom) -> ast.AST:
+        node.value = self._each("yield from", self.visit(node.value))
+        return node
+
+    def visit_withitem(self, node: ast.withitem) -> ast.AST:
+        if not isinstance(node.optional_vars, ast.Name | None):
+            raise Uncounted(self._module, "a `with` that unpacks")
+        return self._inside(node)
+
+    def visit_Match(self, node: ast.Match) -> ast.AST:
+        self._inside(node).subject = self._op(node, "looked", node.subject)
+        return node
+
+    def visit_Assign(self, node: ast.Assign) -> ast.AST:
+        """Items unpacked, or put in the place of a slice, are counted one by one."""
+        cut = [
+            target
+            for target in node.targets
+            if isinstance(getattr(target, "slice", target), ast.Slice | ast.Tuple | ast.List)
+        ]
+        if cut and len(node.targets) > 1:
+            raise Uncounted(self._module, node.lineno, "items given to several targets")
+        self._inside(node)
+        node.value = self._each("unpack", node.value, cut[0]) if cut else node.value
+        return node
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> list[ast.stmt]:
+        """`t += v` as `t = iadd(t, v)`, the parts of `t` worked out once and kept under names of their own."""
+        out: list[ast.stmt] = []
+        for field in ("value", "slice"):
+            if (part := getattr(node.target, field, None)) is not None:
+                self._kept += 1
+                name = f"__ft_{self._kept}__"
+                out.append(ast.Assign([ast.Name(name, ast.Store())], self.visit(part)))
+                setattr(node.target, field, ast.Name(name, ast.Load()))
+        read = copy(node.target)
+        read.ctx = ast.Load()
+        name = "i" + _OPERATORS[type(node.op)].removesuffix("_")
+        out.append(ast.Assign([node.target], self._op(node, name, read, self.visit(node.value))))
+        return [ast.copy_location(statement, node) for statement in out]
 
 
 class CountedCode:
@@ -462,24 +556,29 @@ class CountedCode:
         for old, new in self._edits.get(name, []):
             assert source.count(old) == 1, f"{old!r} stands {source.count(old)} times in {name}"
             source = source.replace(old, new)
-        copy = ModuleType(name)
-        copy.__package__ = spec.parent
+        made = ModuleType(name)
+        made.__package__ = spec.parent
         if spec.submodule_search_locations is not None:
-            copy.__path__ = list(spec.submodule_search_locations)
-        copy.__dict__["__builtins__"] = {**vars(builtins), "__import__": self._import}
-        for plain, charged in _NAMES.items():
-            copy.__dict__[charged] = getattr(self._meter, plain)
-        self._modules[name] = copy
-        code = compile(_Charge().visit(ast.parse(source)), f"{_COUNTED}{name}>", "exec", dont_inherit=True)
+            made.__path__ = list(spec.submodule_search_locations)
+        made.__dict__["__builtins__"] = {**vars(builtins), "__import__": self._import}
+        meter = self._meter
+        made.__dict__.update(zip(_NAMES.values(), (meter.op, meter.each, _OPS), strict=True))
+        self._modules[name] = made
+        code = compile(
+            ast.fix_missing_locations(_Charge(name).visit(ast.parse(source))),
+            f"{_COUNTED}{name}>",
+            "exec",
+            dont_inherit=True,
+        )
         on, self._meter.on = self._meter.on, False  # what an import costs is no input's
         try:
-            exec(code, copy.__dict__)  # noqa: S102 (the repository's and the library's own source)
+            exec(code, made.__dict__)  # noqa: S102 (the repository's and the library's own source)
         except BaseException:
             del self._modules[name]
             raise
         finally:
             self._meter.on = on
-        return copy
+        return made
 
     def _import(self, name: str, globals: Any = None, locals: Any = None, fromlist: Any = (), level: int = 0) -> Any:
         full = importlib.util.resolve_name("." * level + name, globals["__package__"]) if level else name
@@ -512,17 +611,18 @@ class CountedCode:
 
     def steps(self, call: Callable[[], object], budget: int) -> int:
         """The steps of `call`, a call of the copies' code; `TooManySteps` at `budget`."""
-        meter = self._meter
-        meter.on, meter.steps, meter.budget = True, 0, budget
+        self._meter.start(budget)
         try:
             call()
         finally:
-            meter.on, meter.budget = False, None
-        return meter.steps
+            self._meter.on = False
+        return self._meter.steps
 
     def growth[T](self, read: Callable[[T], object], make: Callable[[int], T], size: int) -> Growth:
         """What `read` takes of the inputs `make` gives at `SIZES` times `size`."""
         taken: list[int] = []
+        places: list[Counter[Place]] = []
+        faulthandler.dump_traceback_later(_HANG, exit=True)
         try:
             self.steps(lambda: read(make(size)), _MOST)  # what a first call loads and keeps is not the input's
             for times in SIZES:
@@ -535,6 +635,9 @@ class CountedCode:
                         budget = taken[1] + math.ceil(BOUND * (taken[1] - taken[0]))
                 data = make(times * size)
                 taken.append(self.steps(lambda data=data: read(data), budget))
+                places.append(self._meter.places)
         except TooManySteps:
-            pass
-        return Growth(tuple(taken))
+            places.append(self._meter.places)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+        return Growth(tuple(taken), tuple(places))

@@ -3,6 +3,8 @@ linear twin passes, and what has no rule is refused (`tests.counted_steps`, `tes
 
 from __future__ import annotations
 
+import _ast
+import ast
 import re
 
 import pytest
@@ -31,6 +33,51 @@ KINDS = {
     "a display unpacked": ("for _ in t: [*t]", "[*t]"),
     "a sort": ("for _ in t: sorted(t)", "sorted(t, key=lambda c: c)"),
     "a call no rule names": ("import zlib\nfor _ in t: zlib.crc32(b)", "import zlib\nzlib.crc32(b)"),
+    "a dict copied": (
+        "d = {}\nfor i, _ in enumerate(t): d = {**d, i: 0}",
+        "d = {}\nfor i, _ in enumerate(t): d[i] = 0",
+    ),
+    "two dicts joined": (
+        "d = {}\nfor i, _ in enumerate(t): d = d | {i: 0}",
+        "d = {}\nfor i, _ in enumerate(t): d |= {i: 0}",
+    ),
+    "two sets joined": (
+        "d = frozenset()\nfor i, _ in enumerate(t): d = d | {i}",
+        "d = set()\nfor i, _ in enumerate(t): d.add(i)",
+    ),
+    "a set less another": (
+        "d = set(range(len(t)))\nfor _ in t: d - {1}",
+        "d = set(range(len(t)))\nfor i, _ in enumerate(t): d.discard(i)",
+    ),
+    "two lists compared": ("x = list(t)\ny = list(t)\nfor _ in t: x == y", "x = list(t)\nfor _ in t: x == ['b']"),
+    "two texts ordered": ("u = t + 'b'\nfor _ in t: t < u", "for c in t: c < t"),
+    "a chain of comparisons": ("u = t + ''\nfor _ in t: t == u == t", "for c in t: 'a' <= c <= 'z'"),
+    "the rest unpacked": ("x = list(t)\nwhile x: _, *x = x", "for c in t: a, b = c, c"),
+    "the rest in a loop's target": ("for _ in t:\n  for a, *b in [t]: pass", "for a, *b in [t]: pass"),
+    "the rest in a pattern": (
+        "x = list(t)\nfor _ in t:\n    match x:\n      case [_, *r]: pass",
+        "for c in t:\n    match c:\n      case 'a': pass",
+    ),
+    "a dict's values summed": (
+        "d = dict.fromkeys(range(len(t)), 1)\nfor _ in t: sum(d.values())",
+        "for _ in t: sum((1, 2))",
+    ),
+    "in a dict's values": (
+        "d = dict.fromkeys(range(len(t)), 1)\nfor _ in t: 2 in d.values()",
+        "d = {}\nfor _ in t: 2 in d.keys()",
+    ),
+    "an iterator run inside c": (
+        "from itertools import islice\nx = list(t)\nfor _ in t: next(islice(iter(x), len(x) - 1, None))",
+        "from collections import deque\ndeque(iter(t), maxlen=0)",
+    ),
+    "a method called inside c": (
+        "any(map(t.__contains__, ['z'] * len(t)))",
+        "any(map('ab'.__contains__, ['z'] * len(t)))",
+    ),
+    "a pattern run inside c": (
+        "import re\nany(map(re.compile('b').search, [t] * len(t)))",
+        "import re\nany(map(re.compile('b').search, t))",
+    ),
     "a tree walked": (
         "from xml.etree.ElementTree import Element, SubElement\ne = Element('a')\n"
         "for _ in t: SubElement(e, 'b')\nfor _ in t: e.find('c')",
@@ -53,8 +100,109 @@ def growth(body: str) -> Growth:
 @pytest.mark.parametrize("kind", sorted(KINDS))
 def test_each_kind_of_work_is_counted(kind: str) -> None:
     quadratic, linear = KINDS[kind]
-    assert growth(quadratic).verdict == "steeper"
-    assert growth(linear).verdict == "linear", growth(linear)
+    assert (steep := growth(quadratic)).verdict == "steeper", steep
+    assert (sound := growth(linear)).verdict == "linear", sound
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "x = []\nfor c in t: x.extend((c, c))",
+        "d = {}\nfor i, _ in enumerate(t): d.update({i: 1})",
+        "d = set()\nfor i, _ in enumerate(t): d.update((i,))",
+        "d = set(range(9999))\nfor i, _ in enumerate(t): d.remove(i)",
+        "from collections import deque\nd = deque()\nfor c in t: d.extend((c,))",
+        "from collections import Counter, defaultdict\nd = defaultdict(int)\ne = Counter()\n"
+        "for i, c in enumerate(t):\n    d[i] += 1\n    e[c] += 1\n    d.get(3)",
+        "from heapq import heappush\nd = []\nfor i, _ in enumerate(t): heappush(d, i)",
+        "import re\nre.compile('b').sub('', count=0, string=t)\nfor c in t: re.sub('a', 'b', c)",
+        "from itertools import islice\nx = []\nfor c in t: list(islice((c, c), 1))",
+    ],
+    ids=["extend", "dict-update", "set-update", "remove", "deque", "counters", "heap", "re-arguments", "islice"],
+)
+def test_sound_code_that_grows_a_container_is_linear(body: str) -> None:
+    """What is added to a container is charged, not what it holds (the verifier's F2)."""
+    assert (sound := growth(body)).verdict == "linear", sound
+
+
+def test_a_failure_names_the_places_that_grew() -> None:
+    said = repr(growth("for _ in t: pass\nfor _ in t: t.replace('b', 'c')")).splitlines()
+    assert said[0].startswith("steeper")
+    assert said[1].strip().startswith("written:5 str.replace: ")
+
+
+WRITTEN = """
+import os
+from os import path as p
+type T = int
+class K[A, *B, **C]:
+    n: int = 1
+@staticmethod
+def f(a, *b, c=1, **d): return None
+def g():
+    global G
+    G = 1
+    def h():
+        nonlocal_ = 1
+        def i():
+            nonlocal nonlocal_
+            nonlocal_ = 2
+        i()
+    h()
+    yield 1
+    yield from (x for x in [1])
+def read(t):
+    x = {**{1: 2}, 3: 4}; y = {1}; z = [1, *y]; (a, b) = z; u = t[0:1]; del z[0]; z[0:1] = [1]
+    a += 1; a -= 1; a *= 2; a /= 1; a = int(a) // 1 % 9 ** 1 << 1 >> 1 | 1 ^ 0 & 1; ~a; +a; -a; not a
+    a == 1 != 2 < 3 <= 4; 2 > 1 >= 0; a is None; a is not None; 1 in y; 1 not in y; a and b or b
+    f(*z, **{"d": 1}); list(g()); (lambda q: q)(1); 1 if a else 2; f"{a!r:>3}"; (w := 1); z[0]
+    [i for i in z if i]; {i for i in z}; {i: i for i in z}; (i for i in z)
+    for i in z:
+        if i: continue
+        break
+    while False: pass
+    with __import__("io").BytesIO() as s: pass
+    try: raise ValueError
+    except ValueError: pass
+    match [1, {"k": 2}, t, None]:
+        case [1, *_] if False: pass
+        case {"k": 1, **r} | [int()] : pass
+        case None: pass
+        case _ as v: pass
+    assert x
+"""
+REFUSED = {
+    "AsyncFunctionDef": "async def f(): pass",
+    "AsyncFor": "async def f():\n  async for _ in x: pass",
+    "AsyncWith": "async def f():\n  async with x: pass",
+    "Await": "async def f(): await x",
+    "TryStar": "try: pass\nexcept* ValueError: pass",
+    "Slice": "x[1:2, 3]",
+}
+
+
+def test_every_kind_of_syntax_is_counted_or_refused() -> None:
+    """Over the node types of this Python's own `ast`: a new one fails here until the counter has a case for it, and
+    stands refused until then."""
+    counted = CountedCode()
+    written = counted.written(WRITTEN)
+    counted.steps(lambda: written.read("ab"), 10_000)
+    for source in REFUSED.values():
+        with pytest.raises(Uncounted):
+            counted.written(source)
+    families = (ast.stmt, ast.expr, ast.pattern, ast.operator, ast.unaryop, ast.cmpop, ast.boolop, ast.type_param)
+    kinds = {name for name in dir(_ast) for kind in [getattr(_ast, name)] if kind not in families and _is_kind(kind)}
+    assert {type(node).__name__ for node in ast.walk(ast.parse(WRITTEN))} | set(REFUSED) >= kinds
+
+
+def _is_kind(kind: object) -> bool:
+    return (
+        isinstance(kind, type)
+        and issubclass(kind, ast.AST)
+        and kind is not ast.AST
+        and not issubclass(kind, ast.mod | ast.type_ignore)
+        and kind is not ast.excepthandler
+    )
 
 
 def test_an_input_the_reader_stops_reading_is_refused() -> None:
@@ -86,7 +234,10 @@ def test_the_rules_bounds_are_the_specified_ones(steps: tuple[int, ...], verdict
         pytest.param("import string\nstring.Formatter().format(t)", id="a-method"),
         pytest.param("import collections\ncollections.UserString(t)", id="a-class"),
         pytest.param("import functools, textwrap\nfunctools.partial(textwrap.dedent, t)()", id="a-partial"),
-        pytest.param("import re\nre.sub('a', 'b', t)", id="re-by-its-module"),
+        pytest.param(
+            "import array\narray.array('b').__class__\nlen(t)\nimport mmap\nstr(mmap.mmap(-1, 1))", id="no-size"
+        ),
+        pytest.param("import io\nlist(io.StringIO(t))", id="a-file-given-to-c"),
     ],
 )
 def test_python_that_is_not_counted_is_refused(body: str) -> None:
@@ -101,7 +252,19 @@ def steps(pattern: re.Pattern[str], method: str, text: str) -> int:
 
 
 PATTERNS = [
-    *(r"a*b", r"(a|ab)(c|bcd)(d*)", r"(a*)*b", r"(a|b)*?c", r"a{2,3}b?", r"(?:a{0,2}b){1,3}", r"(a)(?:x\1)?", r"a??b"),
+    *(
+        r"a*b",
+        r"(a|ab)(c|bcd)(d*)",
+        r"(a*)*b",
+        r"(a|b)*?c",
+        r"a{2,3}b?",
+        r"(?:a{0,2}b){1,3}",
+        r"(a)(?:x\1)?",
+        r"a??b",
+        r"a*+b",
+        r"a*+a",
+        r"(?>a|ab)c",
+    ),
     *(
         r"(?<=a)b",
         r"(?<![ab])c",

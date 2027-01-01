@@ -105,6 +105,7 @@ class _Program:
 
     def _node(self, code: list[tuple[Any, ...]], node: tuple[Any, Any], flags: int) -> None:
         kind, arg = node
+        part: list[tuple[Any, ...]]
         if (one := self._one(node, flags)) is not None:
             code.append(("one", one))
         elif kind is _op.SUBPATTERN:
@@ -130,6 +131,13 @@ class _Program:
                 code[end] = ("jump", len(code))
         elif kind in (_op.MAX_REPEAT, _op.MIN_REPEAT):
             self._repeat(code, arg, flags, lazy=kind is _op.MIN_REPEAT)
+        elif kind in (_op.POSSESSIVE_REPEAT, _op.ATOMIC_GROUP):
+            part = []
+            if kind is _op.ATOMIC_GROUP:
+                self._sequence(part, arg, flags)
+            else:
+                self._repeat(part, arg, flags, lazy=False)
+            code.append(("atomic", [*part, ("match",)]))
         elif kind is _op.AT:
             code.append(("at", arg, bool(flags & re.MULTILINE)))
         elif kind is _op.GROUPREF:
@@ -139,12 +147,12 @@ class _Program:
             low, high = inner.getwidth()
             if direction < 0 and low != high:
                 raise NotImplementedError("a look behind of several widths")
-            part: list[tuple[Any, ...]] = []
+            part = []
             self._sequence(part, inner, flags)
             part.append(("match",))
             code.append(("look", part, low if direction < 0 else 0, kind is _op.ASSERT))
         else:
-            raise NotImplementedError(kind)
+            raise NotImplementedError(kind, "the matcher lacks it: add a case here, and its step to `_Matcher.run`")
 
     def _repeat(self, code: list[tuple[Any, ...]], arg: Any, flags: int, *, lazy: bool) -> None:
         low, high, inner = arg
@@ -263,6 +271,10 @@ class _Matcher:
                 taken += max(0, last - first)
                 if first >= 0 and last >= 0 and text.startswith(text[first:last], pos) and pos + last - first <= end:
                     pos += last - first
+                    continue
+            elif kind == "atomic":  # matched on its own: nothing in it is gone back to
+                if (found := self.run(step[1], text, pos, end, slots, lambda _p: True)) is not None:
+                    pos, slots = found
                     continue
             elif kind == "look":
                 _, part, back, wanted = step
