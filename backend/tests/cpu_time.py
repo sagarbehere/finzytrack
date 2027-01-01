@@ -1,4 +1,5 @@
 """What a call costs in CPU time, for the backend's tests that compare the costs of two sizes (S1043).
+A new linear-time guard counts steps instead (`tests/counted_steps.py`, S1533, EP-33); this serves those still timed.
 
 The rule is the engine's (`engine/tests/ledger/scaling.py`, S1037; the backend's tests cannot import the engine's, so
 it is written again here, small enough to keep in step by hand): a call's cost is the CPU time of all calls made until
@@ -10,7 +11,7 @@ under its bound on one try on CI, S1043). Summed over a window, never per call: 
 15.6 ms on Windows, a microsecond or less on macOS and Linux), so the window's two readings put its CPU time within
 one step of the truth, and a window of at least 25 steps is off by one step in 24 at most, about 4%, on any OS.
 
-Which clock: `time.process_time` in a process of its own whose work runs on one thread (`tests.importing.linear_time`);
+Which clock: `time.process_time` in a process of its own whose work runs on one thread;
 `time.thread_time` inside a test process, where threads other tests left (an engine client's reader, a served loop)
 would add their CPU time to the process's.
 """

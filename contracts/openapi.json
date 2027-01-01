@@ -7668,7 +7668,7 @@
         "type": "string"
       },
       "ColumnsNotConfirmedDetails": {
-        "description": "The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the\nnumber of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when\nthe proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).",
+        "description": "The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the\nnumber of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when\nthe proposal comes from it, and `titles` its cells, given to the window only (T15: an AI\ncaller's details have no such key).",
         "properties": {
           "proposal": {
             "anyOf": [
@@ -7701,7 +7701,8 @@
               "type": "string"
             },
             "title": "Titles",
-            "type": "array"
+            "type": "array",
+            "x-ft-window-only": true
           }
         },
         "required": [
@@ -24727,7 +24728,7 @@
         "type": "object"
       },
       "RuleNoneFitsDetails": {
-        "description": "No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,\nis given to the window only (T15: an AI caller gets null), to help the user make a rule.",
+        "description": "No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,\nis given to the window only (T15: an AI caller's details have no such key), to help the user make a rule.",
         "properties": {
           "first_line": {
             "anyOf": [
@@ -24738,7 +24739,8 @@
                 "type": "null"
               }
             ],
-            "title": "First Line"
+            "title": "First Line",
+            "x-ft-window-only": true
           }
         },
         "required": [

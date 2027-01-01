@@ -252,7 +252,7 @@ def test_no_rule_fits_and_the_window_alone_gets_the_first_line(rig: SessionRig, 
     path = write(tmp_path, CSV, "download.csv")
     assert code(parse(rig, path)) == ("RULE_NONE_FITS", {"first_line": "Statement of account 0042"})
     out = error_of(agent_parse(rig, path))
-    assert (out["code"], out["details"]) == ("RULE_NONE_FITS", {"first_line": None})  # file text: window only (T15)
+    assert (out["code"], out["details"]) == ("RULE_NONE_FITS", {})  # file text: window only (T15)
     assert "0042" not in str(out)
     assert rig.files() == {}
 
@@ -266,25 +266,28 @@ def assistant_parse(rig: SessionRig, path: str, **more: Any) -> dict[str, Any]:
     from app.domain.errors import DomainError
     from app.main import REGISTRY
     from app.ops.dispatcher import Dispatcher
+    from app.ops.window_only import is_out
 
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
     payload = {"request_id": uid(), "file": {"path": path}, **more}
     with pytest.raises(DomainError) as caught:
         asyncio.run(dispatcher.call("import.parse_file", K, payload, Caller("assistant", None, "chat-1")))
     details: Any = caught.value.details
-    return {"code": caught.value.code, **{name: getattr(details, name) for name in details.__dataclass_fields__}}
+    given = {name: getattr(details, name) for name in details.__dataclass_fields__}
+    given = {name: v for name, v in given.items() if not is_out(v)}
+    return {"code": caught.value.code, **given}
 
 
 def test_s1513_the_assistant_gets_no_text_of_a_refused_file(rig: SessionRig, tmp_path: Path) -> None:
     """T15 through S1048's `is_ai_caller` (BL-1138): the built-in assistant is an AI caller, so neither refusal that
-    quotes the file to the window (its first line, its titles) quotes it to the assistant. Must not pass: the two sites
-    asking `is_ai_app`, which is false for the assistant."""
+    quotes the file to the window (its first line, its titles) quotes it to the assistant. Must not pass: a rule
+    that asks `is_ai_app`, which is false for the assistant. The two fields are marked window-only (S1531)."""
     rig.rule("bank.yaml", CSV_RULE)
     rig.rule("new.yaml", RULE.format(name="New", more="default_account: Assets:Bank:Checking\ndefault_currency: EUR"))
     path = write(tmp_path, CSV, "download.csv")
-    assert assistant_parse(rig, path) == {"code": "RULE_NONE_FITS", "first_line": None}
+    assert assistant_parse(rig, path) == {"code": "RULE_NONE_FITS"}
     titles = assistant_parse(rig, path, rule="New")
-    assert (titles["code"], titles["title_row"], titles["titles"]) == ("COLUMNS_NOT_CONFIRMED", 2, ())
+    assert titles == {"code": "COLUMNS_NOT_CONFIRMED", "rule": "New", "proposal": 5, "title_row": 2}  # no `titles`
     assert rig.files() == {}
 
 
@@ -325,7 +328,7 @@ def test_a_rule_without_a_column_count_answers_its_proposal(rig: SessionRig, tmp
         {"rule": "New", "proposal": 5, "title_row": 2, "titles": TITLE.split(",")},
     )
     out = error_of(agent_parse(rig, path, rule="New"))
-    assert out["details"] == {"rule": {"untrusted": "New"}, "proposal": 5, "title_row": 2, "titles": []}  # T15
+    assert out["details"] == {"rule": {"untrusted": "New"}, "proposal": 5, "title_row": 2}  # T15: no `titles`
     assert rig.files() == {}
 
 

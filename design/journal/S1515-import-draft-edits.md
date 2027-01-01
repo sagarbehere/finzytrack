@@ -64,8 +64,21 @@ B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is
 | P4 | **The `needs` filter** (BL-1503) | Light: verifier | P3 | 0.5 |
 | P5 | **`stage_rows`**, with `read_by` and the statement check `agent` | Full: verifier, finance and security red teams, mutants | P1; Q1 | 2 |
 | P6 | **Lines by hand and posting edits.** `add_blank` without `from_rejected`; a hand line's date, amount, account, currency and its removal; posting `set`, `add`, `remove` by index; hand lines matched like any line (A-J26) | Full: verifier, data-safety and finance red teams, mutants | P1-P3 | 2 |
-| P7 | **Window-only fields** (BL-0498 part 3) in the kernel; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
+| P7 | **Window-only fields** (BL-0498 part 3) in the kernel, built in S1531; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
 | P8 | **The row file.** Every row that is no line kept beside its source and listed by a paged query, `raw_line` to the window only; `from_rejected` | Full: verifier, data-safety and security red teams, mutants | P1, P6, P7 | 2 |
+
+**What P8 must keep to** (S1531's security red team; the mark cannot catch these):
+1. `raw_line` stands on `RejectedRow` and `NotTransactionRow` themselves (the row models of `rejected` and `not_transactions`), as `raw_line: Annotated[Untrusted | None, WindowOnly]`, in a `list`: always present, null when there is none. A-import B.2 writes `raw_line?`; a field with a default is refused.
+2. Rows are built as instances of exactly those classes, never of a subclass or as dictionaries through `model_construct`: anything else is `INTERNAL` for an AI. No row model stands in a `JsonValue`.
+3. Nothing sorts, pages, filters, searches, groups or counts by `raw_line` for an AI caller. A cursor is readable base64 with the sort keys in it, unsigned, and a caller can write its own, so each of these would tell the text.
+4. **Open, for P8's brief to settle:** `from_rejected` fills a draft from the raw row, so an AI app that calls `import.add_blank` with it would get the file's text as payee or amount, in unmarked fields. Refuse it to AI callers, or state exactly which fields it may fill.
+5. No cell's text in `message`, `why`, a refusal's details, `reason`, the trail, an exception's message or a log field.
+6. No docstring, example or tool summary of a model an AI is offered names the field.
+7. No operation an AI may call reaches the row file by a path or an id, and none answers its path.
+8. The marked field may stand on an output with no other model in it: the schema of such an output is filtered since S1531's fix round 1.
+9. The rows answered are finished, made for that answer, and nothing appends to them afterwards. The kernel writes only its own copy of what it judged (S1531's fix round 3), so a row added later is not sent; but the window gets the value itself, and an answer that still grows says nothing true to either.
+10. No id, key, digest or length made from a raw cell's text stands in an unmarked field: an unsalted hash of a short line can be guessed, and the frozen `h:` import key is such a hash.
+11. **Before P8's first line: BL-1583.** A refusal's `issues` are written as they are, so no row's text and no class of P8's own stands among them; each issue is to be judged as exactly `Issue` first. Open beside point 4 (`from_rejected`).
 
 **Order:** P1, P2, P3, P4, P5, P6, P7, P8. P1 and P2 wait for no answer. P5 may come before P3 if the AI path is wanted first. After P5 an AI app can stage a PDF it read; after P6 the table can be edited by hand.
 

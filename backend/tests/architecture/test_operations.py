@@ -16,7 +16,8 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from pydantic import BaseModel, computed_field
@@ -27,7 +28,7 @@ from app.main import REGISTRY
 from app.ops.context import OpContext
 from app.ops.dispatcher import UndeclaredErrorCode
 from app.ops.op import NoInput, Op, query
-from app.ops.registry import Registry
+from app.ops.registry import Registry, RegistryError
 from app.platform.errors import ErrorCode, error
 from app.platform.observability.events import API_INTERNAL_ERROR
 from app.workspaces.access import Unknown
@@ -420,22 +421,14 @@ def doubled(ctx: OpContext, inp: Doubled) -> Doubled:
 
 
 def test_V4_the_catalogue_holds_the_input_as_read_and_the_output_as_written() -> None:
-    """S0230 verifier V4 (Low, c): the modes are told apart by a model whose schemas differ between them."""
-    registry = Registry(
-        (
-            query(
-                name="test.doubled",
-                version=1,
-                scope="app",
-                summary="s",
-                input=Doubled,
-                output=Doubled,
-                errors=(),
-                run=doubled,
-            ),
-        )
+    """S0230 verifier V4 (Low, c): the modes are told apart by a model whose schemas differ between them: a
+    computed field, which the registry itself takes in no output (S1531), so its operation is given beside one."""
+    op = query(
+        name="test.doubled", version=1, scope="app", summary="s", input=Doubled, output=Doubled, errors=(), run=doubled
     )
-    (entry,) = operations_catalogue(registry)["operations"]
+    with pytest.raises(RegistryError):
+        Registry((op,))
+    (entry,) = operations_catalogue(cast("Registry", SimpleNamespace(ops=(op,))))["operations"]
     assert "twice" not in entry["input"]["properties"]  # read: no computed field
     assert "twice" in entry["output"]["properties"]  # written: the computed field is sent
 

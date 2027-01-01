@@ -38,6 +38,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   started runs to its end whether or not its client left;
 - an `agent_heap_group` (S2520) that is no lower-case word, on an operation that states no `agents_at_once`, or whose
   operations state different ones (the group has one count, so one bound);
+- an output, or the details of a code it may answer, written in a form the window-only rule cannot answer for, a mark
+  inside or not (`app.ops.window_only.problems`, whose docstring lists the forms allowed; S1531, B-J14); a window-only
+  mark (`app.platform.window_only.WindowOnly`) in an input's schema, where it would mean nothing;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -47,6 +50,7 @@ no operation gets an answer, never a bare `LookupError`).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -54,7 +58,9 @@ from typing import Any, Final
 
 from app.ops.fields import REQUEST_ID_PATTERN
 from app.ops.op import Op
+from app.ops.window_only import problems as mark_problems
 from app.platform.errors import ErrorCode, error, spec_for
+from app.platform.window_only import WINDOW_ONLY_KEY
 
 __all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
 
@@ -105,6 +111,10 @@ def registry_problems(ops: tuple[Op[Any, Any], ...]) -> list[str]:
         if op.agent_heap_group is not None:
             bounds.setdefault(op.agent_heap_group, set()).add(op.agents_at_once)
     out.extend(f"the group {name!r}: its operations state different bounds" for name, n in bounds.items() if len(n) > 1)
+    for code in sorted({code for op in ops for code in op.all_errors()}):  # S1531
+        spec = spec_for(code)
+        if spec is not None and spec.details is not None:
+            out.extend(f"{code}: {p}" for p in mark_problems(spec.details))
     joined = [op.name for op in ops if op.joined]
     if len(joined) > 1:
         out.append(f"{', '.join(map(repr, joined))}: only one operation may be joined (one join per open)")
@@ -154,6 +164,9 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
+    yield from mark_problems(op.output)  # S1531
+    if WINDOW_ONLY_KEY in json.dumps(op.input.model_json_schema()):
+        yield "a window-only mark in an input means nothing: what a caller sends, it has (S1531)"
     if op.agents_at_once is not None:  # S0311: a bound of 0 would refuse every agent call of it
         if op.agents_at_once < 1:
             yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"

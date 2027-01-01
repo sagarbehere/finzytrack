@@ -470,6 +470,21 @@ OP_NO_LEDGER_VERSION = Event(
 `app.ops.dispatcher`): production answers it `INTERNAL`; tests and the strict dispatcher raise instead. The line
 carries the request's id as `correlation_id`."""
 
+OP_NOT_AS_DECLARED = Event(
+    "op.not_as_declared",
+    "error",
+    "ops",
+    (
+        Field("op", Kind.ID),  # the operation's name
+        Field("place", Kind.ID),  # the fields that lead to the value, joined by `.` (`data.items.each.row`)
+        Field("found", Kind.ID),  # the value's class, by name
+        Field("declared", Kind.ID),  # the type declared there
+    ),
+)
+"""An AI caller's answer or refusal held a value that is not exactly of its declared type (S1531;
+`app.ops.window_only`): answered `INTERNAL`. Names of ours alone, never the value. The line carries the request's id as
+`correlation_id`."""
+
 # -- The engine job scheduler (S0058; ARCHITECTURE.md §6.3: the job runner is one of the three catch-all places) -----
 
 JOB_INTERNAL_ERROR = Event(
@@ -912,6 +927,7 @@ EVENTS = (
     RECIPE_PART_FAILED,
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,
+    OP_NOT_AS_DECLARED,
     TRAIL_NOT_WRITTEN,
     TRAIL_TRIMMED,
     TRAIL_NOT_TRIMMED,
