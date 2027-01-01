@@ -1,14 +1,14 @@
 """Every cell of `value`, `cost` and `unrealized_gain` is 0, a number or empty as B-core B.4 says (S2532 fix round 4):
 over random books, against the rule written here a second time from B.4 and I-investments B.2a, before the code was
 changed. The books have what the earlier random test never met: months without a posting, prices that come later and
-in another currency, units with no recorded cost, accounts emptied, `zeros: "keep"` in a series. And what a function
-adds of such rows is the step's own total, or empty where B.4's stated limits say so."""
+in another currency, units with no recorded cost, accounts emptied. And what each way of adding makes of the rows by
+account is the step's own total, or empty where B.4's one limit says so: never a 0, nor an amount, beside an empty."""
 
 from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -29,6 +29,7 @@ pytestmark = [
 ALL = ("value", "cost", "unrealized_gain")
 ACCOUNTS = ("Assets:A", "Assets:B", "Assets:B:X", "Liabilities:C")
 LAST = "2026-05-31"
+ENDS = ("2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30", LAST)
 type Posting = tuple[str, str, str, str, str | None]
 """Day, account, units, commodity, and what one unit cost ("3 USD")."""
 type Price = tuple[str, str, str, str]
@@ -100,8 +101,7 @@ def cells(held: Sequence[Thing], currency: str) -> Cells:
     """A row's three cells by B.4, for all its accounts hold on its day."""
     here = [one for one in held if one.currency == currency or currency in one.paid]
     if not here:
-        true = all(one.plain for one in held) and currency not in {one.commodity for one in held}
-        return dict.fromkeys(ALL, Decimal(0) if true else None)
+        return dict.fromkeys(ALL)  # a balance's own row: 10 VTI are not worth 0 VTI
     valued = [one.value for one in here if one.currency == currency]
     paid = [one.cost for one in here if currency in one.paid]
     costs = [one.cost for one in here if one.cost is not None and currency in one.paid]
@@ -145,9 +145,8 @@ def drawn(rng: random.Random) -> Drawn:
 
 
 ASKED: list[dict[str, Any]] = [
-    {"measure": list(measures), "zeros": zeros, "as_of": LAST, **series}
+    {"measure": list(measures), "as_of": LAST, **series}
     for measures in (ALL, ("balance", *ALL), ("cost",), ("balance", "value"))
-    for zeros in ("omit", "keep")
     for series in ({}, {"every": "month", "start": "2026-01-01"})
 ]
 
@@ -162,65 +161,154 @@ def amount(cell: str | None) -> Decimal | None:
     return None if cell is None else Decimal(cell)
 
 
+def added(spec: dict[str, Any], month: str) -> dict[str, list[dict[str, Any]]]:
+    """The rows by account of `spec` added up by each function, in a series month by month or in `month` alone."""
+    shown = [one for one in spec["measure"] if one in ALL]
+    rows = step(by=["account"], **spec)
+    if "every" not in spec:
+        steps, group, across = [rows], {"key": "currency"}, "account_kind"
+        rows = steps[0] = step(by=["account", "account_kind"], **spec)
+    else:
+        steps = [rows, fn("one", "where", "main", field="period", equals=month)]
+        group, across = {"key": ["period", "currency"]}, "period"
+    last = steps[-1]["id"]
+    out = {
+        "groupBy": [rows, fn("f", "groupBy", "main", sum=shown, **group)],
+        "runningSum": [*steps, fn("f", "runningSum", last, fields=shown)],
+    }
+    for name in shown:
+        out[f"appendTotal {name}"] = [*steps, fn("f", "appendTotal", last, field=name, labelField="account")]
+        turned = {"rowField": "account", "columnField": across, "valueField": name}
+        out[f"pivot {name}"] = [rows, fn("f", "pivot", "main", **turned)]
+    return out
+
+
+def totals_of(way: str, got: dict[str, Any], month: str | None) -> Iterator[tuple[str | None, str, str, str | None]]:
+    """Each total an answer has: its month in a series, its currency, the measure, and the amount."""
+    if way.startswith("pivot"):
+        found = got["frame"]["pivot"]
+        for line in found["totals"]:
+            if month is None:
+                yield None, line["currency"], way.split()[1], line["total"]
+            for cell in line["cells"] if month is not None else ():
+                yield found["columns"][cell["column"]]["key"], line["currency"], way.split()[1], cell["value"]
+        return
+    rows = rows_of(got)
+    for name in ALL:
+        if way == "groupBy" and rows and name in rows[0]:
+            yield from ((row.get("period"), row["currency"], name, row[name]) for row in rows)
+        if way == f"appendTotal {name}":
+            yield from ((month, row["currency"], name, row[name]) for row in rows if row["isTotal"])
+        last = {row["currency"]: row for row in rows}
+        if way == "runningSum" and rows and name in rows[0]:
+            running = f"cumulative{name[0].upper()}{name[1:]}"
+            yield from ((month, currency, name, row[running]) for currency, row in last.items())
+
+
+@dataclass(frozen=True)
+class Answer:
+    book: Drawn
+    spec: dict[str, Any]
+    own: list[dict[str, Any]]
+    rows: list[dict[str, Any]]
+    totals: list[tuple[str, str | None, str, str, str | None]]
+    """How it was added, and what `totals_of` gives."""
+
+
 @pytest.fixture(scope="module")
-def answers(tmp_path_factory: pytest.TempPathFactory) -> list[tuple[Drawn, dict[str, Any], list[list[dict[str, Any]]]]]:
-    """For each book and step: its rows, those by account, and the latter added up by a function."""
+def answers(tmp_path_factory: pytest.TempPathFactory) -> list[Answer]:
     rng = random.Random(2532)  # noqa: S311 (a fixed seed)
-    out: list[tuple[Drawn, dict[str, Any], list[list[dict[str, Any]]]]] = []
+    out: list[Answer] = []
     for _ in range(25):
-        book = drawn(rng)
+        book, month = drawn(rng), f"2026-0{rng.randrange(1, 6)}"
         txns = [txn(d, (a, u, c) if p is None else (a, u, c, cost(p))) for d, a, u, c, p in book.postings]
         r = rig(tmp_path_factory.mktemp("book"), Held(txns=txns, prices=tuple(" ".join(one) for one in book.prices)))
         cards: list[dict[str, Any]] = []
         for at, spec in enumerate(ASKED):
-            shown = [one for one in spec["measure"] if one in ALL]
-            key = ["period", "currency"] if "every" in spec else "currency"
-            apart = step(by=["account"], **spec)
-            cards += [card(f"own{at}", step(**spec)), card(f"rows{at}", apart)]
-            cards.append(card(f"sum{at}", apart, fn("f", "groupBy", "main", key=key, sum=shown)))
-        found = [rows_of(one) for one in r.run(board(*cards))["widgets"]]
-        out += [(book, spec, found[3 * at : 3 * at + 3]) for at, spec in enumerate(ASKED)]
+            cards += [card(f"own{at}", step(**spec)), card(f"rows{at}", step(by=["account"], **spec))]
+            for n, (way, steps) in enumerate(added(spec, month).items()):
+                more = {"visualization": {"type": "pivot"}} if way.startswith("pivot") else {}
+                cards.append(card(f"way{at}-{n}", *steps, **more))
+        found = iter(r.run(board(*cards))["widgets"])
+        for spec in ASKED:
+            own, rows = rows_of(next(found)), rows_of(next(found))
+            at = month if "every" in spec else None
+            totals = [(way, *one) for way in added(spec, month) for one in totals_of(way, next(found), at)]
+            out.append(Answer(book, spec, own, rows, totals))
     return out
 
 
-def test_each_cell_is_0_a_number_or_empty_as_b4_says(answers: Any) -> None:
+def test_each_cell_is_0_a_number_or_empty_as_b4_says(answers: list[Answer]) -> None:
     met: Counter[str] = Counter()
-    for book, spec, (own, rows, _) in answers:
-        posted = {one[0][:7] for one in book.postings}
-        for row in (*own, *rows):
-            held = book.held(row, spec["measure"])
-            want = cells(held, row["currency"])
-            for name in (one for one in spec["measure"] if one in ALL):
+    for one in answers:
+        posted = {posting[0][:7] for posting in one.book.postings}
+        for row in (*one.own, *one.rows):
+            want = cells(one.book.held(row, one.spec["measure"]), row["currency"])
+            for name in (name for name in one.spec["measure"] if name in ALL):
                 got = amount(row[name])
-                assert got == want[name], (book, spec, row, name)
+                assert got == want[name], (one.book, one.spec, row, name)
                 kind = "empty" if got is None else "0" if got == 0 else "a number"
-                met[f"{kind}, {spec['zeros']}"] += 1
-                if held and row.get("period", "2026-01") not in posted:
-                    met[f"{kind}, {spec['zeros']}, held in a month without a posting"] += 1
-        if spec["zeros"] == "keep" and "every" in spec:
-            months = Counter((row["account"], row["currency"]) for row in rows)
-            assert set(months.values()) <= {5}, "a kept row is there in every month"
+                met[kind] += 1
+                met[f"{kind}, in a month without a posting"] += row.get("period", "2026-01") not in posted
     for kind in ("0", "a number", "empty"):
-        assert met[f"{kind}, keep"] > 1000, met
-        assert met[f"{kind}, keep, held in a month without a posting"] > 200, met
+        assert met[kind] > 500, met
+        assert met[f"{kind}, in a month without a posting"] > 100, met
 
 
-def test_what_a_function_adds_is_the_steps_own_or_empty_where_the_limit_says(answers: Any) -> None:
-    """With the zeros left out. Never a 0, nor another amount, where the step's own is empty; empty where that is known
-    only when a holding has an unknown cost or is valued in another currency than paid (B.4's stated limit)."""
+def test_every_row_with_an_amount_is_there_and_none_of_zeros_alone(answers: list[Answer]) -> None:
+    """Whatever an account holds, by the day and the currency, B.4's model says it has a row, or the row is there."""
+    left_out = 0
+    for one in answers:
+        measures = one.spec["measure"]
+        for row in one.rows:
+            amounts_of = [row[name] for name in measures]
+            assert any(amount(cell) != 0 for cell in amounts_of), (one.book, one.spec, row)
+        ends = {end[:7]: end for end in ENDS} if "every" in one.spec else {None: LAST}
+        there = {(row.get("period"), row["account"], row["currency"]) for row in one.rows}
+        for period, day in ends.items():
+            for account in ACCOUNTS:
+                held = one.book.held({"period_to": day, "account": account}, measures)
+                for currency in {thing.currency for thing in held} | {paid for thing in held for paid in thing.paid}:
+                    want = cells(held, currency)
+                    if (period, account, currency) in there:
+                        continue
+                    left_out += 1
+                    assert all(want[name] == 0 or unsaid(held, currency, name) for name in measures if name in ALL)
+    assert left_out > 20
+
+
+def unsaid(held: Sequence[Thing], currency: str, name: str) -> bool:
+    """Whether the measure has nothing to say in `currency`: nothing of it is valued, or was paid, in it."""
+    if name == "value":
+        return all(one.currency != currency for one in held)
+    here = [one for one in held if one.currency == currency or currency in one.paid]
+    return name == "cost" and all(one.cost is not None and currency not in one.paid for one in here)
+
+
+def test_each_way_of_adding_gives_the_steps_own_total_or_none_where_the_limit_says(answers: list[Answer]) -> None:
+    """Empty beside a known total only for a cost, beside `value` or the gain, when a holding paid in another currency
+    is valued in the row's. Where the step has no row every amount of it is 0."""
     met: Counter[str] = Counter()
-    for book, spec, (own, _, added) in answers:
-        if spec["zeros"] == "keep":
-            continue
-        whole = {(row.get("period"), row["currency"]): row for row in own}
-        for row in added:
-            mine = whole.get((row.get("period"), row["currency"]), dict.fromkeys(ALL, "0"))  # every amount is 0
-            for name in (one for one in spec["measure"] if one in ALL):
-                total, got = amount(mine[name]), amount(row[name])
-                if got != total:
-                    assert got is None, (book, spec, row, name, total)
-                    assert "currency" in mine, (book, spec, row, name)
-                    assert not all(one.plain for one in book.held(mine, spec["measure"])), (book, spec, row, name)
-                met["the limit" if got != total else "both empty" if got is None else "the same"] += 1
-    for what, least in (("the same", 2000), ("both empty", 500), ("the limit", 5)):
-        assert met[what] > least, met
+    for one in answers:
+        own = {(row.get("period"), row["currency"]): row for row in one.own}
+        for way, period, currency, name, cell in one.totals:
+            mine, got = own.get((period, currency)), amount(cell)
+            total = Decimal(0) if mine is None else amount(mine[name])
+            if mine is None and got is None:  # the rows of a balance that comes to 0, 1 BTC less 1 BTC
+                assert "balance" in one.spec["measure"], (one.book, one.spec, way, currency)
+                assert currency in ("VTI", "BTC"), (one.book, one.spec, way, currency)
+                continue
+            if got != total:
+                assert mine is not None, (one.book, one.spec, way, currency)
+                assert got is None, (one.book, one.spec, way, mine, name, got)
+                assert name == "cost", (one.book, one.spec, way, mine, name)
+                assert "value" in one.spec["measure"], (one.book, one.spec, way)
+                there = one.book.held(mine, one.spec["measure"])
+                assert any(thing.currency == currency not in thing.paid for thing in there), (one.book, one.spec, way)
+            how = "the limit" if got != total else "both empty" if got is None else "the same"
+            met[f"{way.split()[0]}{', series' if 'every' in one.spec else ''}: {how}"] += 1
+    for way in ("groupBy", "appendTotal", "runningSum", "pivot"):
+        for series in ("", ", series"):
+            assert met[f"{way}{series}: the same"] > 50, met
+            assert met[f"{way}{series}: both empty"] > 20, met
+        assert met[f"{way}: the limit"] > 0, met

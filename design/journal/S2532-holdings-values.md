@@ -198,7 +198,7 @@ The owner, 2027-01-01, verbatim: **"All as recommended"**: A to both.
 |---|---|---|---|
 | R4-F1, R4-F4 | High, Medium | b | An emptied bank's 0 made an added value (and cost) of 0 beside what the step itself calls not known. The mix with `flow` is refused (the owner, "B"). |
 | R4-F2, V4-F1 | High | b | 10 VTI held read 0 / 0 / 0 in every month without a posting. The same. |
-| R4-F3, V4-F1 (second shape), V4-F2 | Medium | b | Without `flow`, a series with its zeros: one rule for a kept cell, of its own day (`_unsaid`), no memory of other periods: `test_units_with_no_recorded_cost_are_no_0_in_any_month_kept`, `test_a_price_that_comes_later_empties_no_earlier_month`. |
+| R4-F3, V4-F1 (second shape), V4-F2 | Medium | b | A series with its zeros, without `flow`. First one rule for a kept cell, of its own day; an added total still gave false zeros (below), so `zeros: "keep"` is refused beside the three too (the owner, "A"). |
 | R4-F5 | Low | c | `tests/recipes/test_ledger_cell_kinds.py`, with its population asserted. |
 | R4-F6, V4-F5 | Low | d, c | The note's names end between two pairs; exactly three have no dots. |
 | V4-F3 | Low | d | B.4's limit in its true width. |
@@ -212,11 +212,18 @@ Options note: the owner was asked again, 2027-01-01, before this round; option B
 
 The owner, 2027-01-01, verbatim: **"B"**. It replaces his answer 1 of round 3.
 
+Options note 2, of the same round: option A removes the case. Asked 2027-01-01 on head 900ef5ec: "Should cards showing value, cost or gain still allow "keep empty rows" (`zeros: "keep"`)? With it, an account you've emptied stays on the card at 0. That 0 is true, but when the card adds up its rows, a total can read "value 0, cost 1,000" where it should say "—", like a total loss."
+- **A (recommended; the removing option)**: "don't allow the option on those cards. You lose rows for accounts that hold nothing and for months before your first purchase, so a value chart starts at the first purchase. All the dashboards we've designed use this option only for money moved, where it stays, as it does for plain balances." B: keep it and describe it as a known limit. C: show "—" whenever such a total comes to 0 with something left out, which does not fix every case.
+
+The owner, 2027-01-01, verbatim: **"A"**.
+
 ## Decisions, fix round 4
-- **The refusal stands at `measure`** and says what to do; an issue repeats at most 120 characters of a rule, so it is one short sentence: "This value is not allowed here: "flow" is over time, "cost" on a day: make two steps and two cards, "Moved this year" and "What I hold"." The names of `measure` take no token, so no parameter reaches the mix.
-- **A cell's rule** (`_unsaid`) also keeps the 0 out of the row of a commodity held (10 VTI beside a `balance` are not worth 0 VTI).
-- **The oracle of the cells' kinds** (`test_ledger_cell_kinds.py`) was written from B.4 and failed before the code was changed. On 80 books every cell of both settings of `zeros` is its.
-- **Open, for the orchestrator, found with it and not patched**: with `zeros: "keep"`, what a function adds by account can still be 0 where the step's own cell is empty, in 37 of 80 books. The bank emptied for 10 VXUS with a EUR price alone: its kept row is a true 0, the broker's value in USD is empty, so the added USD line is value 0, cost 1,000 (R4-F1 without `flow`). For units with no recorded cost it is 0 / 0 / 0. No rule for a cell closes this: each row is right, and the row that would say "not known" is not there. With the zeros left out it never happens (the same books), and `test_what_a_function_adds_is_the_steps_own_or_empty_where_the_limit_says` holds that alone.
+- **Two refusals, each at its key**, in the run, `check_only` and `validate`, short because an issue repeats at most 120 characters of a rule:
+  - `/ledger/measure`: "This value is not allowed here: "flow" is over time, "cost" on a day: make two steps and two cards, "Moved this year" and "What I hold"."
+  - `/ledger/zeros`: "This value is not allowed here: leave it out beside "cost": it makes totals wrong; a step of only "balance" or "flow" can keep its zeros." A `{{…}}` there is judged by the run, which reads the filled spec; `measure` takes none.
+- **No cell is worked out as 0 any more** for what the accounts do not hold: a row of a `balance` beside the three has them empty. So the rule for a kept cell, the figures that waited for the last period and `nothing()` are gone, with what rounds 1 to 3 added for kept zeros.
+- **The limit of an added total is narrower than B.4 said**: only a cost, never a value or a gain, and only beside one of them.
+- **Why not a rule for a cell** (found with the oracle on 900ef5ec): each kept row was right, and in 37 of 80 books an added total was still 0 where the step's own was empty. The row that would say "not known" is not there.
 
 ## Retro
 - Build 110 min, fix 260 min, 3 verifier rounds, findings 4H/7M/11L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

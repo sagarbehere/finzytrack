@@ -46,7 +46,7 @@ from app.domain.investments.lots import AtCost, OpenLots
 from app.domain.money import exact_context, exact_sum
 from app.domain.prices import PriceIndex
 
-__all__ = ["Holdings", "Part", "Worth", "money", "nothing", "totals"]
+__all__ = ["Holdings", "Part", "Worth", "money", "totals"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,11 +78,6 @@ class Part:
         """Whether it was paid in one currency and is valued in another, having no price in the first."""
         return self.priced and len(self.paid_in) == 1 and self.currency != self.paid_in[0]
 
-    @property
-    def in_its_place(self) -> bool:
-        """Whether it says all of itself in the currencies it was paid in: so in any other it is a true 0."""
-        return self.cost is not None and (self.value is None or self.currency in self.paid_in)
-
 
 @dataclass(frozen=True, slots=True)
 class Worth:
@@ -100,14 +95,6 @@ class Worth:
     """None: not known."""
     no_cost: bool = False
     """Whether nothing here was paid in this currency, and nothing valued in it has an unknown cost."""
-
-
-def nothing() -> Worth:
-    """The total in a currency of no holdings at all, for a row that is shown all the same."""
-    zero = Decimal(0)
-    return Worth(
-        zero, priced=None, valued_at_cost=None, valued_at_cost_count=None, price_date=None, cost=zero, gain=zero
-    )
 
 
 def money(account: str, currency: str, units: Decimal) -> tuple[Part, ...]:

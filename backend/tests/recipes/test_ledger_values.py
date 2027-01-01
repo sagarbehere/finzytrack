@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from app.measures.holdings import HeldOn
 from app.mirror.reader import Reader
 from app.recipes.usecases.run import Stopped, _TimeUp  # pyright: ignore[reportPrivateUsage]
 from tests.recipes.holdings_support import CASH, Held, cost
@@ -370,50 +369,6 @@ def test_negated_turns_the_amounts_and_nothing_else(r: Rig) -> None:
     assert table(got, *ALL, "priced", "valued_at_cost_count") == [("-500.00", "-400.00", "-100.00", True, "0")]
 
 
-def test_zeros_kept_show_each_currency_in_every_period(r: Rig) -> None:
-    spec: dict[str, Any] = {"accounts": WORTH, "by": ["account"], "start": "2026-01-01", "as_of": "2026-01-05"}
-    got = r.card(step(measure=ALL, every="day", zeros="keep", **spec))
-    assert table(got, "period_to", "account", *ALL)[:6] == [
-        ("2026-01-01", "Assets:Bank", "0", "0", "0"),
-        ("2026-01-01", "Assets:Broker", "0", "0", "0"),
-        ("2026-01-01", "Liabilities:Card", "0", "0", "0"),
-        ("2026-01-02", "Assets:Bank", "1600.00", "1600.00", "0"),
-        ("2026-01-02", "Assets:Broker", "0", "0", "0"),
-        ("2026-01-02", "Liabilities:Card", "0", "0", "0"),
-    ]
-    assert len(got["frame"]["rows"]) == 15
-
-
-def test_zeros_kept_add_no_currency_the_measure_says_nothing_in(tmp_path: Path) -> None:
-    """Paid in USD and valued in EUR: no row says that a value in USD is missing, nor a cost in EUR."""
-    r = held(tmp_path, ("Assets:B", "10", "VTI", cost("100 USD")), prices=("2026-02-03 VTI 90 EUR",))
-    for measure, currency, amount in (("value", "EUR", "900"), ("cost", "USD", "1000")):
-        got = r.card(step(measure=measure, zeros="keep"))
-        assert table(got, "currency", measure) == [(currency, amount)]
-
-
-def test_zeros_kept_value_each_day_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifier V-F6; and a currency that comes on the last day has its row from the first."""
-    asked: list[date] = []
-    parts = HeldOn.parts
-
-    def counted(self: HeldOn, day: date) -> Any:
-        asked.append(day)
-        return parts(self, day)
-
-    monkeypatch.setattr(HeldOn, "parts", counted)
-    prices = ("2026-02-03 VTI 90 EUR", "2026-03-03 VTI 110 USD")
-    r = held(tmp_path, ("Assets:B", "10", "VTI"), prices=prices)
-    got = r.card(step(measure="value", every="month", start="2026-02-01", as_of="2026-03-31", zeros="keep"))
-    assert table(got, "period", "currency", "value") == [
-        ("2026-02", "USD", None),
-        ("2026-02", "EUR", "900"),
-        ("2026-03", "USD", "1100"),
-        ("2026-03", "EUR", None),
-    ]
-    assert asked == [date(2026, 2, 28), date(2026, 3, 31)]
-
-
 def test_how_many_are_valued_at_cost_is_never_added(r: Rig) -> None:
     """A holding with lots paid in two currencies counts in two rows."""
     add = fn("sum", "groupBy", "main", key="account", sum=["valued_at_cost_count"])
@@ -430,33 +385,25 @@ SPENT = (
 def test_cash_spent_to_nothing_is_no_value_of_0(tmp_path: Path) -> None:
     """Red team R2-F1: 1,000 USD paid, 900 EUR worth, and 0.00 USD beside the cost would read as a total loss."""
     r = rig(tmp_path, Held(txns=SPENT, prices=("2026-02-01 VTI 90 EUR",)))
-    for zeros in ("omit", "keep"):
-        for by in ([], ["account"]):
-            got = r.card(step(measure=ALL, by=by, accounts=WORTH, zeros=zeros))
-            assert table(got, "currency", *ALL, "priced") == [
-                ("USD", None, "1000", None, None),
-                ("EUR", "900", None, None, True),
-            ]
+    for by in ([], ["account"]):
+        got = r.card(step(measure=ALL, by=by, accounts=WORTH))
+        assert table(got, "currency", *ALL, "priced") == [
+            ("USD", None, "1000", None, None),
+            ("EUR", "900", None, None, True),
+        ]
     assert table(r.card(step(measure="value", accounts=WORTH)), "currency", "value") == [("EUR", "900")]
 
 
-def test_an_emptied_account_costs_nothing_in_its_currency_and_says_so_only_when_kept(tmp_path: Path) -> None:
-    """R2-F1 the other way round: EUR once held are no cost of 0 EUR beside 900 EUR of value."""
-    emptied = (
-        txn("2026-01-02", ("Assets:C", "50.00", "EUR")),
-        txn("2026-01-03", ("Assets:C", "-50.00", "EUR")),
-        txn("2026-01-03", ("Assets:D", "5.00", "INR")),
-        txn("2026-01-04", ("Assets:D", "-5.00", "INR")),
-    )
+def test_an_emptied_account_has_no_row_and_empties_no_total(tmp_path: Path) -> None:
+    """R2-F1 the other way round: EUR once held are no cost of 0 EUR beside 900 EUR of value. And red team R4-F1: the
+    bank emptied for VXUS, priced in EUR alone, is no value of 0 USD in an added total."""
+    emptied = (txn("2026-01-02", ("Assets:C", "50.00", "EUR")), txn("2026-01-03", ("Assets:C", "-50.00", "EUR")))
     r = rig(tmp_path, Held(txns=(*emptied, *SPENT), prices=("2026-02-01 VTI 90 EUR",)))
     whole = [("USD", None, "1000", None), ("EUR", "900", None, None)]
+    rows = step(measure=ALL, by=["account"], accounts=WORTH)
     assert table(r.card(step(measure=ALL, accounts=WORTH)), "currency", *ALL) == whole
-    kept = r.card(step(measure=ALL, accounts=WORTH, zeros="keep"))
-    assert table(kept, "currency", *ALL) == [*whole, ("INR", None, None, None)], "VTI is valued out of its place"
-    alone = {"under": ["Assets:C"]}
-    assert r.card(step(measure=ALL, by=["account"], accounts=alone))["frame"]["rows"] == []
-    only = r.card(step(measure=ALL, by=["account"], accounts=alone, zeros="keep"))
-    assert table(only, "account", "currency", *ALL) == [("Assets:C", "EUR", "0", "0", "0")]
+    assert {row[0] for row in table(r.card(rows), "account")} == {"Assets:B"}
+    assert table(r.card(rows, fn("f", "groupBy", "main", key="currency", sum=ALL)), "currency", *ALL) == whole
 
 
 def test_what_is_held_and_owed_to_the_cent_is_a_true_0(tmp_path: Path) -> None:
@@ -464,64 +411,6 @@ def test_what_is_held_and_owed_to_the_cent_is_a_true_0(tmp_path: Path) -> None:
     r = rig(tmp_path, Held(txns=(*SPENT, *more), prices=("2026-02-01 VTI 90 EUR",)))
     got = r.card(step(measure=ALL, accounts=WORTH))
     assert table(got, "currency", *ALL) == [("USD", "0.00", "1000.00", None), ("EUR", "900", None, None)]
-
-
-@pytest.mark.parametrize("paid", [None, "100 USD"])
-def test_zeros_kept_are_no_figure_of_what_is_valued_in_another_currency_then(tmp_path: Path, paid: str | None) -> None:
-    """Red team R2-F4: priced in USD, in EUR in February, and in USD again. In February it is 900 EUR and not 0 USD,
-    whether its cost is known or not; in December, before it was bought, 0 is true. So is 0 EUR in the months when it
-    is worth what was paid for, in USD; of units with no recorded cost no 0 is said."""
-    leg = ("Assets:C", "10", "VTI") if paid is None else ("Assets:C", "10", "VTI", cost(paid))
-    days = ("2026-01-05 VTI 100 USD", "2026-02-05 VTI 90 EUR", "2026-03-05 VTI 110 USD")
-    r = held(tmp_path, leg, prices=days if paid is None else days[1:])
-    got = r.card(step(measure="value", every="month", start="2025-12-01", as_of="2026-03-31", zeros="keep"))
-    eur = None if paid is None else "0"
-    assert table(got, "period", "currency", "value") == [
-        ("2025-12", "USD", "0"),
-        ("2025-12", "EUR", "0"),
-        ("2026-01", "USD", "1000"),
-        ("2026-01", "EUR", eur),
-        ("2026-02", "USD", None),
-        ("2026-02", "EUR", "900"),
-        ("2026-03", "USD", "1100"),
-        ("2026-03", "EUR", eur),
-    ]
-
-
-def test_units_with_no_recorded_cost_are_no_0_in_any_month_kept(tmp_path: Path) -> None:
-    """Red team R4-F3: 1,000 USD spent on 10 VTI whose cost nobody recorded, priced in EUR. In March and April, without
-    a posting, as in February: not 0 USD."""
-    txns = (
-        txn("2026-01-02", ("Assets:B", "1000.00", "USD")),
-        txn("2026-02-05", ("Assets:B", "10", "VTI"), ("Assets:B", "-1000.00", "USD")),
-    )
-    r = rig(tmp_path, Held(txns=txns, prices=("2026-02-06 VTI 90 EUR",)))
-    got = r.card(step(measure=ALL, zeros="keep", every="month", start="2026-01-01", as_of="2026-04-30"))
-    cells = {row[:2]: row[2:] for row in table(got, "period", "currency", *ALL)}
-    assert cells["2026-01", "USD"] == ("1000.00", "1000.00", "0")
-    assert cells["2026-01", "EUR"] == ("0", "0", "0")
-    for month in ("2026-02", "2026-03", "2026-04"):
-        assert cells[month, "USD"] == (None, None, None)
-        assert cells[month, "EUR"] == ("900", None, None)
-
-
-def test_a_price_that_comes_later_empties_no_earlier_month(tmp_path: Path) -> None:
-    """Verifier V4-F2: in January every cost is known and stands in the currency paid."""
-    legs = [("Assets:A", "1", "VTI", cost("3 USD")), ("Assets:B", "1", "BTC", cost("4 EUR"))]
-    r = held(tmp_path, *legs, prices=("2026-02-10 BTC 5 USD",))
-    rows = step(measure=ALL, by=["account"], zeros="keep", every="month", start="2026-01-01", as_of="2026-02-28")
-    got = r.card(rows, fn("f", "groupBy", "main", key=["period", "currency"], sum=["cost"]))
-    assert table(got, "period", "currency", "cost")[:2] == [("2026-01", "USD", "3"), ("2026-01", "EUR", "4")]
-
-
-def test_zeros_kept_say_no_0_of_a_commodity_held(tmp_path: Path) -> None:
-    got = held(tmp_path, ("Assets:B", "10", "VTI", cost("100 USD")), prices=PRICES).card(
-        step(measure=["balance", *ALL], zeros="keep")
-    )
-    assert table(got, "currency", "balance", *ALL) == [
-        ("USD", "0", "2500.00", "1000", "1500.00"),
-        ("VTI", "10", None, None, None),
-    ]
 
 
 ELSEWHERE = [
@@ -612,7 +501,7 @@ def test_a_day_no_calendar_has_is_refused_before_a_price_is_asked(r: Rig, measur
 def test_what_moved_and_what_is_held_are_not_of_one_step(r: Rig, measure: list[str]) -> None:
     """The owner, 2027-01-01: "B". The run, `check_only` and `validate` refuse it at `measure`, and say what to do;
     also where the other keys come from parameters. Each alone runs, and a balance beside either."""
-    for spec in ({}, {"from": "{{params.day}}", "zeros": "keep", "every": "month"}):
+    for spec in ({}, {"from": "{{params.day}}", "every": "month"}):
         drawn = card("card", {"id": "main", "kind": "ledger", "ledger": {"measure": measure, **spec}})
         doc = {**board(drawn), "params": [{"name": "day", "type": "date", "default": "2026-01-01"}]}
         found = [r.run(doc, check_only=only)["widgets"][0] for only in (False, True)]
@@ -629,6 +518,39 @@ def test_what_moved_and_what_is_held_are_not_of_one_step(r: Rig, measure: list[s
             )
     for fine in (["flow"], ["flow", "balance"], ["balance", measure[0] if measure[0] != "flow" else measure[1]]):
         assert r.card(step(measure=fine))["status"] == "ok"
+
+
+@pytest.mark.parametrize("measure", [*ALL, ["balance", "cost"]])
+@pytest.mark.parametrize("sent", [None, "keep"])
+def test_zeros_are_not_kept_beside_what_holdings_are_worth(r: Rig, measure: Any, sent: str | None) -> None:
+    """The owner, 2027-01-01: "A". At `zeros`, by the run, `check_only` and `validate`; from a parameter by the run."""
+    written = "keep" if sent is None else "{{params.z}}"
+    doc = {
+        **board(card("card", step(measure=measure, zeros=written))),
+        "params": [
+            {
+                "name": "z",
+                "type": "select",
+                "options": [{"value": v, "label": v} for v in ("keep", "omit")],
+                "default": "keep",
+            }
+        ],
+    }
+    found = [r.run(doc, check_only=only)["widgets"][0] for only in (False, True)]
+    assert [(one["status"], one["frame"]) for one in found] == [("error", None)] * 2
+    issues = [one["issues"] for one in found]
+    if sent is None:
+        checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+        issues.append([one for one in checked if one["severity"] == "error"])
+    held = measure if isinstance(measure, str) else "cost"
+    for [one] in issues:
+        assert (one["code"], one["path"]) == ("BAD_VALUE", "/widgets/0/steps/0/ledger/zeros")
+        assert said(one) == (
+            f'This value is not allowed here: leave it out beside "{held}": it makes totals wrong; a step of only'
+            ' "balance" or "flow" can keep its zeros.'
+        )
+    for fine in ({"measure": measure, "zeros": "omit"}, {"measure": ["flow", "balance"], "zeros": "keep"}):
+        assert r.card(step(accounts=WORTH, **fine))["status"] == "ok"
 
 
 @pytest.mark.parametrize(
@@ -676,9 +598,8 @@ def test_a_known_cost_reads_no_price(tmp_path: Path, monkeypatch: pytest.MonkeyP
     marks = {**CASH, "GBP": True}
     r = held(tmp_path, ("Assets:B", "10", "VTI", cost("70 GBP")), prices=("2026-02-03 VTI 90 EUR",), marks=marks)
     monkeypatch.setattr(Reader, "prices", never)
-    for zeros in ("omit", "keep"):
-        got = r.card(step(measure="cost", zeros=zeros))
-        assert (table(got, "currency", "cost"), codes(got)) == ([("GBP", "700")], [])
+    got = r.card(step(measure="cost"))
+    assert (table(got, "currency", "cost"), codes(got)) == ([("GBP", "700")], [])
     both = r.card(step(measure=["balance", "cost"]))
     assert table(both, "currency", "balance", "cost") == [("GBP", "0", "700"), ("VTI", "10", None)]
 

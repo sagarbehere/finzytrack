@@ -482,9 +482,9 @@ def _measures() -> tuple[Entry, ...]:
             " default one, else the one whose line comes last. With no price at all it counts at cost"
             " (`valued_at_cost`, and how many of the row's holdings do, `valued_at_cost_count`), and with no known cost"
             " either it has a row in its own commodity; `priced` is false for both. Money is worth its balance, so the"
-            " value of the accounts of kind Assets and Liabilities is net worth. Never in one step with `flow`. An"
-            " empty cell: nothing of the row is valued in that currency; 0 only where every cost is known and every"
-            " holding valued in the currency paid.",
+            " value of the accounts of kind Assets and Liabilities is net worth. Never in one step with `flow`,"
+            " nor with `zeros` `keep`: what is held no more has no row. An empty cell: nothing of the row is valued in"
+            " that currency.",
             "money: value; yes/no: priced, valued_at_cost; number: valued_at_cost_count; date: price_date",
         ),
         measure(
@@ -494,7 +494,7 @@ def _measures() -> tuple[Entry, ...]:
             " row has no recorded cost: not known, never 0. Some units with no recorded cost make that of the whole"
             " holding not known. Empty too in a currency nothing was paid in, beside a value in it. Any sum of"
             " rows with an empty one is empty. Money costs its balance; name the accounts to leave it out. Never in one"
-            " step with `flow`.",
+            " step with `flow`, nor with `zeros` `keep`.",
             "money: cost",
         ),
         measure(
@@ -502,7 +502,7 @@ def _measures() -> tuple[Entry, ...]:
             "What holdings are worth less what you paid.",
             "`value` less `cost`, both in one currency. Empty when it is not known for every holding of the row: no"
             " recorded cost, no price, or a price in another currency than the one paid. Never 0 for that. Any sum of"
-            " rows with an empty one is empty too.",
+            " rows with an empty one is empty too. Never in one step with `flow`, nor with `zeros` `keep`.",
             "money: unrealized_gain",
         ),
         measure("budget", "The budgeted amount over a period.", "Budgets spread by day, each pot once.", "money"),

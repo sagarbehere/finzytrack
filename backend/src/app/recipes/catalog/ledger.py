@@ -26,6 +26,7 @@ from pydantic import (
     JsonValue,
     StringConstraints,
     Tag,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -182,7 +183,7 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     """Finzytrack's own figures by dimension, one row for each currency at least. `measure`: a name of the "measures"
     section, or a list of them; `by`: names of the "dimensions" section. `as_of` (today unless given) is a balance's
     day, and that of "value", "cost" and "unrealized_gain", which take all that a balance takes and are never beside
-    "flow" (make two steps, on two cards); `from` and `to`
+    "flow" (make two steps, on two cards) nor with `zeros` "keep"; `from` and `to`
     (`as_of` unless given) a flow's first and last. `every` makes a series: a flow of each period,
     a balance at each one's end. `account_level`, with `by` "account": each posting counts in its account's ancestor at
     that depth, 1 being the accounts right below a root. `sign` "negated" turns every amount of the step. `future`
@@ -227,6 +228,17 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
         if "flow" in value and held is not None:
             both = f'"flow" is over time, "{held}" on a day'  # an issue repeats at most 120 characters of this
             msg = f'{both}: make two steps and two cards, "Moved this year" and "What I hold"'
+            raise ValueError(msg)
+        return value
+
+    @field_validator("zeros")
+    @classmethod
+    def _zeros_of_what_adds_up(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """The owner, 2027-01-01: "A" (S2532): an emptied account's 0, added to an amount not known, read as a loss."""
+        held = next((one for one in HELD[1:] if one in info.data.get("measure", ())), None)
+        if value == "keep" and held is not None:
+            only = 'a step of only "balance" or "flow" can keep its zeros'
+            msg = f'leave it out beside "{held}": it makes totals wrong; {only}'
             raise ValueError(msg)
         return value
 
