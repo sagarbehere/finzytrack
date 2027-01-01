@@ -97,7 +97,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, decode
 from ledger_engine.ledger import opening as op
 from ledger_engine.ledger import preview as pv
-from ledger_engine.ledger import publishing
+from ledger_engine.ledger import publishing, writer
 from ledger_engine.ledger import rebuild as rb
 from ledger_engine.ledger import recover_all as ra
 from ledger_engine.ledger import restore as rs
@@ -105,6 +105,7 @@ from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.beancount_port import Directive, Posting, Transaction, parse_string
 from ledger_engine.ledger.core import entry_keys, journal
 from ledger_engine.ledger.core.journal import Record, State
+from ledger_engine.ledger.core.recovery import Cause, Stop, TempState, Verdict
 from ledger_engine.ledger.writer import Change, NotSaved, Unfinished
 from ledger_engine.mirror import publish as pb
 from tests.fakes.memfs import Crash, MemFS, tears
@@ -313,6 +314,11 @@ class Ref:
     needs_recovery: bool = False
     blocking: set[str] = field(default_factory=set[str])
     unsynced: dict[str, bytes] = field(default_factory=dict[str, bytes])  # path -> its bytes a power loss may keep
+    swapped: dict[str, bytes] = field(default_factory=dict[str, bytes])
+    """path -> what the last job's swap displaced, when that swap was its last effect: only then may a power loss undo
+    it, since a swap's next effect is its folder's sync (engine-jobs §6.1 step 8.3, §8.1 step 3)."""
+    aside: list[tuple[str, str, bytes]] = field(default_factory=list[tuple[str, str, bytes]])
+    """(path, save, bytes): an outside edit its editor synced that a power loss took from the ledger's name."""
 
     def apply(self, path: str, data: bytes, plus: Counter[str], minus: Counter[str]) -> None:
         """`path` now holds `data`, its entries changed by `plus` and `minus` (an outside edit): in the ledger's keys,
@@ -367,6 +373,16 @@ def inv_saved_kept(fs: MemFS, ref: Ref) -> None:
 def inv_unchanged(before: Mapping[str, bytes | None], fs: MemFS, why: str) -> None:
     for p in FILES:
         assert fs.file(p) == before[p], f"{why} changed {p}"
+
+
+def inv_aside(fs: MemFS, ref: Ref) -> None:
+    for path, save, data in ref.aside:
+        folder, base = os.path.split(path)
+        ours = (journal.temp_name(base, save), journal.restore_temp_name(base, save))
+        held = [n for n in fs.names_in(folder) if n in ours or journal.is_kept_name(n, base, save)]
+        assert any(fs.file(f"{folder}/{n}") == data for n in held), (
+            f"a synced outside edit of {path} is neither at a temp nor at a kept name of {save}: {held}"
+        )
 
 
 def inv_mirror(fs: MemFS, ref: Ref) -> None:
@@ -470,11 +486,26 @@ class WriteSequence(RuleBasedStateMachine):
     def _faults(self, fault: tuple[int, bool] | None) -> Generator[None]:
         self.steps, self.armed, self.fired = 0, fault, False
         self.fs.on_effect = self._tick
+        start = len(self.fs.effects)
         try:
             yield
         finally:
             self.fs.on_effect = None
             self.armed = None
+            self._note_swap(self.fs.effects[start:])
+
+    def _note_swap(self, effects: list[str]) -> None:
+        """`Ref.swapped` after a job that had these effects. A job that did nothing in the ledger's folder leaves an
+        earlier one's swap as it was."""
+        folder = f"{os.path.dirname(TX)}:"
+        verb, _, where = effects[-1].partition(" ") if effects else ("", "", "")
+        if verb == "swap" and where.startswith(folder):
+            temp, name = where.removeprefix(folder).split(",")
+            displaced = self.fs.file(f"{os.path.dirname(TX)}/{temp}")
+            assert displaced is not None
+            self.ref.swapped = {f"{os.path.dirname(TX)}/{name}": displaced}
+        elif any(e.partition(" ")[2].startswith(folder.removesuffix(":")) for e in effects):
+            self.ref.swapped = {}
 
     def _hook(self, what: str) -> None:
         self._tick(what)
@@ -756,7 +787,9 @@ class WriteSequence(RuleBasedStateMachine):
                     self.ref.saved_post.pop(p, None)  # the user kept a later save's bytes
                 self.ref.keys = pend.keys_post
         else:  # resolved, or (a `.part` never replaced anything) gone
-            for p in live:
+            # resolved: every file is at pre, one the user edited too (§8.1: an edit in place stops the try, `foreign`)
+            asked = [p for p in pend.files if p not in pend.edited_after] if state is State.RESOLVED else live
+            for p in asked:
                 assert self.fs.file(p) == pend.files[p][0], f"{pend.name} {state}, {p} not at pre"
         self.ref.pending = None
 
@@ -896,11 +929,13 @@ class WriteSequence(RuleBasedStateMachine):
     def confirm(self) -> None:
         """The plan in hand, or an insert's when there is none (S1534: with the plan as its precondition, a run of other
         draws reached this rule once)."""
-        if self.ref.plan is None:
+        held = self.ref.plan is not None
+        if not held:
             self.do_preview("insert", 0, SPARE, None)
         if self.ref.plan is None:
             return
         TALLY["rule:confirm"] += 1
+        TALLY[f"confirm:plan_{'held' if held else 'of_its_own'}"] += 1
         self.do_confirm(None)
 
     @precondition(lambda self: self._ready() and self.ref.hint is not None)
@@ -993,6 +1028,7 @@ class WriteSequence(RuleBasedStateMachine):
             ref.unsynced.setdefault(path, synced if synced is not None else b"")
         ref.apply(path, new, plus, minus)
         ref.saved_post.pop(path, None)
+        self._same_bytes(path)
 
     @precondition(lambda self: self.ref.pending is not None)
     @rule(
@@ -1118,43 +1154,59 @@ class WriteSequence(RuleBasedStateMachine):
             if i >= pick:
                 break
         assert chosen is not None
-        pend = ref.pending
-        unfinished = pend is not None and record_state(old, pend.name) is State.OPEN
         for p in FILES:
             now = chosen.file(p)
             ok = allowed(ref, p)
-            if pend is not None and unfinished and p in pend.displaced:
-                ok = ok | {pend.files[p][0]}  # edited after a swap whose folder is not synced: the loss undoes the swap
+            if p in ref.swapped:
+                ok = ok | {ref.swapped[p]}
             if p in ref.unsynced:
-                ok = ok | {ref.unsynced[p], *tears(ref.files[p])}
+                ok = ok | {ref.unsynced[p], *tears(old.file(p) or b"")}
             assert now is not None, f"a power loss removed {p}"
             assert now in ok, f"a power loss left {p} at bytes no state allows: {now!r}"
             if now not in allowed(ref, p):  # the editor's unsynced save lost: the reference takes what the disk kept
                 TALLY["power_loss:editor_lost"] += 1
                 self._editor_lost(p, now)
-        ref.unsynced = {}
+        ref.unsynced, ref.swapped = {}, {}
         self.fs = chosen
         if ref.pending is not None and record_state(chosen, ref.pending.name) is State.OPEN:
             ref.pending.edited_after.clear()  # the rename was lost: a later promise covers the edit again (S1014)
+            for p in ref.pending.files:
+                self._same_bytes(p)
         ref.lost_power = True
         self._restart()
 
     def _editor_lost(self, path: str, now: bytes) -> None:
-        """A power loss left `now` at `path` in place of an outside edit. Where that is the unfinished save's own pre or
-        post bytes, no edit is there any more, so the save's rules hold for the file again: recovery puts it back to
-        its pre bytes (S1534)."""
+        """A power loss left `now` at `path` in place of an outside edit. An edit its editor synced is lost from the
+        name only by an undone swap, and then lies at the temp name (`inv_aside`). Where `now` is the unfinished save's
+        own pre or post bytes, no edit is there any more and the save's rules hold for the file again (S1534)."""
         ref, pend = self.ref, self.ref.pending
-        ref.apply(path, now, keys_of({path: now}), keys_of({path: ref.files[path]}))
+        edit = ref.files[path]
+        ref.apply(path, now, keys_of({path: now}), keys_of({path: edit}))
         ref.saved_post.pop(path, None)
         if pend is None or path not in pend.files:
             return
-        pre, post = pend.files[path]
-        if now != pre and not (now == post and pend.post_allowed):
+        if path not in ref.unsynced and edit not in pend.files[path]:
+            ref.aside.append((path, pend.name, edit))
+        if now in pend.files[path]:
+            self._save_s_own(pend, path)
+        else:
             pend.displaced.add(path)
+
+    def _same_bytes(self, path: str) -> None:
+        """An outside edit that writes exactly the unfinished save's post bytes counts as the save's (engine-jobs §6.4
+        "Limit (same bytes)"): while the record is `.open`, recovery puts the pre bytes back (§8.1 step 3; S1534)."""
+        pend = self.ref.pending
+        if pend is None or path not in pend.displaced or record_state(self.fs, pend.name) is not State.OPEN:
             return
+        if pend.post_allowed and self.fs.file(path) == pend.files[path][1]:
+            self._save_s_own(pend, path)
+
+    def _save_s_own(self, pend: Pending, path: str) -> None:
+        """`path` holds the save's own pre or post bytes, as the reference has it: no longer an outside edit's file."""
+        ref, (pre, _) = self.ref, pend.files[path]
         pend.displaced.discard(path)
         pend.edited_after.discard(path)
-        ref.apply(path, pre, keys_of({path: pre}), keys_of({path: now}))
+        ref.apply(path, pre, keys_of({path: pre}), keys_of({path: ref.files[path]}))
         live = [p for p in pend.files if p not in pend.displaced]
         pres, posts = ({p: pend.files[p][i] for p in live} for i in (0, 1))
         pend.keys_post = +(ref.keys + keys_of(posts) - keys_of(pres))
@@ -1196,6 +1248,7 @@ class WriteSequence(RuleBasedStateMachine):
         out = ra.keep(self.fs, JD, pend.name)
         TALLY[f"keep:{type(out).__name__}"] += 1
         if isinstance(out, ra.Done):
+            assert record_state(self.fs, pend.name) is State.KEPT, "Keep said done, but the record is not `.kept`"
             self.ref.blocking.discard(pend.name)
             self._settle("keep")
 
@@ -1254,6 +1307,7 @@ class WriteSequence(RuleBasedStateMachine):
         self.ref.unsynced.pop(path, None)
         self.ref.apply(path, data, keys_of({path: data}), keys_of({path: before}))
         self.ref.saved_post.pop(path, None)
+        self._same_bytes(path)
 
     @rule()
     def purge_mirror(self) -> None:
@@ -1278,6 +1332,7 @@ class WriteSequence(RuleBasedStateMachine):
         inv_files(self.fs, self.ref)
         inv_entries(self.fs, self.ref)
         inv_saved_kept(self.fs, self.ref)
+        inv_aside(self.fs, self.ref)
         inv_mirror(self.fs, self.ref)
         inv_history(self.fs, self.ref)
         inv_recovered(self.fs, self.ref, just_recovered=False)
@@ -1312,6 +1367,7 @@ REACHED: Final = (
     *(f"rule:{r}" for r in ("edit_unfinished", "crash_during_save")),
     *(f"rule:{r}" for r in ("confirm_beside_unfinished", "confirm_on_a_newer_generation")),
     "confirm_beside_unfinished:reached",
+    "confirm:plan_held",
     "confirm:Refused:unfinished_save",
     "confirm:Refused:ledger_changed",
     "confirm:Refused:mirror_stale",
@@ -1733,6 +1789,133 @@ def test_recovery_undoes_a_save_whose_outside_edit_a_power_loss_lost() -> None:
     m.recover(then_keep=False)
     m.check_all()
     assert m.fs.file(path) == pre
+
+
+@pytest.mark.parametrize("durable", [False, True])
+def test_an_edit_that_writes_the_unfinished_save_s_post_bytes_counts_as_the_save_s(durable: bool) -> None:
+    """S1534 F2 (engine-jobs §6.4 "Limit (same bytes)", §8.1 step 3): recover-all puts the pre bytes back, whether the
+    edit comes before the swap or after it, and through a power loss."""
+    for lose_power in (False, True):
+        for cut in ("open", "swapped", "synced"):
+            m = booted() if cut == "open" else _cut_past_its_swap(_nothing, synced=cut == "synced")
+            if cut == "open":
+                m.do_preview("insert", 0, SPARE, None)
+                m.do_confirm((ONCE_JOURNAL_OPEN, False))
+            pend = m.ref.pending
+            assert pend is not None
+            ((path, (pre, post)),) = pend.files.items()
+            m.do_outside_put(path, post)
+            if not durable:
+                m.fs.outside_unsynced(path, synced=pre if cut == "open" else post)
+                m.ref.unsynced[path] = pre if cut == "open" else post
+            m.check_all()
+            assert pend.displaced == set()
+            if lose_power:
+                m.power_loss(next(i for i, s in enumerate(m.fs.power_loss_states()) if s.file(path) == post))
+                m.check_all()
+            m.recover(then_keep=False)
+            m.check_all()
+            assert m.ref.pending is None
+            assert m.fs.file(path) == pre
+
+
+def _edit_lose_power_and_recover(until: int) -> int:
+    """A save cut at each step from its swap on (`until`: steps tried), its file then edited and synced, every state a
+    power loss may leave, recover-all: the model's checks after each. How many sequences ran."""
+    ran = 0
+    for k in range(until):
+        pick, more = 0, True
+        while more:
+            m = booted()
+            m.do_preview("insert", 0, SPARE, None)
+            m.do_confirm((k, False))
+            if m.ref.pending is None or not at_post(m.fs, m.ref):
+                break
+            m.edit_unfinished("comment", 0, SPARE, durable=True)
+            more = pick + 1 < sum(1 for _ in m.fs.power_loss_states())
+            m.power_loss(pick)
+            m.check_all()
+            m.recover(then_keep=True)
+            m.check_all()
+            ran, pick = ran + 1, pick + 1
+    return ran
+
+
+def test_a_synced_edit_after_the_swap_survives_every_power_loss_and_recovery() -> None:
+    assert _edit_lose_power_and_recover(LENGTH["confirm"]) > 10
+
+
+def _skip_a_sync_after(monkeypatch: pytest.MonkeyPatch, effect: str) -> None:
+    """Plants a fault in the save: the ledger folder's sync is left out where the folder's last effect was `effect`."""
+    real = writer.ledger_sync
+
+    def sync(h: Any) -> None:
+        if not h._fs.effects[-1].startswith(effect):
+            real(h)
+
+    monkeypatch.setattr(writer, "ledger_sync", sync)
+
+
+def test_the_model_fails_an_engine_that_does_not_sync_the_folder_after_its_swap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1534 F1 (the verifier's `save_no_swap_sync`): a step later the undone swap is the engine's fault."""
+    _skip_a_sync_after(monkeypatch, "swap ")
+    with pytest.raises(AssertionError, match="a power loss left"):
+        _edit_lose_power_and_recover(LENGTH["confirm"])
+
+
+def test_the_model_fails_an_engine_that_does_not_sync_its_temp_s_name_before_the_swap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1534 F1 (`save_no_stage_sync`): the power loss then takes the user's synced edit with the temp's name."""
+    _skip_a_sync_after(monkeypatch, "rename ")
+    with pytest.raises(AssertionError, match="synced outside edit"):
+        _edit_lose_power_and_recover(LENGTH["confirm"])
+
+
+def test_the_model_fails_a_recovery_that_deletes_an_outside_edit_at_a_temp_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1534 F1 (`rec_no_temp_check`)."""
+    real = rs.classify_temp
+
+    def ours(*args: Any) -> TempState:
+        found = real(*args)
+        return TempState.OURS if found is TempState.FOREIGN else found
+
+    monkeypatch.setattr(rs, "classify_temp", ours)
+    with pytest.raises(AssertionError, match="synced outside edit"):
+        _edit_lose_power_and_recover(LENGTH["confirm"])
+
+
+def test_the_model_fails_a_recovery_that_resolves_over_an_edited_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1534 (`rec_foreign_resolved`): "resolved" says every file is at its pre bytes."""
+    real = rs.judge
+
+    def judge(*args: Any, **kw: Any) -> Verdict | Stop:
+        found = real(*args, **kw)
+        return Verdict.AT_PRE if found == Stop(Cause.FOREIGN) else found
+
+    monkeypatch.setattr(rs, "judge", judge)
+    m = _cut_past_its_swap(_nothing)
+    m.edit_unfinished("comment", 0, SPARE, durable=True)
+    with pytest.raises(AssertionError, match="not at pre"):
+        m.restart_and_recover(then_keep=False)
+
+
+def test_the_model_fails_a_keep_that_says_done_and_leaves_the_record_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1534 (`keep_says_done`)."""
+    m = _cut_past_its_swap(_nothing)
+    m.edit_unfinished("comment", 0, SPARE, durable=True)
+    m.restart_and_recover(then_keep=False)
+
+    def keep(*_: object) -> ra.Done:
+        return ra.Done()
+
+    monkeypatch.setattr(ra, "keep", keep)
+    with pytest.raises(AssertionError, match="Keep said done"):
+        m.keep()
 
 
 def test_a_token_preview_passes_over_an_account_an_edit_s_tear_cut_short() -> None:
