@@ -352,6 +352,10 @@ REVIEWED: dict[Site, str] = {
         "`_AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a running "
         "balance read from the mirror must have (S0319 fix round 1, verifier F4); it reads no ledger text"
     ),
+    Site("app.domain.money", "is_amount", "number-parsing", "a regex on written numbers"): (
+        "`is_amount` holds a text to the wire's one plain-notation shape, `PLAIN_NOTATION` beside it, instead of a "
+        "second reading of that shape by hand (S2535, the broad review's BR-44): no number is read from it"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
