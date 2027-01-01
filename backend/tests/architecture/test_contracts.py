@@ -145,7 +145,11 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.platform.adapters.planted", "from sqlite3 import connect\n", "SQLite only in the mirror package"),
         ("app.workspaces.planted", "import sqlite3\n", "SQLite only in the mirror package"),
         # The stand-in entry keeps the entry's own HTTP imports, so `http-at-the-edge`'s ignores still match.
-        ("app.main", "import fastapi\nimport uvicorn\nimport sqlite3\n", "SQLite only in the mirror package"),
+        (
+            "app.main",
+            "import fastapi\nimport uvicorn\nimport socket\nimport sqlite3\n",
+            "SQLite only in the mirror package",
+        ),
         # S0103 round 1 (verifier F2): default-deny, so a package the contract does not name is held too.
         ("app.services.planted", "import sqlite3\n", "SQLite only in the mirror package"),
         ("app.selfcheck_twin", "import sqlite3\n", "SQLite only in the mirror package"),
@@ -172,6 +176,23 @@ def test_contracts_hold_on_the_tree() -> None:
         ),
         ("app.importing.planted", "import anthropic\n", "The AI libraries only in the Llm adapter"),
         ("app.platform.adapters.planted", "import httpx2\n", "The AI libraries only in the Llm adapter"),
+        # S3008 round 1: the outgoing HTTP library only in its adapter, the adapter only from the composition root.
+        ("app.prices.planted", "import httpx\n", "httpx only in the Http adapter"),
+        ("app.platform.adapters.planted", "from httpcore import Request\n", "httpx only in the Http adapter"),
+        ("app.planted", "import certifi\n", "httpx only in the Http adapter"),
+        (
+            "app.prices.planted",
+            "import app.platform.adapters.http\n",
+            "The Http adapter only from the composition root",
+        ),
+        ("app.mcp.planted", "import app.prices.lookups\n", "The edge never reaches the price clients"),
+        ("app.api.planted", "import app.prices.lookups\n", "The edge never reaches the price clients"),
+        ("app.prices.planted", "import socket\n", "Sockets only where they are used"),
+        (
+            "app.platform.planted",
+            "from http.client import HTTPSConnection\n",
+            "Sockets only where they are used",
+        ),
         # The named exception (BL-1064): the boot's core still imports no I/O module itself.
         ("app.boot.core", "import os\n", "The boot core imports no I/O itself"),
         ("app.boot.core", "import app.platform.adapters.fs\n", "The boot core imports no I/O itself"),
@@ -267,7 +288,7 @@ def test_each_forbidden_entry_is_enforced(tree: Path, source: str, forbidden: st
 def test_a_stale_ignore_fails_the_contract_run(tree: Path) -> None:
     """S0103 round 1: an ignore that matches no import is an error, never a warning, so a default-deny contract
     cannot keep an exemption the code no longer needs (the entry without its HTTP imports)."""
-    plant(tree, "app.main", "")
+    plant(tree, "app.main", "import socket\n")  # its sockets kept (S3008 round 1): that contract's ignores match
     r = lint_imports(tree)
     assert r.returncode != 0
     assert "No matches for ignored import app.main -> fastapi" in r.stdout + r.stderr
