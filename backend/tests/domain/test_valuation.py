@@ -260,6 +260,14 @@ def test_a_pair_of_two_holdings_counts_only_as_it_is_written() -> None:
     assert (alone.value, alone.currency, alone.price_date) == (40, "ETH", date(2026, 1, 4))
 
 
+def test_a_price_of_a_commodity_in_itself_is_none() -> None:
+    """Verifier V2-F4: `price VTI 2 VTI` makes nobody's 10 VTI 20 VTI."""
+    line = "2026-02-03 VTI 2 VTI"
+    assert parts(index(line), at("10"))[0].unpriced
+    got = worth(index("2026-02-02 VTI 110 USD", line), at("10"), default=())
+    assert {code: one.value for code, one in got.items()} == {"USD": 1100}
+
+
 def test_a_price_of_0_is_used_as_written() -> None:
     got = worth(index("2026-02-02 VTI 500 USD", "2026-02-03 VTI 0 USD"), at("10", "100 USD"))["USD"]
     assert (got.value, got.priced, got.gain) == (0, True, -1000)
@@ -302,6 +310,12 @@ def test_a_cost_without_a_number_is_not_known_in_its_currency() -> None:
     lot = AtCost(ACCOUNT, "VTI", "10", None, "USD", date(2026, 1, 5), None)
     got = worth(index("2026-02-02 VTI 90 EUR"), lot, at("1", "100 USD", "VXUS"))
     assert (got["USD"].cost, got["USD"].no_cost, got["USD"].gain) == (None, False, None)
+
+
+def test_a_lot_without_a_number_that_is_gone_leaves_the_others_cost_known() -> None:
+    odd = [AtCost(ACCOUNT, "VTI", units, None, "USD", date(2026, 1, 5), None) for units in ("10", "-10")]
+    got = worth(index("2026-02-02 VTI 110 USD"), odd[0], at("5", "100 USD"), odd[1])
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("550", "500", "50")}
 
 
 # -- the units ---------------------------------------------------------------------------------------------------------
@@ -356,9 +370,14 @@ def test_every_digit_is_kept() -> None:
 
 
 def test_money_is_worth_and_costs_itself() -> None:
-    got = totals([money("Assets:Bank", "USD", Decimal("100.00"))])
+    got = totals(money("Assets:Bank", "USD", Decimal("100.00")))
     assert {code: three(one) for code, one in got.items()} == {"USD": ("100.00", "100.00", "0")}
     assert (got["USD"].priced, got["USD"].valued_at_cost, got["USD"].price_date) == (True, False, None)
+
+
+def test_no_money_is_nothing_held() -> None:
+    """Red team R2-F1: an account emptied is no value of 0."""
+    assert money("Assets:Bank", "USD", Decimal("0.00")) == ()
 
 
 def test_a_total_says_the_least_of_what_is_in_it() -> None:
@@ -366,7 +385,7 @@ def test_a_total_says_the_least_of_what_is_in_it() -> None:
     prices = index("2026-02-02 VTI 110 USD", "2026-01-15 VXUS 60 USD")
     known = [
         *parts(prices, at("10", "100 USD"), at("5", "50 USD", "VXUS")),
-        money("Assets:Bank", "USD", Decimal("1200.00")),
+        *money("Assets:Bank", "USD", Decimal("1200.00")),
     ]
     got = totals(known)["USD"]
     assert three(got) == ("2600.00", "2450.00", "150")

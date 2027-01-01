@@ -407,7 +407,7 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "warning",
-                "{count} holdings have no price on {date}: {names}. They are shown in their own commodity.",
+                "No price on {date} for {count} commodities: {names}. They are shown in their own commodity.",
                 "Add a price of each to the ledger to see what they are worth.",
             )
         case Code.VALUED_AT_COST:

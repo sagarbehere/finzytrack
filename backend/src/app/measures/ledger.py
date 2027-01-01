@@ -43,7 +43,7 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -178,6 +178,8 @@ LOOK_EVERY: Final = 1_000
 """The most postings or rows worked on between two looks at the stop."""
 type Balances = Mapping[Group, tuple[Decimal, Decimal, int]]
 """By group: what it holds, what closed accounts hold of it, and how many of them hold something."""
+type Holding = tuple[str, str]
+"""An account and a commodity it holds."""
 type Worths = Mapping[Group, Worth]
 
 
@@ -310,6 +312,7 @@ class _Rows:
         self.held: dict[str, Head] = {}
         """The row of each account a balance counts, for those with a row and a posting by its last day."""
         self.holdings: HeldOn | None = None
+        self.waiting: _Waiting | None = None
         self.unpriced: tuple[date, set[str]] | None = None
         self.at_cost: tuple[date, set[tuple[str, str]]] | None = None
         self.costs_alone = not {"value", "unrealized_gain"} & set(ask.measures)
@@ -403,14 +406,15 @@ class _Rows:
         out: list[Found] = []
         left = iter(zip(periods, flows, strict=True))
 
-        def add(balances: Balances, worths: Worths) -> bool:
-            """The next period's rows, up to one past the limit; whether the periods after it are wanted."""
+        def add(balances: Balances, worths: Worths, elsewhere: Collection[Group] = ()) -> bool:
+            """The next period's rows, up to one past the limit; whether the periods after it are wanted. `elsewhere`:
+            the groups of what is held then and valued in another currency then, so their cells are empty, not 0."""
             self.tick()
             period, flow = next(left)
             spoken = [group for group, one in worths.items() if _speaks(self.ask, one)]
             for group in self._ordered({*flow, *balances, *spoken, *kept}) if len(out) <= limit else ():
                 self._look()
-                one = worths.get(group, nothing() if group in worth else None)
+                one = worths.get(group, nothing() if group in worth and group not in elsewhere else None)
                 cells = self._cells(flow.get(group), balances.get(group), one)
                 if self.ask.keep_zeros or _unlike_zero(self.ask, cells, one):
                     out.append((period, group, tuple(self._written(cell) for cell in cells)))
@@ -419,11 +423,12 @@ class _Rows:
             return len(out) <= limit or bool(self.hidden)
 
         if self.ask.valued and self.ask.keep_zeros and periods:
-            waiting = _Waiting(self.ask, limit)
+            waiting = self.waiting = _Waiting(self.ask, limit)
             self._balances(periods, waiting.take)
-            worth |= waiting.groups
+            last = self._balance_day(periods[-1])
+            worth |= waiting.groups | {group for group in self._posted_by(last) if self.market.is_money(group[-1])}
             kept |= worth
-            all(add(*one) for one in waiting.figures)
+            all(add(*figures, waiting.elsewhere(n)) for n, figures in enumerate(waiting.figures))
         elif self.ask.held and periods:
             self._balances(periods, add)
         else:
@@ -540,16 +545,19 @@ class _Rows:
                     continue
                 row = self.held[name]
                 if self.ask.valued and self.market.is_money(code):
-                    parts.setdefault(row, []).append(money(name, code, units))
+                    parts.setdefault(row, []).extend(money(name, code, units))
                 terms.setdefault((*row, code), []).append(units)
                 if name in self.accounts.closed and units != 0:
                     closed.setdefault((*row, code), []).append(units)
         worths: Worths = {}
         if self.holdings is not None:
             on = date.fromisoformat(day)
-            for name, found in self.holdings.parts(on).items():
+            holds = self.holdings.parts(on)
+            for name, found in holds.items():
                 parts.setdefault(self.held[name], []).extend(found)
                 self._note(found, on)
+            if self.waiting is not None:
+                self.waiting.held([(self.held[part.account], part) for some in holds.values() for part in some])
             worths = self._worths(parts)
         if "balance" not in self.ask.measures:
             return {}, worths
@@ -675,7 +683,26 @@ class _Waiting:
     figures: list[tuple[Balances, Worths]] = field(default_factory=list[tuple[Balances, Worths]])
     groups: set[Group] = field(default_factory=set[Group])
     """Those a measure of holdings says something of in any period."""
+    holds: list[frozenset[Holding]] = field(default_factory=list[frozenset[Holding]])
+    """What is held in each period, one set for as long as it stays the same."""
+    ever: dict[Holding, set[Group]] = field(default_factory=dict[Holding, set[Group]])
+    """The groups a holding was ever valued or paid in."""
     rows: int = 0
+
+    def held(self, parts: Iterable[tuple[Head, Part]]) -> None:
+        """What is held, other than money, in the period `take` is called for next."""
+        seen: set[Holding] = set()
+        for head, part in parts:
+            one = (part.account, part.commodity)
+            seen.add(one)
+            codes = part.paid_in if part.value is None else (*part.paid_in, part.currency)
+            self.ever.setdefault(one, set()).update((*head, code) for code in codes)
+        now = frozenset(seen)
+        self.holds.append(self.holds[-1] if self.holds and self.holds[-1] == now else now)
+
+    def elsewhere(self, period: int) -> set[Group]:
+        """The groups of what is held in `period`, those of other periods too."""
+        return {group for one in self.holds[period] for group in self.ever[one]}
 
     def take(self, balances: Balances, worths: Worths) -> bool:
         spoken = {group for group, one in worths.items() if _speaks(self.ask, one)}

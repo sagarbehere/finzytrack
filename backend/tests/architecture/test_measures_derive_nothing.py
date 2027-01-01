@@ -3,14 +3,17 @@
 
 - **what it may import** (`IMPORTS`): each name from its module, and under that name alone; no module whole. So there is
   no `replace` of a dataclass, no `operator`, `math` or decimal context to compute with;
-- it multiplies, divides and subtracts nothing (but whole numbers written in the code, sets, and the calendar's own
-  days), turns no sign with `-`, asks no price (`price_on`, `newest_on`) and makes no `Part` or `Worth`;
-- **`exact_sum` adds what the domain gave**: a list it was handed by name, never one put together in the call, and
-  `negated` only turns an amount as it is written (`plain(negated(...))`, the step's `sign`). `sum` is not called.
+- it multiplies, divides and subtracts nothing (but a whole number taken from a place, sets, the calendar's own days
+  and the count between two looks at the stop), turns no sign with `-`, asks no price (`price_on`, `newest_on`) and
+  makes no `Part` or `Worth`;
+- **`exact_sum` adds what the domain gave**: a list it was handed by name or looked up, never one put together in the
+  call or by another, and `negated` only turns an amount as it is written (`plain(negated(...))`, the step's `sign`).
+  Neither goes by another name; `sum`, `getattr` and `__import__` are not used.
 
-**Stated limits**, the reviews' (EP-32): two amounts added with `+` or in a list filled line by line, a figure read off
-a `Worth` and shown under another name, a class handed on by a name of its own (`made = Worth`), and a helper of
-another package that does the work."""
+**Stated limits**, the reviews' (EP-32): a whole number taken from an amount (`value - 1`), two amounts added with `+`
+or in a list filled line by line, a figure read off a `Worth` and shown under another name, a class handed on by a name
+of its own (`made = Worth`), what a module of `app.mirror` has under its own name, and a helper of another package that
+does the work."""
 
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ pytestmark = [pytest.mark.cap("CAP-FN-LEDGER-MEASURES")]
 IMPORTS: dict[str, frozenset[str]] = {
     "__future__": frozenset({"annotations"}),
     "bisect": frozenset({"bisect_right"}),
-    "collections.abc": frozenset({"Callable", "Iterable", "Iterator", "Mapping", "Sequence"}),
+    "collections.abc": frozenset({"Callable", "Collection", "Iterable", "Iterator", "Mapping", "Sequence"}),
     "dataclasses": frozenset({"dataclass", "field"}),
     "datetime": frozenset({"date", "timedelta"}),
     "decimal": frozenset({"Decimal"}),
@@ -46,14 +49,27 @@ OWN = ("app.measures.", "app.mirror.")
 ASKS = frozenset({"price_on", "newest_on"})
 MAKES = frozenset({"Part", "Worth"})
 COMPUTES = frozenset(
-    {"sum", "multiply", "divide", "subtract", "fma", "quantize", "scaleb", "copy_negate"}
+    {
+        "__import__",
+        "getattr",
+        "eval",
+        "exec",
+        "sum",
+        "multiply",
+        "divide",
+        "subtract",
+        "fma",
+        "quantize",
+        "scaleb",
+        "copy_negate",
+    }
     | {
         f"__{name}__"
         for name in ("mul", "rmul", "truediv", "rtruediv", "floordiv", "sub", "rsub", "neg", "add", "radd")
     }
 )
-OPERATORS = (ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Sub)
-DAYS = frozenset({("app/measures/periods.py", ast.Sub), ("app/measures/periods.py", ast.FloorDiv)})
+OPERATORS = (ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Sub, ast.Mod)
+DAYS = frozenset(("app/measures/periods.py", op) for op in (ast.Sub, ast.Mult, ast.FloorDiv))
 """The calendar's own arithmetic."""
 
 
@@ -66,9 +82,10 @@ def problems(source: str, path: str = "app/measures/other.py") -> list[str]:
         for arg in node.args
         for one in (arg, *((arg.body, arg.orelse) if isinstance(arg, ast.IfExp) else ()))
     }
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     out: list[str] = []
     for node in ast.walk(tree):
-        what = _imported(node) or _done(node, path, turned)
+        what = _imported(node) or _done(node, path, turned, called)
         if what:
             out.append(f"{path} line {getattr(node, 'lineno', 0)}: {what}")
     return out
@@ -87,16 +104,20 @@ def _imported(node: ast.AST) -> str:
     return f"imports {', '.join(wrong)} of {source}" if wrong and not source.startswith(OWN) else ""
 
 
-def _done(node: ast.AST, path: str, turned: set[int]) -> str:
+def _done(node: ast.AST, path: str, turned: set[int], called: set[int]) -> str:
     match node:
         case ast.Call(func=func, args=args):
             name = _name(func)
             if name in MAKES:
                 return f"makes a {name}"
-            if name == "exact_sum" and not (args and isinstance(args[0], ast.Name | ast.Attribute | ast.Call)):
+            if name == "exact_sum" and not (args and _given(args[0])):
                 return "puts a sum together"
             if name == "negated" and id(node) not in turned:
                 return "turns an amount that it does not write"
+        case ast.Name(id=name) if name in ("exact_sum", "negated") and id(node) not in called:
+            return f"hands {name} on"
+        case ast.BinOp(op=ast.Mod(), right=ast.Name(id="LOOK_EVERY")):
+            return ""
         case ast.Attribute(attr=name) | ast.Name(id=name) if name in ASKS | COMPUTES:
             return f"uses {name}"
         case ast.BinOp(op=op) | ast.AugAssign(op=op) if isinstance(op, OPERATORS):
@@ -117,10 +138,16 @@ def _index(operand: ast.expr) -> bool:
     return isinstance(operand, ast.BinOp) and _places(operand)
 
 
+def _given(arg: ast.expr) -> bool:
+    """A list by its name, or one looked up (`closed.get(group, ())`): never one a call makes."""
+    return isinstance(arg, ast.Name | ast.Attribute) or (isinstance(arg, ast.Call) and _name(arg.func) == "get")
+
+
 def _places(node: ast.AST) -> bool:
-    """Whether it counts places: a whole number written in the code is one side; or is of sets or tuples."""
+    """Whether it counts places, a whole number written in the code added or taken away; or is of sets or tuples."""
     sides = (node.left, node.right) if isinstance(node, ast.BinOp) else (getattr(node, "value", None),)
-    return any((isinstance(side, ast.Constant) and type(side.value) is int) or _gathers(side) for side in sides)
+    counts = isinstance(getattr(node, "op", None), ast.Add | ast.Sub)
+    return any(_gathers(one) or (counts and isinstance(one, ast.Constant) and type(one.value) is int) for one in sides)
 
 
 def _gathers(side: ast.expr | None) -> bool:
@@ -161,6 +188,17 @@ def test_no_measure_computes_a_figure() -> None:
         "from app.domain.investments.lots import lots_of\n",
         "from math import prod\n",
         "import operator\n",
+        "total = exact_sum(list(one.value for one in worths))\n",
+        "total = exact_sum(tuple([value, other]))\n",
+        "total = exact_sum(map(turn, worths))\n",
+        "total = exact_sum(lessened(worth))\n",
+        "turn = negated\n",
+        "add = exact_sum\n",
+        "half = value / 2\n",
+        "rest = price % 2\n",
+        "twice = value * 2\n",
+        "made = __import__(name)\n",
+        "made = getattr(one, name)\n",
         "import app.domain.investments.valuation as v\n",
         "from ..domain.money import exact_context\n",
     ],
@@ -183,6 +221,7 @@ def test_the_verifiers_way_round_is_closed() -> None:
         "text = plain(negated(cell) if turned else cell)\n",
         "at = line[-(level + 1)]\n",
         "left = set(names) - {one}\n",
+        "if worked % LOOK_EVERY == 0:\n    look()\n",
         "from app.mirror.reader import Reader\n",
     ],
 )

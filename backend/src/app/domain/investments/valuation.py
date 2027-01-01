@@ -3,7 +3,8 @@ meaning 1-4, B.2a "Valuation" and "One value shape"; ADR-0025, ADR-0077; B-core 
 
 **A holding** is one commodity in one account, other than money. What is money the caller says (`is_money`: not
 `app.domain.securities.is_security`): its value and its cost are its balance, in itself, and its gain is 0 (`money`),
-whatever price or cost the ledger has for it; 100 USD in a bank stay 100 USD beside a `price USD 84 INR`.
+whatever price or cost the ledger has for it, and at 0 it is
+nothing held too; 100 USD in a bank stay 100 USD beside a `price USD 84 INR`.
 
 **The units** are the sum of the account's postings (Finance meaning 1). At 0 nothing is held, so there is no figure,
 also where Beancount keeps two positions that cancel out (10 bought at cost and 10 sold without one; two lots of
@@ -99,9 +100,12 @@ def nothing() -> Worth:
     )
 
 
-def money(account: str, currency: str, units: Decimal) -> Part:
-    """`units` of money an account holds: worth themselves."""
-    return Part(account, currency, units, currency, units, (currency,), Decimal(0), priced=True)
+def money(account: str, currency: str, units: Decimal) -> tuple[Part, ...]:
+    """`units` of money an account holds: worth themselves. 0 is nothing held, as of any commodity: an account emptied
+    is no value of 0 in a currency in which nothing is valued."""
+    if units == 0:
+        return ()
+    return (Part(account, currency, units, currency, units, (currency,), Decimal(0), priced=True),)
 
 
 @dataclass(slots=True)

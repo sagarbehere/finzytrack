@@ -58,6 +58,7 @@ def test_the_drawn_ledgers_have_the_shapes_that_were_got_wrong() -> None:
     """Fix round 1 (RT-F3): the first corpus had none of them, and its rule was the product's."""
     assert {name: one["drawn"] >= 5 for name, one in HELD["shapes"].items()} == {
         "a newer line prices the other holding of the pair": True,
+        "cash spent to nothing on what is valued in another currency": True,
         "no price, and some units without a cost": True,
         "two currencies on the newest day: the default one": True,
         "two currencies on the newest day: the first default one": True,
@@ -110,7 +111,7 @@ def test_every_holding_is_the_definitions_and_beancounts_but_for_the_declared_ki
                 account, code = one["account"], one["commodity"]
                 mine = [part for part in parts.get(account, []) if part.commodity == code]
                 if market.is_money(code):
-                    mine = [money(account, code, Decimal(one["units"]))]
+                    mine = list(money(account, code, Decimal(one["units"])))
                 left.discard((account, code))
                 compared += 1
                 got = {currency: figures(worth) for currency, worth in totals(mine).items()}

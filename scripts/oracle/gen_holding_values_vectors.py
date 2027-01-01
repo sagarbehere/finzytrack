@@ -3,7 +3,8 @@ owner's decisions of 2027-01-01, "2. A" and the one below): Beancount's own `uni
 figures the definitions give, written here from the specs and apart from the product (this file imports nothing of it).
 
 **The definitions, read for each case** (fix round 1: the first version shared two mistakes with the product):
-- *Units* are all the postings' sum (Finance meaning 1), and "a holding with no price counts at **cost**": the cost of
+- *Units* are all the postings' sum (Finance meaning 1); 0 is nothing held, money too, so an account emptied states no
+  0 in a currency in which nothing is valued. And "a holding with no price counts at **cost**": the cost of
   the units held. Where a part of them has no recorded cost, that is not known (meaning 3), so the holding has neither,
   and is listed in its own commodity (B-core Part A, "with neither"): its units, all of them.
 - *A price of a commodity* is a `price` line of it. The inverse is a way to read a rate of a pair somebody asks for, or
@@ -67,6 +68,7 @@ KINDS = {
 SHAPES = {
     "no price, and some units without a cost": "lots valued at cost would be more units, or fewer, than are held",
     "a newer line prices the other holding of the pair": "read the other way round it would be the newest price",
+    "cash spent to nothing on what is valued in another currency": "a 0 beside the cost would read as a total loss",
     "two currencies on the newest day: the default one": "one is a default currency, and not the last line",
     "two currencies on the newest day: the first default one": "both are, and the first listed is not the last line",
     "two currencies on the newest day: the last line": "none is, and the currency paid in has no price",
@@ -90,7 +92,7 @@ DAYS = {
         "2026-12-12",
     ),
 }
-SEED = 2532
+SEED = 2537
 DRAWN = {"one": ("USD",), "two": ("USD", "EUR"), "three": ()}
 """Their default currencies, in their order."""
 ENTRIES = 180
@@ -175,6 +177,8 @@ class Ledger:
         units = added([p.units.number for p in held])
         if code in MONEY:
             kind = {"money held at cost"} if any(p.cost for p in held) else set[str]()
+            if units == 0:
+                return [], kind
             return [
                 {"in": code, "value": units, "paid": {code}, "cost": units, "gain": Decimal(0), "money": True}
             ], kind  # fmt: skip
@@ -318,7 +322,7 @@ def answers(
 MEASURES = ("value", "cost", "unrealized_gain")
 
 
-def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]]:
+def rows_of(ledger: Ledger, spec: dict[str, Any], shapes: Counter[str]) -> list[list[Any]]:
     """The rows the step's spec asks for: its period, account and kind when asked, the currency and every figure."""
     end = datetime.date.fromisoformat(spec["as_of"])
     periods: list[tuple[str | None, datetime.date]] = [(None, end)]
@@ -334,6 +338,7 @@ def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]]:
     out: list[list[Any]] = []
     for period, day in periods:
         groups: dict[tuple[str | None, str | None], list[tuple[Any, dict[str, Any]]]] = {}
+        emptied: set[tuple[tuple[str | None, str | None], str]] = set()
         for account, code, held, _, _ in ledger.rows(day):
             kind = account.split(":")[0]
             if kind not in spec["accounts"]["kind"]:
@@ -346,17 +351,23 @@ def rows_of(ledger: Ledger, spec: dict[str, Any]) -> list[list[Any]]:
             )
             parts, _ = ledger.figures(code, held, day)
             groups.setdefault(key, []).extend(((account, code), p) for p in parts)
+            if code in MONEY and not parts:
+                emptied.add((key, code))
         for (account, kind), parts in groups.items():
             for currency, one in total(parts).items():
                 said = {"value": one["value"], "cost": "?" if one["cost"] is None and not one["no_cost"] else one["cost"],
                         "unrealized_gain": one["unrealized_gain"] or "?"}  # fmt: skip
                 if all(said[m] is None or (said[m] != "?" and Decimal(said[m]) == 0) for m in asked):
                     continue
+                if one["value"] is None and ((account, kind), currency) in emptied:
+                    shapes["cash spent to nothing on what is valued in another currency"] += 1
                 out.append([period, account, kind, currency, line(one)])
     return out
 
 
-def steps(ledger: Ledger, name: str, rng: random.Random, count: int) -> list[dict[str, Any]]:
+def steps(
+    ledger: Ledger, name: str, rng: random.Random, count: int, shapes: Counter[str]
+) -> list[dict[str, Any]]:
     accounts = sorted(
         {e.account for e in ledger.entries if isinstance(e, data.Open) and e.account.startswith("Assets")}
     )
@@ -389,7 +400,7 @@ def steps(ledger: Ledger, name: str, rng: random.Random, count: int) -> list[dic
                 "every": "month",
                 "from": max(dates[0], day - datetime.timedelta(days=rng.choice([60, 150, 400]))).isoformat(),
             }
-        out.append({"ledger": name, "spec": spec, "rows": rows_of(ledger, spec)})
+        out.append({"ledger": name, "spec": spec, "rows": rows_of(ledger, spec, shapes)})
     return out
 
 
@@ -452,6 +463,13 @@ def drawn(rng: random.Random, operating: tuple[str, ...]) -> str:
                 lines.append(f"{day} price GBP {number + 7} {code}" if inverse else f"{day} price {code} {number + 7} {other}")
             continue
         lines.append(f'{day} {rng.choice("***!")} "Entry {n}"')
+        if what > 0.96:  # paid from the account's own cash, all of it
+            total = f"{units * each:f} {paid}"
+            lines += [f"  {account}  {total}", "  Equity:Opening"]
+            lines.append(f'{day} * "Entry {n}, bought"')
+            lines += [f"  {account}  {units} {code} {{{each} {paid}}}", f"  {account}  -{total}"]
+            lots[key] = lots.get(key, Decimal(0)) + units
+            continue
         if what < 0.64:
             lines.append(f"  {account}  {units} {code} {{{each} {paid}}}")
             lots[key] = lots.get(key, Decimal(0)) + units
@@ -520,7 +538,8 @@ def vectors() -> tuple[dict[str, Any], dict[str, str]]:
             days = sorted(
                 {FIRST + datetime.timedelta(days=rng.randrange((last - FIRST).days)) for _ in range(16)} | {last}
             )
-        found, counts = answers(ledger, days, shapes if name != "hand" else Counter())
+        seen = shapes if name != "hand" else Counter[str]()
+        found, counts = answers(ledger, days, seen)
         every.update(counts)
         ledgers[name] = {
             "file": file,
@@ -528,7 +547,11 @@ def vectors() -> tuple[dict[str, Any], dict[str, str]]:
             "counts": dict(sorted(counts.items())),
             "answers": found,
         }
-        made += steps(ledger, name, rng, STEPS)
+        made += steps(ledger, name, rng, STEPS, seen)
+        if name == "hand":
+            spent = {"measure": list(MEASURES), "by": ["account"], "as_of": "2024-06-30"}
+            spent["accounts"] = {"kind": ["Assets"], "under": ["Assets:Spent"]}
+            made.append({"ledger": name, "spec": spent, "rows": rows_of(ledger, spent, seen)})
     missing = (KINDS.keys() - every.keys()) | (SHAPES.keys() - shapes.keys())
     if missing:
         msg = f"no ledger shows, or no drawn one: {sorted(missing)}"

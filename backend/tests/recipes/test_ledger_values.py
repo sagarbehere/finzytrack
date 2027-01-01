@@ -151,7 +151,7 @@ def test_no_price_is_said_and_shown_in_its_own_commodity(tmp_path: Path) -> None
     [one] = got["issues"]
     assert (one["code"], one["severity"]) == ("NO_PRICE", "warning")
     assert said(one) == (
-        "7 holdings have no price on 2026-03-31: GIFT0, GIFT1, GIFT2, GIFT3, GIFT4 .... They are shown in their own"
+        "No price on 2026-03-31 for 7 commodities: GIFT0, GIFT1, GIFT2, GIFT3, GIFT4 .... They are shown in their own"
         " commodity."
     )
     assert codes(r.card(step(measure="cost"))) == [], "a cost needs no price"
@@ -212,7 +212,7 @@ def test_sold_without_braces_and_no_price_is_what_is_left_in_itself(tmp_path: Pa
 
 def test_paid_in_one_currency_and_valued_in_another_each_step_has_its_rows(tmp_path: Path) -> None:
     r = held(tmp_path, ("Assets:B", "10", "VTI", cost("100 USD")), prices=("2026-02-03 VTI 90 EUR",))
-    assert table(r.card(step(measure="value")), "currency", "value") == [("EUR", "900")]
+    assert table(r.card(step(measure="value", accounts=WORTH)), "currency", "value") == [("EUR", "900")]
     assert table(r.card(step(measure="cost")), "currency", "cost") == [("USD", "1000")]
     both = r.card(step(measure=ALL))
     assert table(both, "currency", *ALL, "priced", "valued_at_cost_count") == [
@@ -256,7 +256,7 @@ def test_zeros_kept_add_no_currency_the_measure_says_nothing_in(tmp_path: Path) 
 
 
 def test_zeros_kept_value_each_day_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verifier V-F6; and a currency that comes on the last day has its zeros from the first."""
+    """Verifier V-F6; and a currency that comes on the last day has its row from the first."""
     asked: list[date] = []
     parts = HeldOn.parts
 
@@ -269,10 +269,10 @@ def test_zeros_kept_value_each_day_once(tmp_path: Path, monkeypatch: pytest.Monk
     r = held(tmp_path, ("Assets:B", "10", "VTI"), prices=prices)
     got = r.card(step(measure="value", every="month", start="2026-02-01", as_of="2026-03-31", zeros="keep"))
     assert table(got, "period", "currency", "value") == [
-        ("2026-02", "USD", "0"),
+        ("2026-02", "USD", None),
         ("2026-02", "EUR", "900"),
         ("2026-03", "USD", "1100"),
-        ("2026-03", "EUR", "0"),
+        ("2026-03", "EUR", None),
     ]
     assert asked == [date(2026, 2, 28), date(2026, 3, 31)]
 
@@ -281,6 +281,72 @@ def test_how_many_are_valued_at_cost_is_never_added(r: Rig) -> None:
     """A holding with lots paid in two currencies counts in two rows."""
     add = fn("sum", "groupBy", "main", key="account", sum=["valued_at_cost_count"])
     assert codes(r.card(step(measure="value", by=["account"]), add)) == ["NOT_ADDITIVE"]
+
+
+SPENT = (
+    txn("2026-01-02", ("Assets:B", "1000.00", "USD"), ("Equity:O", "-1000.00", "USD")),
+    txn("2026-01-05", ("Assets:B", "10", "VTI", cost("100 USD")), ("Assets:B", "-1000.00", "USD")),
+)
+"""10 VTI bought with the account's own cash, all of it."""
+
+
+def test_cash_spent_to_nothing_is_no_value_of_0(tmp_path: Path) -> None:
+    """Red team R2-F1: 1,000 USD paid, 900 EUR worth, and 0.00 USD beside the cost would read as a total loss."""
+    r = rig(tmp_path, Held(txns=SPENT, prices=("2026-02-01 VTI 90 EUR",)))
+    for zeros in ("omit", "keep"):
+        for by in ([], ["account"]):
+            got = r.card(step(measure=ALL, by=by, accounts=WORTH, zeros=zeros))
+            assert table(got, "currency", *ALL, "priced") == [
+                ("USD", None, "1000", None, None),
+                ("EUR", "900", None, None, True),
+            ]
+    assert table(r.card(step(measure="value", accounts=WORTH)), "currency", "value") == [("EUR", "900")]
+
+
+def test_an_emptied_account_costs_nothing_in_its_currency_and_says_so_only_when_kept(tmp_path: Path) -> None:
+    """R2-F1 the other way round: EUR once held are no cost of 0 EUR beside 900 EUR of value."""
+    emptied = (
+        txn("2026-01-02", ("Assets:C", "50.00", "EUR")),
+        txn("2026-01-03", ("Assets:C", "-50.00", "EUR")),
+        txn("2026-01-03", ("Assets:D", "5.00", "INR")),
+        txn("2026-01-04", ("Assets:D", "-5.00", "INR")),
+    )
+    r = rig(tmp_path, Held(txns=(*emptied, *SPENT), prices=("2026-02-01 VTI 90 EUR",)))
+    whole = [("USD", None, "1000", None), ("EUR", "900", None, None)]
+    assert table(r.card(step(measure=ALL, accounts=WORTH)), "currency", *ALL) == whole
+    kept = r.card(step(measure=ALL, accounts=WORTH, zeros="keep"))
+    assert table(kept, "currency", *ALL) == [*whole, ("INR", "0", "0", "0")]
+    alone = {"under": ["Assets:C"]}
+    assert r.card(step(measure=ALL, by=["account"], accounts=alone))["frame"]["rows"] == []
+    only = r.card(step(measure=ALL, by=["account"], accounts=alone, zeros="keep"))
+    assert table(only, "account", "currency", *ALL) == [("Assets:C", "EUR", "0", "0", "0")]
+
+
+def test_what_is_held_and_owed_to_the_cent_is_a_true_0(tmp_path: Path) -> None:
+    more = (txn("2026-01-06", ("Assets:C", "300.00", "USD"), ("Liabilities:Card", "-300.00", "USD")),)
+    r = rig(tmp_path, Held(txns=(*SPENT, *more), prices=("2026-02-01 VTI 90 EUR",)))
+    got = r.card(step(measure=ALL, accounts=WORTH))
+    assert table(got, "currency", *ALL) == [("USD", "0.00", "1000.00", None), ("EUR", "900", None, None)]
+
+
+@pytest.mark.parametrize("paid", [None, "100 USD"])
+def test_zeros_kept_are_no_figure_of_what_is_valued_in_another_currency_then(tmp_path: Path, paid: str | None) -> None:
+    """Red team R2-F4: priced in USD, in EUR in February, and in USD again. In February it is 900 EUR and not 0 USD,
+    whether its cost is known or not; in December, before it was bought, 0 is true."""
+    leg = ("Assets:C", "10", "VTI") if paid is None else ("Assets:C", "10", "VTI", cost(paid))
+    days = ("2026-01-05 VTI 100 USD", "2026-02-05 VTI 90 EUR", "2026-03-05 VTI 110 USD")
+    r = held(tmp_path, leg, prices=days if paid is None else days[1:])
+    got = r.card(step(measure="value", every="month", start="2025-12-01", as_of="2026-03-31", zeros="keep"))
+    assert table(got, "period", "currency", "value") == [
+        ("2025-12", "USD", "0"),
+        ("2025-12", "EUR", "0"),
+        ("2026-01", "USD", "1000"),
+        ("2026-01", "EUR", None),
+        ("2026-02", "USD", None),
+        ("2026-02", "EUR", "900"),
+        ("2026-03", "USD", "1100"),
+        ("2026-03", "EUR", None),
+    ]
 
 
 def test_by_an_accounts_metadata(tmp_path: Path) -> None:

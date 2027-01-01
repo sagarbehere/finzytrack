@@ -190,3 +190,13 @@ option "operating_currency" "USD"
 2024-06-19 price TIE 110 USD
 2024-06-19 price TIE 90 EUR
 2024-09-19 price TIE 91 EUR
+
+; bought with the account's own cash, all of it, and priced in another currency alone
+2024-01-01 open Assets:Spent "FIFO"
+2024-05-20 * "Deposit"
+  Assets:Spent   1000.00 USD
+  Equity:Opening
+2024-05-21 * "Buy"
+  Assets:Spent   10 OWN {100 USD}
+  Assets:Spent   -1000.00 USD
+2024-05-22 price OWN 90 EUR
