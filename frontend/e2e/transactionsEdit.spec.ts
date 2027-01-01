@@ -18,7 +18,22 @@ import { shortcutKeys } from './keys'
 
 test.use({ ownRun: true })
 
+/** The stage calls sent and not yet answered, by page (S1074 fix round 4, F3: `discardDraft` waits for them). */
+const stagesOut = new WeakMap<Page, Set<unknown>>()
+function trackStages(page: Page): void {
+  if (stagesOut.has(page)) return
+  const out = new Set<unknown>()
+  stagesOut.set(page, out)
+  page.on('request', (r) => {
+    if (r.url().includes('/ops/transactions.drafts.stage')) out.add(r)
+  })
+  const done = (r: unknown) => out.delete(r)
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+}
+
 async function openTransactions(page: Page): Promise<void> {
+  trackStages(page)
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/dashboard')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
@@ -342,6 +357,9 @@ function opsOf(page: Page): string[] {
 /** Discards the demo's draft for the next test: once a review's plan was let go and the steps unlocked (until then
  * Discard keeps the sent steps), "Discard the draft?" and its Discard; a page read again settles a plan let go. */
 async function discardDraft(page: Page, bar: Locator): Promise<void> {
+  // F3 (fix round 4): a Discard pressed while the draft's first stage is unanswered ends nothing on the server, and the
+  // step comes back in the next test (BL-1199); the stages sent are answered first
+  await expect.poll(() => stagesOut.get(page)?.size ?? 0, { timeout: 30_000 }).toBe(0)
   const ask = page.getByRole('alertdialog', { name: 'Discard the draft?' })
   for (let i = 0; i < 4; i += 1) {
     await bar.getByRole('button', { name: /^Discard/ }).click()
@@ -385,6 +403,11 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('2 steps')
   const first = await refused() // the transaction, never a line (the owner's "2", 2027-01-01)
+  // fix round 4: the grid's active row is the refused one, by the reference the server sends (focus in the grid)
+  // (the Save button was pressed last, so a page that leaves the focus where it was has none in the grid)
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.closest('tbody')?.textContent ?? ''))
+    .toContain(first.slice(11)) // its payee (or narration), after the date
   await expect(bar).not.toContainText('line ')
   await expect(bar.getByRole('button', { name: 'Open in Activity' })).toHaveCount(0) // V3-4: nothing there
   await expect(bar).toContainText('2 steps') // the draft as it was
@@ -402,7 +425,8 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   await expect(bar).toContainText('3 steps')
   expect(await refused()).toBe(first)
   // both fixed: the save goes on (the review asks first: the transaction is unbalanced)
-  await grid.locator('[tabindex="0"]').first().focus() // the active cell: the second line
+  await grid.locator('[tabindex="0"]').first().focus() // the refused row, made active (its first line) ...
+  await page.keyboard.press('ArrowDown') // ... and its second line
   await openPosting(page, grid, editor)
   await priceOf(page, editor, '3')
   await page.keyboard.press('Enter')
@@ -482,6 +506,7 @@ for (const box of ['Units', 'Price Per unit'])
 test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps the posting editor's edit", async ({
   page,
 }) => {
+  const ops = opsOf(page)
   await openTransactions(page)
   const grid = page.getByRole('grid', { name: 'Transactions' })
   const bar = page.getByRole('region', { name: /^Draft:/ })
@@ -500,5 +525,7 @@ test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps t
     .click()
   await expect(grid).toBeVisible()
   await expect(bar).toContainText('1 step')
+  // the edit kept once: one stage, one step (a second keep of one edit would stage twice)
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
   await discardDraft(page, bar)
 })

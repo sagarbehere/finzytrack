@@ -19,7 +19,7 @@ import { chordOf, pageKey } from '../../components/app/keyGroups'
 import type { CellEdit, PageKey, RowMenuItem } from '../../components/app/table/types'
 import { showToast } from '../../components/app/useToasts'
 import { transactionColumns, type TxnLine, type TxnRow } from './columns'
-import { addHandStep, twinKeys } from './draft/draft'
+import { addHandStep, rowKey, twinKeys } from './draft/draft'
 import {
   actsOfEdit,
   addLineAct,
@@ -44,6 +44,8 @@ const SAVE_GUARD = '/api/w/{ws}/ops/changes.save_guard' as const
 interface TableFocus {
   activeId(): string | null
   activeLine(): number | null
+  /** The block made the active one, focused and scrolled to (false: the grid does not hold it). */
+  activateBlock(id: string): Promise<boolean>
 }
 
 export function usePageDraft(
@@ -75,6 +77,9 @@ export function usePageDraft(
     undoLast: () => {
       undoLast()
     },
+    // S1074 fix round 4: a refused save's transaction made the active row, by its exact reference (two rows may share a
+    // date and payee); one the grid does not hold keeps the words alone
+    reveal: (target) => void page.table()?.activateBlock(rowKey(target)),
   })
   const draft = computed(() => draftSave.state.value.draft)
 

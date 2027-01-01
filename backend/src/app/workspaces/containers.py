@@ -384,7 +384,7 @@ class WorkspaceContainer:
         self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
     ) -> DomainError | None:
         """Plan `mutator`'s `request` on generation `generation` as `preview` does and **keep nothing** (S1074,
-        `app.transactions.propose`'s search for the step an engine refusal names): None when the engine plans it,
+        `app.transactions.propose`'s search for the transaction an engine refusal names): None when the engine plans it,
         else its refusal. Blocking, as `preview`; `ai`: an AI caller's check takes the AI slot (S1074 fix round 3)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)

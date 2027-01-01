@@ -30,6 +30,8 @@ import { entry, proposal } from '../changes/proposalFixtures'
 
 /** One workspace per test: the window keeps one kept draft per workspace for its life (`useDraftSave`). */
 let wsCount = 0
+/** The page's error sink (the app's error path), to read what a refusal presented. */
+let sink: ReturnType<typeof installFoundations>['errors'] | null = null
 let WS = ''
 
 const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
@@ -92,7 +94,7 @@ function sidecar(server: ListServer) {
     guard: { test_copy: false, promoted: ['balance.add', 'data.undo', 'txn.add'] },
     /** S1074 fix round 3: the next propose refused at the transaction of the draft's first step of this action kind,
      * named as the server names it (`TRANSACTION_NOT_READ {transaction}`). */
-    refuseAt: null as { kind: string } | null,
+    refuseAt: null as { kind: string; noTarget?: boolean } | null,
   }
   const meta = () => ({
     request_id: 'invented',
@@ -226,7 +228,7 @@ function sidecar(server: ListServer) {
                   retryable: false,
                   retry_after_ms: null,
                   details: {
-                    target: { id: named.id, content_hash: named.content_hash },
+                    ...(at.noTarget === true ? {} : { target: { id: named.id, content_hash: named.content_hash } }),
                     date: row.date,
                     payee: row.payee ?? null,
                     narration: row.narration,
@@ -343,6 +345,7 @@ async function page(
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
+            sink = f.errors
             installPlatform(app, { apple: true })
           },
         },
@@ -352,7 +355,7 @@ async function page(
   })
   mounted.push(w)
   await settle()
-  return { w, side: side.s }
+  return { w, side: side.s, listed: side.listed }
 }
 
 /** Waits until `ok()` holds, up to `rounds` settles. */
@@ -748,6 +751,77 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     await pressSave()
     await until(() => side.plans.size > 0)
     expect(side.plans.size).toBe(1)
+  })
+
+  it('must not pass (RT4-1): of two rows with one date and payee, the one marked is not the refused one', async () => {
+    const { w, side, listed } = await page()
+    const rows = (await listed()) as { id: string; date?: string; payee?: string | null; narration?: string }[]
+    const seen = new Map<string, number>()
+    let pair: [number, number] | null = null
+    rows.forEach((r, i) => {
+      const k = `${String(r.date)}|${String(r.payee)}`
+      const first = seen.get(k)
+      if (first === undefined) seen.set(k, i)
+      else pair ??= [first, i]
+    })
+    expect(pair).not.toBeNull()
+    const [a, b] = pair as unknown as [number, number]
+    const nOf = (i: number) => Number(/Invented transaction (\d+)/.exec(rows[i]?.narration ?? '')?.[1])
+    await postingEdit(nOf(b), '0') // the refused one: the second of the two look-alikes
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    // the other look-alike made the active row, so a page that leaves the focus where it was fails
+    rowOf(nOf(a))?.querySelector<HTMLElement>('tr:first-of-type > td[aria-colindex="5"]')?.click()
+    await settle()
+    expect(document.activeElement?.closest('tbody')?.textContent).toContain(`Invented transaction ${String(nOf(a))}`)
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+    // the words fit both rows; the active row is the one the server named, by its exact reference
+    const active = document.activeElement?.closest('tbody')
+    expect(active?.textContent).toContain(`Invented transaction ${String(nOf(b))}`)
+    expect(active?.textContent).not.toContain(`Invented transaction ${String(nOf(a))}`)
+  })
+
+  it('must not pass: details with no reference name a transaction (or stop the save with a crash)', async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting', noTarget: true }
+    await pressSave()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    await settle()
+    // not the server's answer as the contract has it: the bar names nothing
+    expect(text(w)).not.toMatch(/Not saved\. \d{4}-\d{2}-\d{2}/)
+    // the server's refusal itself on the app's error path (a toast with its words), never a crash of the window's own
+    expect(sink?.notices.value.map((x) => [x.error.code, x.presentation])).toEqual([['TRANSACTION_NOT_READ', 'toast']])
+    expect(side.draft?.steps).toHaveLength(1)
+  })
+
+  it("must not pass (F2): the same draft saved again with another answer keeps the last refusal's words", async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    // the same draft proposed again (Review…), and now the server plans it (the ledger changed outside meanwhile);
+    // the review is left, so the draft is unchanged: the last refusal's words must not come back over it
+    const review = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent.trim().startsWith('Review'),
+    )
+    expect(review).toBeDefined()
+    review?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    review?.click()
+    await until(() => side.plans.size > 0)
+    await settle()
+    key(document.activeElement, { key: 'Escape' })
+    await settle()
+    expect(ops(side)).not.toContain('changes.apply') // nothing saved: the draft is the one refused before
+    expect(text(w)).not.toContain('Not saved.')
   })
 
   it('V3-2: a draft read back (no blocks of its own, as after a reload) still names the transaction', async () => {

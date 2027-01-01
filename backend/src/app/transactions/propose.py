@@ -400,23 +400,39 @@ def _placed(
     rows: dict[TargetKey, TransactionRow],
     refused: DomainError,
 ) -> DomainError:
-    """The plan's refusal, as `TRANSACTION_NOT_READ` naming the transaction when the engine refused the text with no
-    place and one transaction alone reproduces it; else as it is."""
+    """The plan's refusal, as `TRANSACTION_NOT_READ` naming the transaction (by its reference, and its date, payee and
+    narration as the steps leave them) when the engine refused the text with no place and one transaction alone
+    reproduces it; else as it is."""
     if refused.code != ErrorCode.VALIDATION_FAILED or any(i.path for i in refused.issues):
         return refused
     key = _refused_target(ctx, generation, steps, rows)
     if key is None:
         return refused
-    row = rows[key]
+    date, payee, narration = _final_names(steps, rows, key)
     return error(
         ErrorCode.TRANSACTION_NOT_READ,
-        TransactionDetails(
-            target=TargetRef(*key),
-            date=row.date,
-            payee=None if row.payee is None else row.payee.text,
-            narration=row.narration.text,
-        ),
+        TransactionDetails(target=TargetRef(*key), date=date, payee=payee, narration=narration),
     )
+
+
+def _final_names(
+    steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow], key: TargetKey
+) -> tuple[str, str | None, str]:
+    """The transaction's date, payee and narration as the steps leave them (S1074 fix round 4, RT4-1: as the grid
+    draws it, so the words point at the row the user sees): the fold's edit of it over the mirror's row."""
+    row = rows[key]
+    names: dict[str, Any] = {
+        "date": row.date,
+        "payee": None if row.payee is None else row.payee.text,
+        "narration": row.narration.text,
+    }
+    try:
+        edits = fold(_on(steps, {key}), rows).request.get("edits", ())
+    except DomainError:
+        edits = ()
+    for edit in edits:
+        names |= {k: edit[k] for k in ("date", "payee", "narration") if k in edit}
+    return str(names["date"]), names["payee"], str(names["narration"])
 
 
 def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reason: str | None) -> BatchProposal:

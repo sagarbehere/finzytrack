@@ -157,6 +157,9 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
+    /** S1074 fix round 4 (the owner's "2", 2027-01-01): the refused transaction's row made the active one, by the
+     * reference the server sends, when the grid holds it (the words alone otherwise). */
+    readonly reveal?: (target: { readonly id: string; readonly content_hash: string }) => void
   },
 ): DraftSave {
   const api = useApi()
@@ -199,6 +202,7 @@ export function useDraftSave(
           })
         throw e instanceof SaveRefused ? clientError('CLIENT_ABORTED') : e
       }
+      refusedSave.value = null // fix round 4 (F2): a new save's answer replaces the last refusal's words
       try {
         return (lastPlan = (
           await api.post(PROPOSE, { path: { ws } }, { draft_id: at.draft_id, expected_revision: at.expected_revision })
@@ -212,6 +216,7 @@ export function useDraftSave(
         const named = transactionOf(e.details)
         if (named === null) throw e
         refusedSave.value = { text: refusedSaveWords(named, e.message), draft: kept.state.value.draft }
+        page.reveal?.(named.target)
         throw clientError('CLIENT_ABORTED')
       }
     },
@@ -429,13 +434,23 @@ export function useDraftSave(
 }
 
 /** The transaction `TRANSACTION_NOT_READ`'s details name, or null when they do not read as one. */
-function transactionOf(
-  details: unknown,
-): { readonly date: string; readonly payee: string | null; readonly narration: string } | null {
+function transactionOf(details: unknown): {
+  readonly target: { readonly id: string; readonly content_hash: string }
+  readonly date: string
+  readonly payee: string | null
+  readonly narration: string
+} | null {
   if (details === null || typeof details !== 'object') return null
   const d = details as Record<string, unknown>
   const payee = d['payee']
+  const target = d['target'] as Record<string, unknown> | null | undefined
   if (typeof d['date'] !== 'string' || typeof d['narration'] !== 'string') return null
   if (payee !== null && typeof payee !== 'string') return null
-  return { date: d['date'], payee, narration: d['narration'] }
+  if (typeof target?.['id'] !== 'string' || typeof target['content_hash'] !== 'string') return null
+  return {
+    target: { id: target['id'], content_hash: target['content_hash'] },
+    date: d['date'],
+    payee,
+    narration: d['narration'],
+  }
 }

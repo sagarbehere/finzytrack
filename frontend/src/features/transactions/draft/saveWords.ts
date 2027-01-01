@@ -134,11 +134,13 @@ export function hiddenCount(
 
 /** A refused save's words naming the transaction the server refused (S1074 fix rounds 2 and 3; the owner's "2",
  * 2027-01-01: the save names the transaction, not the line): `TRANSACTION_NOT_READ`'s transaction, its date and payee
- * (its narration when it has no payee) as the server sends them, so the words need nothing the window holds and read
- * the same after a reload. */
+ * (its narration when it has none, or an empty one) as the steps leave them and the server sends them (fix round 4,
+ * RT4-1: as the grid draws the row), so the words need nothing the window holds and read the same after a reload. */
 export function refusedSaveWords(
   transaction: { readonly date: string; readonly payee: string | null; readonly narration: string },
   message: string,
 ): string {
-  return `Not saved. ${transaction.date} ${transaction.payee ?? transaction.narration}: ${message} Change it and save again.`
+  // fix round 4 (RT4-2): an empty payee names nothing: the narration then
+  const who = transaction.payee !== null && transaction.payee !== '' ? transaction.payee : transaction.narration
+  return `Not saved. ${transaction.date} ${who}: ${message} Change it and save again.`
 }

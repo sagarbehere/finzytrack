@@ -486,7 +486,7 @@ class WorkspacePreviews:
         ai: bool = False,
     ) -> DomainError | None:
         """Queue the preview on `generation`, wait for it and **keep no plan** (S1074 fix round 2: the propose's
-        search for the step an engine refusal names, `app.transactions.propose`): None when the engine plans the
+        search for the transaction an engine refusal names, `app.transactions.propose`): None when the engine plans the
         request, else the refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an answer that is neither). The
         plan store is never touched, so a search never pushes out a plan the user reviews. `ai`: an AI caller's check
         takes the AI slot as its preview does (S1074 fix round 3, V3-1): `BUSY` at once while another AI preview

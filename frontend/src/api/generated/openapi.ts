@@ -12495,9 +12495,10 @@ export interface components {
         };
         /**
          * TransactionDetails
-         * @description The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference, date,
-         *     payee (None: no payee) and narration as the mirror holds them, ledger text; so the window names it with no draft
-         *     of its own at hand (after a reload too).
+         * @description The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference (as the
+         *     mirror holds it), and its date, payee (None: no payee) and narration as the change's steps leave them (fix round 4,
+         *     RT4-1: as the window draws the row), ledger text; so the window names it with no draft of its own at hand (after a
+         *     reload too).
          */
         TransactionDetails: {
             /** Date */

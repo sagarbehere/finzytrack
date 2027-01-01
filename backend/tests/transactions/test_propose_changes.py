@@ -1092,3 +1092,49 @@ def test_an_ai_callers_search_takes_the_ai_slot_for_each_check(rig: ProposeRig) 
     _refusal(rig, {"steps": [step(BAD_PRICE, 2)]})
     assert rig.previews.check_ai
     assert not any(rig.previews.check_ai)
+
+
+@pytest.mark.parametrize(
+    ("edits", "names"),
+    [
+        pytest.param([{"kind": "set", "field": "date", "value": "2024-03-09"}], {"date": "2024-03-09"}, id="re-dated"),
+        pytest.param(
+            [
+                {"kind": "set", "field": "narration", "value": "renamed"},
+                {"kind": "append", "field": "narration", "text": "!"},
+            ],
+            {"narration": "renamed!"},
+            id="renamed",
+        ),
+        pytest.param([{"kind": "set", "field": "payee", "value": "Corner"}], {"payee": "Corner"}, id="payee swapped"),
+        pytest.param([{"kind": "set", "field": "payee", "value": None}], {"payee": None}, id="payee removed"),
+    ],
+)
+def test_must_not_pass_the_refused_transaction_named_by_its_values_before_the_draft(
+    rig: ProposeRig, edits: list[dict[str, Any]], names: dict[str, Any]
+) -> None:
+    """RT4-1 (fix round 4): the grid draws the draft's values, so the words name the transaction as the steps leave
+    it: the fold's edit over the mirror's row, never the mirror's row alone."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses
+    e = _refusal(rig, {"steps": [*(step(a, 2) for a in edits), step(BAD_PRICE, 2)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(2) | names)
+
+
+def test_must_not_pass_the_refused_transaction_named_with_another_transactions_edit(rig: ProposeRig) -> None:
+    """RT4-1's neighbour: the names are the refused transaction's own final state; another transaction's edit (its
+    own step, or a step on both) never names it."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses
+    e = _refusal(
+        rig,
+        {
+            "steps": [
+                step(BAD_PRICE, 2),
+                step({"kind": "set", "field": "payee", "value": "Both"}, 2, 3),
+                step({"kind": "set", "field": "narration", "value": "elsewhere"}, 3),
+                step({"kind": "set", "field": "date", "value": "2024-01-31"}, 3),
+            ]
+        },
+    )
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(2) | {"payee": "Both"})
