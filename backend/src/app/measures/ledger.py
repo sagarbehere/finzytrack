@@ -439,7 +439,9 @@ class _Rows:
 
         def no_zeros(balances: Balances, worths: Worths, heads: Heads) -> set[Group]:
             """Of the next period's groups with a flow or a balance and nothing of the holdings, those that are no 0."""
-            return {group for group in (*next(turn), *balances) if group not in worths and _no_zero(heads, group)}
+            groups = [group for group in (*next(turn), *balances) if group not in worths]
+            unsaid = {head: _unsaid(heads.get(head, ())) for head in {group[:3] for group in groups}}
+            return {group for group in groups if (codes := unsaid[group[:3]]) is None or group[3] in codes}
 
         if self.ask.valued and self.ask.keep_zeros and periods:
             waiting = self.waiting = _Waiting(self.ask, limit, no_zeros)
@@ -742,11 +744,10 @@ class _Waiting:
         return True
 
 
-def _no_zero(heads: Heads, group: Group) -> bool:
-    """Whether a row in whose currency the holdings have nothing is still no row of zeros: it is of a commodity held, or
-    something held beside it has an unknown cost or is valued in another currency than it was paid in."""
-    account, kind, facts, code = group
-    return any(part.commodity == code or not part.in_its_place for part in heads.get((account, kind, facts), ()))
+def _unsaid(parts: Sequence[Part]) -> set[str] | None:
+    """What of a row's accounts no 0 may be said in: the commodities they hold; every currency (None) when something
+    they hold has an unknown cost or is valued in another currency than it was paid in."""
+    return {part.commodity for part in parts} if all(part.in_its_place for part in parts) else None
 
 
 def _named_elsewhere(day: date, parts: Sequence[Part]) -> tuple[date, int, tuple[tuple[str, str, str], ...]]:
