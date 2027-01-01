@@ -445,7 +445,7 @@ describe('[CAP-TXN-SAVE] [INV-22] fix round 1 (S1066): the verifier’s and the 
     expect(k.state.value.unstaged).toEqual([])
   })
 
-  it('M6, RT-D: the draft ended in another window: the sent steps leave said so, never "saved"; S1078 fix round 2 (the owner’s "1"): a step made meanwhile leaves too, said so, and starts no new draft', async () => {
+  it('M6, RT-D: the draft ended in another window: the sent steps leave said so, never "saved"; S1078 fix rounds 2 and 3 (the owner’s "1", then "2"): a step made meanwhile leaves too, said so, and the store stops', async () => {
     const f = fake(() => 'DRAFT_UNKNOWN')
     const k = kept(f)
     k.make(add('sent'))
@@ -454,6 +454,7 @@ describe('[CAP-TXN-SAVE] [INV-22] fix round 1 (S1066): the verifier’s and the 
     const stages = f.stages().length
     await k.settle()
     expect(k.state.value.problem).toBe(endedWords('elsewhere', 1))
+    expect(k.state.value.phase).toBe('ended') // fix round 3 (the owner's "2"): the dead stop
     expect(k.state.value.draft.steps).toEqual([])
     expect(f.stages()).toHaveLength(stages) // nothing staged into a new draft
     expect(k.state.value.unstaged).toEqual([])

@@ -310,16 +310,25 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2 (RT2-2, RT2-1; the owner’s
     expect(H.asked.at(-1)?.body).toContain('Some of these changes may already be saved: check Activity.')
   })
 
-  it('must not pass (RT2-1): the draft ended elsewhere and changes made here dropped, with no words', async () => {
+  it('must not pass (RT2-1; the owner’s "2"): the dead stop without its words and a Reload in the bar, or with every act still open', async () => {
     const { endedWords } = await import('../../../../../src/features/transactions/draft/keptStore')
-    const a = await page('ws-ended')
+    H.settle = ['DRAFT_UNKNOWN']
+    const a = await page('ws-ended') // read back with a sent step: the settle says the draft ended elsewhere
+    const words = endedWords('elsewhere', 0)
+    expect(a.ds().state.value.phase).toBe('ended')
+    expect(a.ds().bar.value?.status).toBe(words)
+    expect(a.ds().saveDisabled.value).toBe(words)
+    expect(a.ds().reviewDisabled.value).toBe(words)
+    expect(a.ds().discardDisabled.value).toBe(words)
     const before = H.toasts.length
-    ;(a.ds().state as unknown as { value: { problem: string | null } }).value = {
-      ...a.ds().state.value,
-      problem: endedWords('elsewhere', 2),
-    }
+    const reads = H.calls.filter((c) => c.op === 'get').length
+    const reload = a.ds().bar.value?.action
+    expect(reload?.label).toBe('Reload')
+    reload?.run()
     await flushPromises()
-    expect(H.toasts.slice(before)).toEqual([endedWords('elsewhere', 2)])
+    expect(H.calls.filter((c) => c.op === 'get').length).toBe(reads + 1) // read afresh, as opening the page
+    expect(a.ds().state.value.phase).toBe('ready')
+    expect(H.toasts.slice(before)).toEqual([]) // said in the bar only (Q1: never twice)
   })
 })
 

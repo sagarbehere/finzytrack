@@ -43,15 +43,7 @@ import { setDraftDot } from '../../../components/app/draftDot'
 import { useConfirm } from '../../../components/app/useConfirm'
 import { showToast, TOAST_DURATION_MS } from '../../../components/app/useToasts'
 import { useProposal, type ProposalFlow } from '../../changes'
-import {
-  createKeptDraft,
-  DISCARDING,
-  LOCKED,
-  SaveRefused,
-  isEndedWords,
-  type KeptDraft,
-  type KeptState,
-} from './keptStore'
+import { createKeptDraft, DISCARDING, LOCKED, SaveRefused, type KeptDraft, type KeptState } from './keptStore'
 import { formatCount } from '../../../domain/format'
 import { rowKey, stepsOnRow, type Draft } from './draft'
 import {
@@ -316,14 +308,6 @@ export function useDraftSave(
     mounted = false
     clearTimeout(lineTimer)
   })
-  // round 1 (RT-D): the draft was settled in another window: said once; S1078 fix round 2: every draft the server no
-  // longer holds (ended in another window, or by this window's Discard whose answer was lost)
-  watch(
-    () => kept.state.value.problem,
-    (p) => {
-      if (isEndedWords(p)) showToast({ tone: 'warning', title: p ?? '' })
-    },
-  )
 
   const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
@@ -341,6 +325,7 @@ export function useDraftSave(
   const saveDisabled = computed(() => {
     const s = kept.state.value
     if (s.discarding) return DISCARDING // S1078: one request at a time (EP-33)
+    if (s.phase === 'ended') return s.problem ?? UNSETTLED_DRAFT // S1078 fix round 3: the dead stop
     if (s.phase === 'unsettled' || s.phase === 'unreadable') return s.problem ?? UNSETTLED_DRAFT
     if (s.phase === 'loading') return CHECKING
     return null
@@ -350,9 +335,11 @@ export function useDraftSave(
       saveDisabled.value ??
       (flow.held.value ? 'Save checks your last save first.' : flow.calling.value ? SAVE_RUNNING : null),
   )
-  const discardDisabled = computed(() =>
-    kept.state.value.discarding ? DISCARDING : flow.calling.value ? SAVE_RUNNING : null,
-  )
+  const discardDisabled = computed(() => {
+    const s = kept.state.value
+    if (s.phase === 'ended') return s.problem ?? UNSETTLED_DRAFT // S1078 fix round 3: the dead stop
+    return s.discarding ? DISCARDING : flow.calling.value ? SAVE_RUNNING : null
+  })
 
   async function discard(): Promise<void> {
     if (discardDisabled.value !== null) return
@@ -428,9 +415,15 @@ export function useDraftSave(
   }
   const bar = computed((): BarProps | null => {
     const s = kept.state.value
-    // round 2 (V2-3): a draft that cannot be read shows the bar too, so its Discard… is reachable
-    if (s.draft.steps.length === 0 && s.phase !== 'unreadable') return null
-    const w = s.phase === 'unreadable' ? { ...words.value, summary: 'cannot be read' } : words.value
+    // round 2 (V2-3): a draft that cannot be read shows the bar too, so its Discard… is reachable; S1078 fix round 3:
+    // so does the dead stop, for its words and its Reload
+    if (s.draft.steps.length === 0 && s.phase !== 'unreadable' && s.phase !== 'ended') return null
+    const w =
+      s.phase === 'unreadable'
+        ? { ...words.value, summary: 'cannot be read' }
+        : s.phase === 'ended'
+          ? { ...words.value, summary: 'has ended' }
+          : words.value
     const st = status.value
     return {
       ...w,
@@ -456,6 +449,15 @@ export function useDraftSave(
     st: { readonly text: string; readonly tone: string } | null,
   ): { readonly label: string; readonly run: () => void } | null {
     if (st?.tone !== 'warning') return null
+    // S1078 fix round 3 (the owner's "2"): the dead stop's one way on: the store afresh, as opening the page
+    if (kept.state.value.phase === 'ended')
+      return {
+        label: 'Reload',
+        run: () => {
+          flow.discard()
+          void kept.restart()
+        },
+      }
     const refused = refusedSave.value
     if (st.text !== refusedNow()) return { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
     const reveal = page.reveal

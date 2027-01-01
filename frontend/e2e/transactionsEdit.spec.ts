@@ -900,7 +900,7 @@ test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 1 (RT1-1, the red team’s RT1-E1)
   await discardDraft(page, bar)
 })
 
-test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 2 (RT2-1, the red team’s RT2-E1; the owner’s "1: Drop and say so"): two tabs; a step applied but its answer lost; the other tab discards the draft and starts its own; nothing of this tab’s goes into it, and this tab says so', async ({
+test('[INV-22] [CAP-TXN-SAVE] S1078 fix rounds 2 and 3 (RT2-1, the red team’s RT2-E1; the owner’s "2: Stop + one-window rule"): two tabs; a step applied but its answer lost; the other tab discards the draft and starts its own; nothing of this tab’s goes into it: the dead stop, said, and Reload', async ({
   page,
   problems,
   run,
@@ -945,22 +945,95 @@ test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 2 (RT2-1, the red team’s RT2-E1;
   await payee(page2, grid2, 4, 'RT T2')
   await expect(bar2).toContainText('1 step')
   await answered(page2, 'transactions.drafts.stage')
-  // tab 1: another edit; A goes again, the server says the draft ended: A and B dropped, said so
+  // tab 1: another edit; A goes again, the server says the draft ended: the dead stop (S1078 fix round 3, the owner's
+  // "2"): A and B dropped and counted, every act refused, nothing read or staged until Reload
   await page.bringToFront()
   await payee(page, grid, 6, 'RT B')
   const words =
-    'Your draft was ended in another window. 2 changes made here could not be confirmed and were not kept. Check ' +
-    'Activity, then make them again if needed.'
-  await expect(page.getByText(words).first()).toBeVisible()
-  await expect(grid.getByText('RT T2')).toHaveCount(1) // the server's draft shown here
+    'Your draft was ended in another window. 2 changes made here could not be confirmed: they may already be saved ' +
+    'or discarded. Check Activity, then Reload.'
+  await expect(bar).toContainText(words)
   await expect(grid.getByText('RT A')).toHaveCount(0)
   await expect(grid.getByText('RT B')).toHaveCount(0)
+  await expect(grid.getByText('RT T2')).toHaveCount(0) // nothing read: the other window's draft only after Reload
+  // Reload, by the keyboard (INV-33): the store afresh, as opening the page: the server's draft, tab 2's step
+  await bar.getByRole('button', { name: 'Reload' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(grid.getByText('RT T2')).toHaveCount(1)
   await expect(bar).toContainText('1 step')
+  await expect(bar).not.toContainText('Reload')
   // must not pass: the server's draft, read back by a reload of tab 2, holds A or B
   const read = page2.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.get'))
   await page2.reload()
   const answer = (await (await read).json()) as { data: { draft: { steps: { total: number } } | null } }
   expect(answer.data.draft?.steps.total).toBe(1) // tab 2's step only
+  problems.length = 0 // the answer the test cut off (a failed request, on purpose)
+  await page2.close()
+  await discardDraft(page, bar)
+})
+
+test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 3 (RT3-E2, RT3-4; the owner’s "2: Stop + one-window rule"): a first stage applied, its answer lost; the other tab discards the draft and starts its own; this tab’s next edit reaches the dead stop (another window holds the draft), never a queue kept for ever', async ({
+  page,
+  problems,
+  run,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const payee = async (p: Page, g: Locator, down: number, text: string) => {
+    await g.locator('[tabindex="0"]').first().focus()
+    for (let i = 0; i < down; i += 1) await p.keyboard.press('ArrowDown')
+    await toColumn(p, g, 'Payee')
+    await p.keyboard.type(text)
+    await p.keyboard.press('Enter')
+  }
+  // tab 1: A, the first stage, applied by the server, its answer lost on the way back
+  await page.route('**/ops/transactions.drafts.stage', async (route) => {
+    const headers = Object.fromEntries(
+      Object.entries(await route.request().allHeaders()).filter(([name]) => name !== 'host'),
+    )
+    const res = await route.fetch({ url: apiForward(route.request().url(), baseURL ?? '', run.backend) ?? '', headers })
+    expect(res.status()).toBe(200) // applied
+    await route.abort('connectionreset')
+  })
+  await payee(page, grid, 0, 'RT A')
+  await expect(bar).toContainText('1 step')
+  await answered(page, 'transactions.drafts.stage')
+  await page.unroute('**/ops/transactions.drafts.stage')
+  // tab 2: reads A, discards the draft, starts its own
+  const page2 = await page.context().newPage()
+  await page2.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page2)
+  const grid2 = page2.getByRole('grid', { name: 'Transactions' })
+  const bar2 = page2.getByRole('region', { name: /^Draft:/ })
+  await expect(bar2).toContainText('1 step')
+  await discardDraft(page2, bar2)
+  await payee(page2, grid2, 4, 'RT T2')
+  await expect(bar2).toContainText('1 step')
+  await answered(page2, 'transactions.drafts.stage')
+  // tab 1: B; A's create goes again, refused DRAFTS_FULL: the dead stop
+  await page.bringToFront()
+  await payee(page, grid, 2, 'RT B')
+  const words =
+    'Another window holds your draft. 2 changes made here could not be confirmed: they may already be saved or ' +
+    'discarded. Check Activity, then Reload.'
+  await expect(bar).toContainText(words)
+  // must not pass: a later edit queued and never kept (sent nowhere)
+  const stages: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/ops/transactions.drafts.stage')) stages.push(r.url())
+  })
+  await payee(page, grid, 6, 'RT C')
+  await expect(grid.getByText('RT C')).toHaveCount(0)
+  await expect(bar).toContainText(words)
+  expect(stages).toEqual([])
+  // Reload: the draft the server holds (tab 2's)
+  await bar.getByRole('button', { name: 'Reload' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(grid.getByText('RT T2')).toHaveCount(1)
+  await expect(bar).toContainText('1 step')
   problems.length = 0 // the answer the test cut off (a failed request, on purpose)
   await page2.close()
   await discardDraft(page, bar)

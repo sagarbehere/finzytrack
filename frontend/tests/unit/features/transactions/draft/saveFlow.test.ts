@@ -481,8 +481,9 @@ describe('[CAP-TXN-SAVE] the real save flow over the settle (fix round 2)', () =
     s.draft = null // another window discarded it
     a.ds.flow.cancel()
     await rest()
-    // S1078 fix round 2: the words of every draft the server no longer holds
-    expect(H.toasts.filter((t) => t.startsWith('Your draft was ended in another window'))).toHaveLength(1)
+    // S1078 fix round 3 (the owner's "2"): the dead stop, said in the bar's line with its Reload (no toast over it)
+    expect(a.ds.bar.value?.status).toMatch(/^Your draft was ended in another window\./)
+    expect(a.ds.bar.value?.action?.label).toBe('Reload')
     expect(a.ds.state.value.draft.steps).toEqual([])
   })
 })

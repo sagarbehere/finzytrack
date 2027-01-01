@@ -273,13 +273,13 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 (BL-1199): a Discard ends what the serve
     expect(k.state.value.draft.steps).toEqual([])
   })
 
-  it('DRAFTS_FULL states the window’s create is in no open draft: nothing is ended, the other draft stays', async () => {
+  it('DRAFTS_FULL (another window holds the draft): the dead stop; Discard is refused and never ends the other draft', async () => {
     const s = server()
     s.seedOther()
     const k = kept(s)
     k.make(add('one'))
-    await k.flush() // refused: DRAFTS_FULL, the step stays here
-    await k.discard()
+    await k.flush() // refused: DRAFTS_FULL (fix round 3: the dead stop)
+    await expect(k.discard()).rejects.toThrow(endedWords('held', 1))
     expect(s.ops()).not.toContain('discard')
     expect(s.openDraft()).toBe('other')
     expect(k.state.value.draft.steps).toEqual([])
@@ -456,8 +456,8 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 1', () => {
     expect(ids(k)).not.toContain(b)
     expect(s.openSteps()).not.toContain(b)
     expect(k.state.value.unkept).toBe(0) // its removal left too: the server refuses a removal of a step it never added
-    // fix round 2 (the owner's "1"): the draft ended in another window is said so (B, undone, is not counted)
-    expect(k.state.value.problem).toBe(endedWords('elsewhere', 0))
+    // fix round 3 (the owner's "2"): the dead stop; the Undo of B is the one change not confirmed
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 1))
   })
 
   it('must not pass (RT1-1c): the same when another tab only added a step (DRAFT_STALE)', async () => {
@@ -675,10 +675,12 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 1', () => {
   })
 })
 
-// S1078 fix round 2 (the red team's RT2-1, RT2-1s, RT2-2; the verifier's V2-1, Q-a; the owner's "1: Drop and say so
-// (Recommended)"): a draft the server says has ended takes nothing of this window's into another draft; what the
-// server never confirmed is dropped, and the window says so
-describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
+// S1078 fix rounds 2 and 3 (the red team's RT2-1, RT2-2, RT3-2 to RT3-6; the verifier's V2-1, Q-a, V3-1 to V3-7; the
+// owner's "2: Stop + one-window rule (Recommended)", 2027-01-01): when the server says the draft is no longer this
+// window's to stage into, the store stops dead in one step: every change the server never confirmed is counted and
+// dropped, every act is refused with the words, nothing is read or staged, and Reload starts it afresh as opening the
+// page does
+describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 3: the dead stop', () => {
   const ids = (k: ReturnType<typeof kept>) => k.state.value.draft.steps.map((x) => x.id)
   /** Another window of the same app: one add staged into its draft, or a new one. */
   const otherStage = (
@@ -692,8 +694,17 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
       append: [{ label: 'T2', action: ADD, reached_off_screen: false }],
       remove: [],
     })
+  const stageOps = (s: ReturnType<typeof server>) => s.log.filter((l) => l.op === 'stage').length
+  const getOps = (s: ReturnType<typeof server>) => s.log.filter((l) => l.op === 'get').length
+  /** Every act the stopped store refuses, with its words. */
+  async function refusesAll(k: ReturnType<typeof kept>, words: string) {
+    expect(k.make(add('X'))).toBe(words)
+    expect(k.undoStep(k.state.value.draft.steps[0]?.id ?? 'none')).toBe(words)
+    await expect(k.beginSave()).rejects.toThrow(words)
+    await expect(k.discard()).rejects.toThrow(words)
+  }
 
-  it('must not pass (RT2-1): a step applied, its answer lost, the draft ended in another window that started its own: the step goes into that draft', async () => {
+  it('must not pass (RT2-1, V3-1): a step applied, its answer lost, the draft ended in another window that started its own: anything of this window’s goes into it, or the store reads and carries on', async () => {
     const s = server()
     const k = kept(s)
     k.make(add('P'))
@@ -701,50 +712,139 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
     s.next('lose-answer')
     k.make(add('A'))
     await k.flush()
-    const a = ids(k)[1] ?? ''
-    expect(s.openSteps()).toContain(a) // applied into d1
     await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
     await otherStage(s, 'other-2') // d2
+    const gets = getOps(s)
     k.make(add('B'))
     await drain()
     await k.flush()
-    expect(s.openDraft()).toBe('d2')
     expect(s.openSteps()).toEqual(['other-2.0']) // nothing of this window's went into the other window's draft
-    expect(ids(k)).toEqual(['other-2.0']) // the window shows the server's draft
-    expect(k.state.value.problem).toBe(endedWords('elsewhere', 2)) // A and B: never confirmed, not kept, said so
+    expect(getOps(s)).toBe(gets) // nothing read: the stop is one step
+    expect(k.state.value.phase).toBe('ended')
+    expect(ids(k)).toEqual([])
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 2)) // A and B: never confirmed, said so
     expect(k.state.value.unkept).toBe(0)
+    const stages = stageOps(s)
+    await refusesAll(k, endedWords('elsewhere', 2)) // V3-1, RT3-3a: a step made now is never staged unseen
+    await drain()
+    expect(stageOps(s)).toBe(stages)
   })
 
-  it('must not pass (RT2-1s): the same with the draft ended elsewhere and no draft after it: the step is staged into a new draft', async () => {
+  it('must not pass (RT2-1s): the draft ended elsewhere with no draft after it: the step is staged into a new draft', async () => {
     const s = server()
     const k = kept(s)
     k.make(add('P'))
     await k.flush()
     s.next('lose-answer')
     k.make(add('A'))
-    await k.flush()
-    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' }) // or a save there: the draft ends
-    k.make(add('B'))
-    await drain()
-    await k.flush()
-    expect(s.openDraft()).toBeNull() // no new draft made of this window's unconfirmed steps
-    expect(ids(k)).toEqual([])
-    expect(k.state.value.draftId).toBeNull()
-    expect(k.state.value.problem).toBe(endedWords('elsewhere', 2))
-  })
-
-  it('the draft ended elsewhere with every step confirmed: they go with it, said so', async () => {
-    const s = server()
-    const k = kept(s)
-    k.make(add('P'))
     await k.flush()
     await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
     k.make(add('B'))
     await drain()
     await k.flush()
     expect(s.openDraft()).toBeNull()
-    expect(ids(k)).toEqual([])
-    expect(k.state.value.problem).toBe(endedWords('elsewhere', 1)) // B, made here, never confirmed
+    expect(k.state.value.phase).toBe('ended')
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 2))
+  })
+
+  it('must not pass (V3-1b): the same on the settle path: a step made meanwhile is staged after the stop', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    await k.beginSave()
+    k.make(add('meanwhile')) // waits: the draft is proposed
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    const settled = k.settle()
+    s.releaseSettle() // the fake answers a settle of an ended draft as not saved: the stop comes from the stage
+    await settled
+    await drain()
+    await k.flush()
+    expect(k.state.value.phase).toBe('ended')
+    expect(s.openDraft()).toBeNull()
+    expect(k.make(add('later'))).toBe(k.state.value.problem)
+  })
+
+  it('must not pass (RT3-6): an Undo queued behind the unconfirmed call is not counted', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    const [p] = ids(k)
+    s.next('lose-answer')
+    k.make(add('A'))
+    await k.flush()
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    expect(k.undoStep(p ?? '')).toBeNull() // P's removal, queued behind A
+    await k.flush()
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 2)) // A and the Undo of P
+  })
+
+  it('the draft ended elsewhere: one change never confirmed is counted; with none, "Reload to continue."', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    s.next('lose-call', 'answer')
+    k.make(add('B')) // never reaches the server, then is refused: the draft ended
+    await k.flush()
+    await k.flush()
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 1))
+    expect(endedWords('elsewhere', 0)).toBe('Your draft was ended in another window. Reload to continue.')
+  })
+
+  it('must not pass (RT3-2a): Reload starts afresh as opening the page does: the server’s draft, every act again', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    await otherStage(s, 'other-2') // d2
+    k.make(add('B'))
+    await k.flush()
+    expect(k.state.value.phase).toBe('ended')
+    const restarted = k.restart()
+    await drain()
+    s.releaseSettle() // the page-open path settles what it reads back (J-D2)
+    await restarted
+    expect(k.state.value.phase).toBe('ready')
+    expect(k.state.value.problem).toBeNull()
+    expect(k.state.value.draftId).toBe('d2')
+    expect(ids(k)).toEqual(['other-2.0'])
+    expect(k.make(add('C'))).toBeNull()
+    await k.flush()
+    expect(s.openSteps()).toHaveLength(2) // kept, in the draft the server holds
+  })
+
+  it('must not pass (RT3-E2, RT3-4, V3-6): the window’s create refused DRAFTS_FULL (another window holds the draft): every later change is queued and never kept, said once', async () => {
+    const s = server()
+    const k = kept(s)
+    s.next('lose-answer')
+    k.make(add('A'))
+    await k.flush() // A applied into d1, its answer lost
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' }) // saved or discarded elsewhere
+    await otherStage(s, 'other-2') // d2
+    k.make(add('B'))
+    await drain()
+    await k.flush() // A again: DRAFTS_FULL
+    expect(k.state.value.phase).toBe('ended')
+    expect(k.state.value.problem).toBe(endedWords('held', 2))
+    expect(k.make(add('C'))).toBe(endedWords('held', 2))
+    expect(s.openSteps()).toEqual(['other-2.0'])
+  })
+
+  it('must not pass (V3-6, RT3-3): DRAFTS_FULL read as proof that the create was never applied', async () => {
+    const s = server()
+    const k = kept(s)
+    s.next('lose-answer')
+    k.make(add('A'))
+    await k.flush()
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' }) // A may be saved there
+    await otherStage(s, 'other-2')
+    await k.flush()
+    expect(k.state.value.unconfirmed).toBe(0) // dropped with the stop, never "confirmed as not applied"
+    expect(k.state.value.problem).toBe(endedWords('held', 1)) // "may already be saved or discarded"
   })
 
   it('must not pass (RT2-2): a first stage applied, its answer lost, the draft saved elsewhere: Discard says a clean discard', async () => {
@@ -755,7 +855,7 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
     await k.flush()
     expect(k.state.value.unconfirmed).toBe(1)
     await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
-    await expect(k.discard()).resolves.toBe('unknown') // d1 may have been saved elsewhere with A in it
+    await expect(k.discard()).resolves.toBe('unknown')
     expect(s.openDraft()).toBeNull()
   })
 
@@ -769,19 +869,42 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
     expect(s.openDraft()).toBeNull()
   })
 
-  it('must not pass (V2-1): a stage with no answer, its repeat refused as too large: Discard fails for good, an Undo never drains', async () => {
+  it('must not pass (V3-7, M13): a later stage with no answer in a draft the window holds makes its Discard "may already be saved"', async () => {
     const s = server()
     const k = kept(s)
-    s.next('lose-call', 'too-large') // never applied; its repeat refused after the server looked for it (applies nothing)
+    k.make(add('A'))
+    await k.flush()
+    s.next('lose-answer')
+    k.make(add('B'))
+    await k.flush()
+    await expect(k.discard()).resolves.toBe('none') // the draft and everything in it ended by this discard
+  })
+
+  it('must not pass (V2-1): a stage with no answer, its repeat refused as too large in the open draft: Discard fails for good, an Undo never drains', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    s.next('lose-call', 'too-large') // never applied; the repeat refused after the server looked for it
     k.make(add('A'))
     await k.flush()
     await k.flush()
-    expect(k.state.value.unconfirmed).toBe(0) // the refusal came after the repeat's lookup: it was never applied
-    const [a] = ids(k)
+    expect(k.state.value.unconfirmed).toBe(0)
+    const a = ids(k)[1]
     expect(k.undoStep(a ?? '')).toBeNull()
     await k.flush()
     expect(k.state.value.unkept).toBe(0)
     await expect(k.discard()).resolves.toBe('none')
+  })
+
+  it('must not pass (V3-6): a create’s repeat refused as too large proves nothing (the first may be in a draft that ended)', async () => {
+    const s = server()
+    const k = kept(s)
+    s.next('lose-answer', 'too-large')
+    k.make(add('A'))
+    await k.flush()
+    await k.flush()
+    expect(k.state.value.unconfirmed).toBe(1)
   })
 
   it('a stage with no answer, its repeat refused by a retryable or internal answer: still unconfirmed (it may have been applied)', async () => {
@@ -794,23 +917,39 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
     expect(k.state.value.unconfirmed).toBe(1)
   })
 
-  it('must not pass (Q-a): a discard applied, its answer lost, then an edit: the old steps vanish with no words', async () => {
+  it('must not pass (Q-a, RT3-3b, V3-2): a discard applied, its answer lost, then an edit: the words say who ended it only from the server, and nothing is accepted meanwhile', async () => {
     const s = server()
     const k = kept(s)
     k.make(add('A'))
     await k.flush()
     s.loseNextDiscard()
     await expect(k.discard()).rejects.toThrow('lost')
-    expect(s.openDraft()).toBeNull() // the server ended it
     k.make(add('B'))
-    await drain()
     await k.flush()
-    expect(ids(k)).toEqual([])
-    expect(s.openDraft()).toBeNull() // B never staged into a new draft
-    expect(k.state.value.problem).toBe(endedWords('here', 1)) // the server answered the discard's repeat: ours
+    expect(k.state.value.phase).toBe('ended')
+    expect(k.make(add('C'))).toBe(k.state.value.problem) // refused at once, counted never (no act after the stop)
+    await drain()
+    expect(k.state.value.problem).toBe(endedWords('here', 1)) // the discard's repeat answered: ours; B not confirmed
+    expect(s.openDraft()).toBeNull()
   })
 
-  it('must not pass: a Discard waiting while the draft ended elsewhere and another window started one ends that other draft', async () => {
+  it('must not pass (V3-7, M9): the lost discard asked again gets no answer: the words never say who ended it', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('A'))
+    await k.flush()
+    s.loseNextDiscard()
+    await expect(k.discard()).rejects.toThrow('lost')
+    const real = s.io.discard.bind(s.io)
+    s.io.discard = () => Promise.reject(new TypeError('lost'))
+    k.make(add('B'))
+    await k.flush()
+    await drain()
+    expect(k.state.value.problem).toBe(endedWords('unknown', 1))
+    s.io.discard = real
+  })
+
+  it('a Discard waiting while its draft ended elsewhere ends nothing else and reports "may already be saved"', async () => {
     const s = server()
     const k = kept(s)
     k.make(add('A'))
@@ -823,7 +962,67 @@ describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2', () => {
     const done = k.discard()
     s.release() // B: DRAFT_UNKNOWN
     await expect(done).resolves.toBe('unknown')
-    expect(s.openDraft()).toBe('d2') // the other window's draft is not this Discard's
+    expect(s.openDraft()).toBe('d2')
     expect(s.log.filter((l) => l.op === 'discard' && l.draftId === 'd2')).toEqual([])
+    expect(k.state.value.phase).toBe('ended')
+  })
+
+  it('must not pass (V3-7, M7): a settle refused DRAFT_UNKNOWN leaves sent steps locked, a save possible', async () => {
+    const f = server()
+    const k = kept(f)
+    k.make(add('P'))
+    await k.flush()
+    await k.beginSave()
+    await f.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    const real = f.io.settle.bind(f.io)
+    f.io.settle = () => Promise.reject(refusal('DRAFT_UNKNOWN'))
+    await k.settle()
+    expect(k.state.value.phase).toBe('ended')
+    expect(k.state.value.sent.size).toBe(0)
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 0))
+    f.io.settle = real
+  })
+
+  it('must not pass: the lost discard’s late answer, after Reload, writes its words over the fresh store', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('A'))
+    await k.flush()
+    s.loseNextDiscard()
+    await expect(k.discard()).rejects.toThrow('lost')
+    const real = s.io.discard.bind(s.io)
+    let answer: (() => void) | null = null
+    s.io.discard = () =>
+      new Promise((resolve) => {
+        answer = () => {
+          resolve({ last_save: 'none' })
+        }
+      })
+    k.make(add('B'))
+    await k.flush() // the dead stop; its discard asked again, unanswered
+    expect(k.state.value.problem).toBe(endedWords('unknown', 1))
+    await k.restart()
+    expect(k.state.value.problem).toBeNull()
+    ;(answer as unknown as () => void)()
+    await drain()
+    expect(k.state.value.problem).toBeNull() // an answer for the store before Reload changes nothing shown now
+    s.io.discard = real
+  })
+
+  it('must not pass: a settle asked after the stop (a refused propose asks one) is sent and its answer reopens the store', async () => {
+    const s = server()
+    const k = kept(s)
+    k.make(add('P'))
+    await k.flush()
+    await s.io.discard({ request_id: 'other-1', draft_id: 'd1' })
+    k.make(add('B'))
+    await k.flush()
+    expect(k.state.value.phase).toBe('ended')
+    const settles = s.log.filter((l) => l.op === 'settle').length
+    const asked = k.settle()
+    s.releaseSettle()
+    await asked
+    expect(s.log.filter((l) => l.op === 'settle')).toHaveLength(settles)
+    expect(k.state.value.phase).toBe('ended')
   })
 })

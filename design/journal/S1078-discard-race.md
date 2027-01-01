@@ -125,3 +125,42 @@
 - `saveFlow.test.ts` MU6: the toast's words are now the ended-elsewhere words. Verifier verdict: pending.
 - `keptStoreDiscard.test.ts` RT1-1: the words of the ended draft are said (it expected none). Verifier verdict: pending.
 
+## Verifier, round 3
+- Round 3, head 81d1351da: verifier FAIL (1 High, 2 Medium, 4 Low, 2 questions; scratch `s1078-verify3/`); data-safety red team FAIL (2 High, 3 Medium, 1 Low; scratch `s1078-rt3/`). Four Highs in three rounds, every one needing two windows on one draft, most with a lost answer.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 (V3-1b) = RT3-2 | High | a | A step made while `ended()` awaited its read survived `calls = []`, vanished from view, then was staged unseen (and on the settle path). Removed with `ended()`: the dead stop is one synchronous step and refuses every act after it; tests "(RT2-1, V3-1) …", "(V3-1b) …". |
+| RT3-1 | High | a | Since S1066: a first stage applied with its answer lost is sent again with no draft id after another window ended that draft; the server makes a new draft holding it. Stated limit (owner's "2"); closed by BL-1204 (EP-34); `e2e/oneWindow.spec.ts` RT3-E1 as a `fixme` for BL-1204. |
+| V3-2 | Medium | a | The count was taken before the Q-a re-ask. Removed: the count is taken in the stop's one step; the re-ask only chooses the words; test "(Q-a, RT3-3b, V3-2) …". |
+| V3-6 = RT3-3 | Medium | a | `DRAFTS_FULL` in the after-repeat set was a false proof. Removed; a create's `DRAFT_TOO_LARGE` proves nothing either (the same cause); tests "(V3-6, RT3-3) …", "(V3-6): a create's repeat refused as too large …". |
+| RT3-4 = V3-3 | Medium / Low | a | Three paths left the draft id null, and creates were then refused (`DRAFTS_FULL`) for ever, silently queued. Removed: no path reads or adopts after the stop; a create refused `DRAFTS_FULL` is the dead stop ("Another window holds your draft."); test "(RT3-E2, RT3-4, V3-6) …", e2e "S1078 fix round 3 (RT3-E2, RT3-4 …)". |
+| RT3-5 | Medium | d | "were not kept … make them again" was false for a step saved elsewhere. The words now say "could not be confirmed: they may already be saved or discarded. Check Activity, then Reload." |
+| V3-4 | Low | a | On a damaged-draft read the dropped changes were never said. Removed with the read. |
+| V3-5 | Low | d | The ended words stayed after later confirmations. Removed: the stop accepts nothing later; Reload clears them; test "(RT3-2a) Reload …". |
+| RT3-6 | Low | b | A lost Undo was not counted. The count includes queued Undos; test "(RT3-6) …". |
+| V3-7 | Low | c | Mutants M7, M9, M12, M13 survived. Tests "(V3-7, M7) …", "(V3-7, M9) …", "(V3-7, M13) …"; M12's set is gone. |
+| Q1 | — | e | The words were read twice (toast and bar). The toast is gone: the bar stays in the stop, its line the one place. |
+| Q2 | — | a | `ended()` showed another window's proposed draft as editable. Removed with `ended()`; Reload uses the page-open path (the settle first). |
+
+- Options note: asked in session by orchestrator A after the third failed round (2027-01-01): 1. "Stop only" (Cheapest); 2. "Stop + one-window rule" (Cleanest, Recommended: it removes fix round 2's recovery in place and simplifies every two-window case to one dead stop now and one writer later); 3. "Server remembers outcomes". Answer (owner, verbatim): "2: Stop + one-window rule (Recommended)".
+
+## Decisions, fix round 3
+- **The dead stop replaces the recovery in place** (the owner: "2: Stop + one-window rule (Recommended)", 2027-01-01; EP-33: no interleaving is possible because no act is accepted after the stop; EP-34, owner 2027-01-01: "One GUI window edits a workspace at a time"). `stopDead()` runs in one synchronous step on `DRAFT_UNKNOWN` to a stage or a settle, and on `DRAFTS_FULL` to the window's create (another window holds the workspace's draft; the same two-writer case, and the one RT3-E2 met): it counts every change not confirmed (steps not sent or with no answer, queued Undos), empties the calls, shows the draft empty and sets the phase `ended`, in which make, Undo, Save, Review…, Discard… and a settle are refused or do nothing. `ended()`, its read, its adoption of the server's draft and the `draftId`-null paths are deleted, not patched.
+- **Reload reuses the page-open path**: `restart()` starts the store afresh (a new generation, nothing queued) and runs `load()`, the code that opening the page runs (read back, settle first); the bar's action in the stop is Reload (a button, Tab-reachable). Chosen over reloading the window (the whole app) as the smallest step that reuses `load()`.
+- **Q-a's words come from the server, late**: a pending Discard of the ended draft is asked again by its request id after the stop; its answer only changes the words ("your last Discard went through", or "ended in another window"), and only for the same generation (a Reload meanwhile wins). Until then: "Your draft has ended."
+- **The words** (RT3-5): "… N changes made here could not be confirmed: they may already be saved or discarded. Check Activity, then Reload."; "… Reload to continue." with none. No toast (Q1): the bar is the one place.
+- **After-repeat proofs** (V3-6): only `VALIDATION_FAILED` (the same body the server refused whole) and `DRAFT_TOO_LARGE` to a stage into the open draft (after `_repeat`); checked in `sessions.create` (a repeat looked up only in open drafts), `_stage` and `_apply`.
+- **RT3-1 a stated limit** (the owner's "2"): A-transactions B.2.3 and As built; BL-1204 filed as "One window edits the workspace (EP-34; owner, 2027-01-01)", due before TS19c (BL-1191), checked free on origin/next and every origin/lane/*; its must-not-pass is `e2e/oneWindow.spec.ts` RT3-E1, a `fixme` naming BL-1204 until then.
+- **Base for the round's tests: 81d1351da.** Unit (`s1078/fr3-base-unit.log`): 16 fail there (RT1-1's words, RT2-1/V3-1, RT2-1s, V3-1b, RT3-6, the counted change, Reload, RT3-E2, V3-6, a create's too-large, Q-a, the waiting Discard, M7, RT-D, the stop in the bar, MU6); the M9 and M13 tests pass there by design (they guard lines it had); the settle-after-stop and late-answer-after-Reload tests fail there by construction (no stop, no `restart`). e2e (`s1078/fr3-e2e-base.log`): RT2-E1 and RT3-E2 fail in Chromium and WebKit at the stop's words.
+
+## Hand-off, fix round 3
+- **Checks changed, each with its must-not-pass test:** the stop's triggers → "(RT2-1, V3-1) …", "(RT2-1s) …", "(V3-1b) …", "(V3-7, M7) …", "(RT3-E2, RT3-4, V3-6) …", `keptStore.test.ts` RT-D, `saveFlow.test.ts` MU6, e2e RT2-E1 and RT3-E2 (Chromium, WebKit, Kolkata); its count → "(RT3-6) …", "… one change never confirmed …", RT1-1; every act refused → `refusesAll` in "(RT2-1, V3-1) …", "DRAFTS_FULL (another window holds the draft) …", "… a settle asked after the stop …"; Reload → "(RT3-2a) …", `useDraftSave.test.ts` "(RT2-1; the owner's "2") …", the e2e's keyboard Reload; the re-ask's words → "(Q-a, RT3-3b, V3-2) …", "(V3-7, M9) …", "… late answer, after Reload …"; the after-repeat proofs → "(V3-6, RT3-3) …", "(V3-6): a create's repeat …", "(V2-1) …", "… retryable or internal …".
+- **Self-mutation, fix round 3** (plans `s1078/mut/fr3.toml`, `fr3b.toml`): 26 tried, 24 killed, 2 survived: `ask-in-ended` (a settle asked in the stop), then killed by "… a settle asked after the stop …" (`fr3b.toml`, 1 of 1); `after-repeat-full` equivalent: `DRAFTS_FULL` reaches that branch only to a create, where the stop runs first and returns.
+- **Stated limits:** RT3-1 (above, BL-1204); the Discard question's limit (fix round 2) stays.
+- **Round 4 attack points:** the stop while a Discard waits (its `finally` and the bar); Reload while an old discard's re-ask is unanswered; `DRAFTS_FULL` to a create while a save's plan is held; the bar's Reload and focus (INV-33: the focus when the draft empties into the stop); `restart()` while a `load()` retry timer of the old store is armed.
+
+## Golden changes, fix round 3
+- `keptStoreDiscard.test.ts` "DRAFTS_FULL …": a create refused `DRAFTS_FULL` let Discard empty the window; now the dead stop refuses Discard (another window holds the draft). Verifier verdict: pending.
+- `keptStoreDiscard.test.ts` RT1-1: the words are the stop's, counting the queued Undo. `keptStore.test.ts` RT-D and `saveFlow.test.ts` MU6: the stop, said in the bar with Reload, no toast. `useDraftSave.test.ts`: the round-2 toast case became the stop-in-the-bar case. Verifier verdict: pending.
+
