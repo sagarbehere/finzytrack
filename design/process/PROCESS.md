@@ -22,6 +22,7 @@ A slice is the smallest change delivering one verifiable behaviour, at most abou
 3. **What does a rule infer that the data does not state?** List each; act on stated facts only, flag the rest for the user (IMP-0148).
 
 4. **Supported setups** (IMP-0157): the brief names the setups the slice supports (by default one GUI window per workspace, EP-34; a local sidecar that answers or stops); every reviewer prompt carries them, and a finding that needs a setup outside them is a stated limit or a row, never a High, unless it loses or falsifies ledger bytes in a supported setup.
+5. **One mechanism per Full slice** (IMP-0158): a Full brief builds one mechanism (one write path, one stateful store, one guard); a second goes to its own slice. A stateful store or workflow is a statechart with a model-based test (EP-17) whose random sequences of user acts and server events (late, lost, refused answers) are checked against the brief's stated properties, before the red team runs.
 
 When the setup is rare, the outcome inferred, an inference kept, or the family has that history, **the policy goes to the owner at the brief, before coding**, as an options note's first option (§5). At the first class (a) finding in a rare setup, offer the policy before any fix round (IMP-0071).
 
