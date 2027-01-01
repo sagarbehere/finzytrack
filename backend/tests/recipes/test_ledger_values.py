@@ -216,6 +216,20 @@ def test_zeros_kept_show_each_currency_in_every_period(r: Rig) -> None:
     assert len(got["frame"]["rows"]) == 15
 
 
+def test_zeros_kept_add_no_currency_the_measure_says_nothing_in(tmp_path: Path) -> None:
+    """Paid in USD and valued in EUR: no row says that a value in USD is missing, nor a cost in EUR."""
+    r = held(tmp_path, ("Assets:B", "10", "VTI", cost("100 USD")), prices=("2026-02-03 VTI 90 EUR",))
+    for measure, currency, amount in (("value", "EUR", "900"), ("cost", "USD", "1000")):
+        got = r.card(step(measure=measure, zeros="keep"))
+        assert table(got, "currency", measure) == [(currency, amount)]
+
+
+def test_how_many_are_valued_at_cost_is_never_added(r: Rig) -> None:
+    """A holding with lots paid in two currencies counts in two rows."""
+    add = fn("sum", "groupBy", "main", key="account", sum=["valued_at_cost_count"])
+    assert codes(r.card(step(measure="value", by=["account"]), add)) == ["NOT_ADDITIVE"]
+
+
 def test_by_an_accounts_metadata(tmp_path: Path) -> None:
     book = Held(
         txns=TXNS,

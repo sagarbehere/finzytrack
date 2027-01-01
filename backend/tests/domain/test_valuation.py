@@ -121,6 +121,13 @@ def test_units_without_a_cost_beside_lots_of_two_currencies_take_the_newest_pric
     }
 
 
+def test_lots_sold_out_name_no_currency_paid_in() -> None:
+    """Once the EUR lot is gone the holding is paid in USD alone, and so are its units without a cost."""
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 95 EUR")
+    got = worth(prices, at("10", "100 USD"), at("4", "90 EUR"), at("-4", "90 EUR"), at("2"))
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("1320", None, None)}
+
+
 def test_two_currencies_priced_on_the_newest_day_are_not_chosen_between() -> None:
     prices = index("2026-02-02 VTI 99 INR", "2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
     with pytest.raises(Undecided) as got:
@@ -279,6 +286,8 @@ def test_a_total_says_the_least_of_what_is_in_it() -> None:
     more = totals([*known, *parts(prices, at("8", "12.50 USD", "FUND"), at("2", "1 USD", "FUND", "b"))])["USD"]
     assert three(more) == ("2702.00", "2552.00", None)
     assert (more.priced, more.valued_at_cost, more.valued_at_cost_count) == (False, True, 1), "one holding, two lots"
+    alike = totals(parts(index(), at("1", "50 USD", "AAA"), at("1", "50 USD", "BBB")))["USD"]
+    assert (alike.value, alike.valued_at_cost_count) == (100, 2), "two holdings of one cost"
 
 
 def test_one_cost_not_known_is_a_total_not_known() -> None:
