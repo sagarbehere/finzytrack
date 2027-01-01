@@ -21,6 +21,8 @@ A slice is the smallest change delivering one verifiable behaviour, at most abou
 2. **Has this mechanism or its family needed two or more fix rounds before?** Name the journals.
 3. **What does a rule infer that the data does not state?** List each; act on stated facts only, flag the rest for the user (IMP-0148).
 
+4. **Supported setups** (IMP-0157): the brief names the setups the slice supports (by default one GUI window per workspace, EP-34; a local sidecar that answers or stops); every reviewer prompt carries them, and a finding that needs a setup outside them is a stated limit or a row, never a High, unless it loses or falsifies ledger bytes in a supported setup.
+
 When the setup is rare, the outcome inferred, an inference kept, or the family has that history, **the policy goes to the owner at the brief, before coding**, as an options note's first option (§5). At the first class (a) finding in a rare setup, offer the policy before any fix round (IMP-0071).
 
 **Refuse first:** a setup that is neither the OS default nor one the OS promotes is refused before any effect, with a reason saying what to do; an accommodation (best-effort mode, retry, fallback, probe) only when a user asked or the owner names the setup common; built ones stay (IMP-0075). **One cap per input** (IMP-0146): every new input (a file the user picks, text from the window, a call from an AI app) gets one blunt cap in its first slice (a count, a size or a byte budget), refused before anything happens and stated as a limit.
@@ -57,7 +59,7 @@ The orchestrator starts the verifier (range, slice ID, brief only). Full rigour 
 | Light | Resource bounds of a local input (slow or memory-hungry shapes past or under its cap; IMP-0146) | verifier, one round: the cap holds; more is a stated limit and a row for that area's one security red team at hardening; High only if it could lose or corrupt data |
 | Light | Other product code; one-off tools; tooling and gates; docs | verifier, one round |
 
-A Full row gets a fresh round after any product-code fix; a Light one none, but tooling that changed a guard of real data or privacy does.
+A Full row gets a fresh round after any product-code fix that answers a High or a Medium; a round whose findings were all Low lands on the implementer's must-not-pass tests and gates, with no confirming round (IMP-0157); a Light one none, but tooling that changed a guard of real data or privacy does.
 
 1. Classes (IMP-0069): (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our checks, (d) docs or wording, (e) other. The outcome is exact, its cause best effort: a refusal's reason is (d), one generic honest text unless the owner asks more (IMP-0078).
 2. Round 1: fix every High; a Medium is fixed or gets a row; a Low is fixed or dropped with a reason, never a row when (c)/(d); a test- or docs-only fix needs no new round (IMP-0075).
@@ -69,7 +71,7 @@ A Full row gets a fresh round after any product-code fix; a Light one none, but 
 
 1. Commit on the branch with the slice ID. The hand-off commit says "hand-off", rows `in-progress`; the commit after the verifier's PASS marks them done and says "lands".
 2. Commits before the landing, and those landing no slice, carry the trailer `Gate: mid-slice` and are pushed when made; the landing commit never does (IMP-0081).
-3. Land when every gate is green and no High is open; the journal records the verifier's head SHA. Push after each landing without asking (ADR-0045).
+3. Land when every gate is green and no High is open; the journal records the verifier's head SHA. The landing's full gate runs as the pre-push hook at the lands commit (`.githooks/pre-push` with the push's refs, through `heavy_gate.py`), so its green record lets the push skip a second full run; verifiers rerun only the tests their attacks need (IMP-0157). Push after each landing without asking (ADR-0045).
 4. Done: gates green, verifier signed off, each touched invariant has a test that fails if it breaks, deviations recorded, docs updated, every TODO cites a row.
 
 ### 3.7 Batching
