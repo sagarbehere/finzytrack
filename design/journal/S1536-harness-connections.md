@@ -2,7 +2,7 @@
 
 ## Brief
 - Policy question (PROCESS.md §3.1): (1) no new mechanism and no write outcome; the harness stops using one, kept-alive connections to its sidecar. (2) No fix rounds in this family (S0175, S0194, S0273 built the route guard). (3) One inference goes: that an idle connection in the client's pool is still open. Nothing replaces it. (4) Setups: the Playwright runs, local and CI.
-- Goal: no request of the harness goes out on a connection the sidecar may be closing. Closes BL-2548 (the row is on `lane/dashboards`; a later merge there closes it). Seen twice: `gh run view 53107885606` and `gh run view 53177802360`, first attempts, both `e2e/accounts.spec.ts:35`.
+- Goal: no request of the harness goes out on a connection the sidecar may be closing. Closes BL-2548 (the row is on `lane/dashboards`; a later merge there closes it), with its second question, the stylesheet error: settled, below under "The stylesheet error". Seen twice: `gh run view 53107885606` and `gh run view 53177802360`, first attempts, both `e2e/accounts.spec.ts:35`.
 - Implements: EP-33, EP-28, EP-29, PROCESS.md §9.5. Capabilities: none. Invariants touched: none (INV-24's guard keeps its rules).
 - Kind and weight: test harness, Light. Write path: none. Dependencies added: none. Boards: none.
 - Acceptance tests: the three `[BL-2548]` tests in `frontend/e2e/harness.spec.ts`.
@@ -22,9 +22,9 @@
 
   The times are the client's: the trace notes a request just before it is written. In the second run the next two requests, 7 ms later, opened new connections and were answered. Which connection each request took is worked out from the client's rule, not stated in the trace.
 - **Forced, without waiting:** a server that resets a connection as its second request arrives gives `read ECONNRESET`, one that closes it gives `socket hang up (ECONNRESET)`: CI's two texts.
-- The real window is not in question: a browser deals with this race itself, by sending the request again on a new connection, which RFC 9112 §9.3.1 allows by itself only for idempotent methods. What each window's engine does for a POST was not checked here.
+- The real window is not in question: a browser deals with this race itself, by sending the request again on a new connection, which RFC 9112 §9.3.1 allows by itself only for idempotent methods. What each engine does for a POST, as the verifier measured it, is BL-1587: Chromium sends it again, WebKit on Linux uses a new connection, WKWebView is not measured.
 
-## The stylesheet error: a follow-on of the failure, not a fault of its own
+## The stylesheet error (BL-2548's second question): settled, a follow-on of the failure, not a fault of its own
 Playwright's screenshot of a failed test (`screenshot: 'only-on-failure'`, CI only) adds an empty `<style>` (`body {}`) to the page in WebKit to settle animations (`inPagePrepareForScreenshots`), and WebKit applies the page's CSP to it. So any failed WebKit test on CI on a page with the app's CSP reports it; the harness's listener is still on when the screenshot is taken. In the run it came 34 ms after the test's After Hooks began. Shown alone: see the Hand-off. Nothing changed for it: it only appears beside a real failure.
 
 ## Decisions
@@ -45,5 +45,14 @@ Playwright's screenshot of a failed test (`screenshot: 'only-on-failure'`, CI on
 - Cost: 0.39 ms a request in place of 0.23 ms (2,000 requests in a row to a local server on the mini PC). The whole Playwright suite sends the sidecars about 3,250 requests, so about half a second in all, of 14.6 minutes.
 - Mutants, new regexes in the product, population: none.
 
+## Verifier
+- Round 1, head `1e73bba9`: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). Attacks: among them that one connection carries one request and nothing is sent twice; the three tests passed 90 of 90 runs. No confirming round (IMP-0157).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | BL-2548's question about the stylesheet error was not said to be settled where a reader of the row looks. Said in the Goal, the section's heading and the landing's message. |
+
+Filed from its measurements of the real browsers: BL-1587, for the save flow.
+
 ## Retro
-- Build 60 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: none; a race of some milliseconds at 5 s is found by reading the client's and the server's keep-alive rules together. Process checks: privacy scan 0 catch / 1 false positive (bare CI run numbers in a table; the README's form used).
+- Build 60 min, fix 10 min, 1 verifier rounds, findings 0H/0M/1L. Cheaper gate: none; a race of some milliseconds at 5 s is found by reading the client's and the server's keep-alive rules together. Process checks: privacy scan 0 catch / 1 false positive (bare CI run numbers in a table; the README's form used).
