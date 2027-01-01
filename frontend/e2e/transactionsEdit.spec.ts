@@ -20,9 +20,8 @@ test.use({ ownRun: true })
 
 /** The calls of the ops below sent and not yet answered, by page (S1074 fix round 4): `discardDraft` waits for the
  * stages (F3), and a posting edit is kept once the editor's commodity list was answered (closing the editor earlier
- * ends that read, which the harness counts as a failed request); S1078: a refused save's settle, which unlocks the
- * steps (until it is answered an Undo says "This row is being saved."). */
-const TRACKED = ['transactions.drafts.stage', 'commodities.list', 'transactions.drafts.settle'] as const
+ * ends that read, which the harness counts as a failed request). */
+const TRACKED = ['transactions.drafts.stage', 'commodities.list'] as const
 const callsOut = new WeakMap<Page, Map<string, Set<unknown>>>()
 function trackCalls(page: Page): void {
   if (callsOut.has(page)) return
@@ -371,24 +370,33 @@ function opsOf(page: Page): string[] {
   return seen
 }
 /** Discards the demo's draft for the next test: once a review's plan was let go and the steps unlocked (until then
- * Discard keeps the sent steps), "Discard the draft?" and its Discard; a page read again settles a plan let go. */
+ * Discard keeps the sent steps and says so), "Discard the draft?" and its Discard; a page read again settles a plan let
+ * go. S1078 fix round 1 (F4; EP-33): each path is chosen by what the page shows, never by how long a wait took, and
+ * nothing waits for the stages first (since BL-1199 the Discard itself waits for them). */
 async function discardDraft(page: Page, bar: Locator): Promise<void> {
-  // F3 (fix round 4): a Discard pressed while the draft's first stage is unanswered ends nothing on the server, and the
-  // step comes back in the next test (BL-1199); the stages sent are answered first
-  await answered(page, 'transactions.drafts.stage')
   const ask = page.getByRole('alertdialog', { name: 'Discard the draft?' })
+  const kept = page.getByText(/kept until Finzytrack knows whether/)
+  const running = bar.getByText('A save is running. Wait for it to finish.')
   for (let i = 0; i < 4; i += 1) {
+    await expect(running).toHaveCount(0) // while a save calls, Discard… is disabled
     await bar.getByRole('button', { name: /^Discard/ }).click()
-    const shown = await ask.waitFor({ state: 'visible', timeout: 3000 }).then(
-      () => true,
-      () => false,
-    )
-    if (shown) break
-    await page.reload() // the page reads its kept draft back and settles it (TS18)
+    await expect(ask.or(kept).first()).toBeVisible()
+    if (await ask.isVisible()) break
+    await page.reload() // the sent steps are kept: the page reads its kept draft back and settles it (TS18)
     await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
   }
   await ask.getByRole('button', { name: /^Discard/ }).click()
   await expect(bar).toHaveCount(0)
+}
+/** Presses Save (`press`) in a draft the server refuses, and waits for the refusal's words and for the settle that
+ * unlocks the steps (until it is answered an Undo says "This row is being saved."), by its response, which is
+ * awaited from before the press (fix round 1, Q1: a count of calls not yet answered reads zero before the call is
+ * seen). */
+async function refusedAndSettled(page: Page, bar: Locator, press: () => Promise<void>): Promise<void> {
+  const settled = page.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.settle'))
+  await press()
+  await expect(bar).toContainText('Not saved.', { timeout: 30_000 })
+  await settled
 }
 
 test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the transaction (BL-1178)', async ({
@@ -683,7 +691,6 @@ test('[INV-33] [CAP-TXN-SAVE] S1078 (BL-1202): every way the bar goes while it h
     await page.keyboard.type('E2E Focus')
     await page.keyboard.press('Enter')
     await expect(bar).toContainText('1 step')
-    await answered(page, 'transactions.drafts.stage')
   }
   // V7-E1: a refused one-step draft, the focus on "Show it", ⌘Z: the step goes, the bar goes, the focus to the grid
   await grid.locator('[tabindex="0"]').first().focus()
@@ -691,9 +698,7 @@ test('[INV-33] [CAP-TXN-SAVE] S1078 (BL-1202): every way the bar goes while it h
   await priceOf(page, editor, '-2')
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('1 step')
-  await bar.getByRole('button', { name: /^Save/ }).click()
-  await expect(bar).toContainText('Not saved.', { timeout: 30_000 })
-  await answered(page, 'transactions.drafts.settle') // the refused plan let go: the steps unlocked (an Undo acts)
+  await refusedAndSettled(page, bar, () => bar.getByRole('button', { name: /^Save/ }).click())
   await bar.getByRole('button', { name: 'Show it' }).focus()
   await page.keyboard.press(`${mod}+z`)
   await expect(bar).toHaveCount(0)
@@ -743,7 +748,6 @@ test('[INV-33] [CAP-TXN-SAVE] S1078 (BL-1201, BL-1202): "Show it" gone from unde
   await page.keyboard.type('E2E Focus')
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('1 step')
-  await answered(page, 'transactions.drafts.stage')
   // "Show it" gone from under the focus while the bar stays (V7-E2): a first step, then a refused one; ⌘Z on "Show it"
   // undoes the refused transaction's step, so its words go: the focus to Save
   await grid.locator('[tabindex="0"]').first().focus()
@@ -753,9 +757,7 @@ test('[INV-33] [CAP-TXN-SAVE] S1078 (BL-1201, BL-1202): "Show it" gone from unde
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('2 steps')
   await bar.getByRole('button', { name: /^Save/ }).focus() // by the keyboard: an "Undone" toast may cover the bar
-  await page.keyboard.press('Enter')
-  await expect(bar).toContainText('Not saved.', { timeout: 30_000 })
-  await answered(page, 'transactions.drafts.settle') // the refused plan let go: the steps unlocked (an Undo acts)
+  await refusedAndSettled(page, bar, () => page.keyboard.press('Enter'))
   await bar.getByRole('button', { name: 'Show it' }).focus()
   await page.keyboard.press(`${mod}+z`)
   await expect(bar).toContainText('1 step')
@@ -773,9 +775,7 @@ test('[INV-33] [CAP-TXN-SAVE] S1078 (BL-1201, BL-1202): "Show it" gone from unde
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('1 step')
   await bar.getByRole('button', { name: /^Save/ }).focus() // by the keyboard: an "Undone" toast may cover the bar
-  await page.keyboard.press('Enter')
-  await expect(bar).toContainText('Not saved.', { timeout: 30_000 })
-  await answered(page, 'transactions.drafts.settle') // the refused plan let go: the steps unlocked (an Undo acts)
+  await refusedAndSettled(page, bar, () => page.keyboard.press('Enter'))
   await bar.getByRole('button', { name: 'Show it' }).focus()
   await page.keyboard.press('Enter') // the refused row active
   await openPosting(page, grid, editor)
@@ -832,4 +832,61 @@ test('[INV-22] [CAP-TXN-SAVE] S1078 (BL-1199): a Discard pressed while the first
   expect(answer.data.draft).toBeNull()
   await expect(grid).toBeVisible()
   await expect(bar).toHaveCount(0)
+})
+
+test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 1 (RT1-1, the red team’s RT1-E1): two tabs; a step whose stage never reached the server, undone, never comes back after the other tab stages', async ({
+  page,
+  problems,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const { mod } = await shortcutKeys(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const payee = async (p: Page, g: Locator, down: number, text: string) => {
+    await g.locator('[tabindex="0"]').first().focus()
+    for (let i = 0; i < down; i += 1) await p.keyboard.press('ArrowDown')
+    await toColumn(p, g, 'Payee')
+    await p.keyboard.type(text)
+    await p.keyboard.press('Enter')
+  }
+  const ops1 = opsOf(page)
+  // tab 1: step A, kept on the server
+  await payee(page, grid, 0, 'RT A')
+  await expect(bar).toContainText('1 step')
+  await answered(page, 'transactions.drafts.stage')
+  // tab 1: step B, its stage lost before the server sees it (a lost connection)
+  await page.route('**/ops/transactions.drafts.stage', (route) => route.abort('connectionreset'))
+  await payee(page, grid, 2, 'RT B')
+  await expect(bar).toContainText('2 steps')
+  await answered(page, 'transactions.drafts.stage')
+  await page.unroute('**/ops/transactions.drafts.stage')
+  // tab 2 on the same window draft: reads it back, adds its own step
+  const page2 = await page.context().newPage()
+  await page2.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page2)
+  const grid2 = page2.getByRole('grid', { name: 'Transactions' })
+  const bar2 = page2.getByRole('region', { name: /^Draft:/ })
+  await expect(bar2).toContainText('1 step')
+  await payee(page2, grid2, 4, 'RT T2')
+  await expect(bar2).toContainText('2 steps')
+  await answered(page2, 'transactions.drafts.stage')
+  // tab 1: the user undoes B (⌘Z, the last step); B's stage goes again, is refused stale (tab 2's step), and the draft
+  // is read again: A and tab 2's step
+  await page.bringToFront()
+  await grid.locator('[tabindex="0"]').first().focus()
+  await page.keyboard.press(`${mod}+z`)
+  await expect(grid.getByText('RT T2')).toHaveCount(1) // the draft read again (tab 2's step drawn here)
+  await expect(grid.getByText('RT B')).toHaveCount(0) // must not pass: B back in this window's draft
+  await expect(bar).toContainText('2 steps')
+  await answered(page, 'transactions.drafts.stage')
+  // must not pass: the server's draft, read back by a reload of tab 2, holds B (three steps)
+  const read = page2.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.get'))
+  await page2.reload()
+  const answer = (await (await read).json()) as { data: { draft: { steps: { total: number } } | null } }
+  expect(answer.data.draft?.steps.total).toBe(2) // A and tab 2's step
+  expect(ops1.filter((o) => o.startsWith('stage:'))).toEqual(['stage:set', 'stage:set', 'stage:set']) // A, B, B again
+  problems.length = 0 // the stage the test cut off (a failed request, on purpose)
+  await page2.close()
+  await discardDraft(page, bar)
 })
