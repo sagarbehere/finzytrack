@@ -766,7 +766,7 @@ def test_a_column_is_never_named_by_markup_or_a_parameter(r: Rig, name: str) -> 
 def test_a_day_no_calendar_has_is_an_error_at_its_place(r: Rig) -> None:
     got = r.card(step(measure="flow", where={"meta": {"maturity-date": {"after": "2026-02-30"}}}))
     [one] = got["issues"]
-    assert (one["code"], one["path"]) == ("BAD_ARG", "/widgets/0/steps/0/ledger/where/meta/maturity-date/after")
+    assert (one["code"], one["path"]) == ("BAD_VALUE", "/widgets/0/steps/0/ledger/where/meta/maturity-date/after")
 
 
 def test_a_key_or_a_tag_nobody_uses_is_no_mistake(r: Rig) -> None:

@@ -63,7 +63,7 @@ from typing import Annotated, Any, Final, cast
 from pydantic import BaseModel, Field
 
 from app.mirror.apart import SqlChildren
-from app.mirror.schema_only import Passed, Prepared
+from app.mirror.schema_only import Passed, Prepared, Unchecked
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.dashboard_links import Target, dashboard_links
 from app.recipes.core.issues import SEVERITIES, Code, Each, Issue, Parts, cut, issue
@@ -79,7 +79,7 @@ from app.recipes.format.theme import Theme, theme_advice
 from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
-from app.recipes.usecases.stage6 import READS_STEP, stage6
+from app.recipes.usecases.stage6 import LOAD_FREE, stage6
 
 __all__ = [
     "MAX_DEPTH",
@@ -150,8 +150,8 @@ class Checked:
     counts: tuple[int, int, int] = (0, 0, 0)
     """How many of them are errors, warnings and notes (S2505: `dashboards.list`'s `issue_counts`)."""
     settled: bool = True
-    """False when an issue depends on the machine's load (a SQL statement left unchecked for its time or memory, or a
-    check stopped before it; S2505): such a check is never cached (`app.recipes.usecases.store`)."""
+    """False when an issue depends on the machine's load (a SQL statement left unchecked for its time, or a check
+    stopped before it; S2505): such a check is never cached (`app.recipes.usecases.store`)."""
     param_deps: Mapping[str, tuple[str, ...] | None] | None = None
     """The dashboard's parameters each card with an id reads, by that id (`app.recipes.core.plan`, S2513), None for a
     card nobody can say it of; None as a whole without a `document`."""
@@ -168,6 +168,11 @@ class Checked:
     def frame_errors(self) -> int:
         """The errors that stand in no part: the dashboard cannot run."""
         return self.counts[0] - sum(one.errors for one in self.parts.values())
+
+    @property
+    def never_runs(self) -> bool:
+        """Whether a statement needs more memory than the gate gives: every check and every run refuses it."""
+        return any(judged == Unchecked("needs_memory") for judged in self.gate.values())
 
     @property
     def asked(self) -> dict[Parts, tuple[str, ...]]:
@@ -213,7 +218,7 @@ def check_theme(text: str) -> Checked:
         return value
     listing = _Listing(value)
     if _depth(value) > MAX_DEPTH:
-        listing.add(issue(Code.BAD_VALUE, (), rule="a theme is nested at most 64 levels deep"))
+        listing.add(issue(Code.BAD_VALUE, (), rule=f"a theme is nested at most {MAX_DEPTH} levels deep"))
     elif (bad := _surrogate_at(value)) is not None:
         listing.add(issue(Code.BAD_VALUE, bad, rule=SURROGATE_RULE))
     elif not isinstance(value, dict):
@@ -296,7 +301,7 @@ def _plain(value: object) -> object:
 
 SURROGATE_RULE: Final = "it holds a character that is not valid Unicode (a lone surrogate)"
 TOO_LARGE: Final = "it holds a number too large to read"
-DEPTH_RULE: Final = "a dashboard is nested at most 64 levels deep"  # MAX_DEPTH (test_parse.py holds them equal)
+DEPTH_RULE: Final = f"a dashboard is nested at most {MAX_DEPTH} levels deep"
 MAX_WHOLE_DIGITS: Final = 4300
 """Python's own limit on reading a whole number's digits; a longer one is a number too large (S2500 RT-L3)."""
 MAX_ISSUE_BYTES: Final = 256 * 1024
@@ -583,7 +588,7 @@ class _Listing:
     def add(self, one: Issue) -> None:
         self.total += 1
         self.counts[SEVERITIES.index(one.severity)] += 1
-        if one.code == Code.SQL_UNCHECKED and one.args.get("why") != READS_STEP:
+        if one.code == Code.SQL_UNCHECKED and one.args.get("why") not in LOAD_FREE:
             self.settled = False
         entry = ((SEVERITIES.index(one.severity), self.order.of(one.at), self.total), one)
         self.kept.append(entry)

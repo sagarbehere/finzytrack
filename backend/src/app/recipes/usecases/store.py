@@ -26,9 +26,11 @@ fine, and only once that id, a list, or a link to it asks; the only file of an i
 a newer format, one that changed during the call and one our own code fails on cannot be shown, no more than one whose
 frame has an error: of the damaged files these come last (the owner, 2026-12-31, BL-2533; S2528), and the names decide
 among those that can be shown, and among those that cannot. A pristine one is served as the shipped text, so it never
-does. A file without an error whose check did not end (`Checked.settled`) comes after a fine one and before a damaged
-one, and is served with that same check. Stated limit: such checks are not kept, so an id with many files of costly SQL
-costs each of them at each call, and which of two such files opens may change while other checks hold every place.
+does. A file without an error whose check did not end (`Checked.settled`), or with a statement no run takes
+(`Checked.never_runs`), comes after a fine one and before a damaged one, and is served with that same check. Stated
+limit: a check that did not end is not kept, so an id with many files of slow SQL costs each of them at each call
+(within `app.recipes.operations.CHECKS_S`), and which of two such files opens may change while other
+checks hold every place.
 
 A file that is not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its
 counts include that one error, so the two always agree (F7).
@@ -44,10 +46,11 @@ pristine, so an edited copy without `origin` is always 0, F9); one older than th
 
 **The check** is the one checker's (`app.recipes.usecases.check`; stages 1-4 and 6, scope `config`: no mirror, no
 ledger), read through the open workspace's bounded cache (`app.workspaces.recipe_cache`), keyed by the bytes' sha256
-and the catalog's version. A check whose answer depends on the machine's load (a statement left unchecked for its time
-or memory, or a check stopped before it: `Checked.settled` false) is answered but never kept. A file of a newer format
-is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's interim error until the
-upgrader reads it (BL-2500).
+and the catalog's version, which is generated (`catalog.version_gen`): working it out costs as much as a small check. A
+check whose answer depends on the machine's load (a statement left unchecked for its time, or a check stopped before it:
+`Checked.settled` false) is answered but never kept; a statement that needs too much memory needs it at every check. A
+file of a newer format is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's
+interim error until the upgrader reads it (BL-2500).
 
 **One file never hides another** (S2524; the owner, 2026-12-31): an exception nobody expected while one file, or one
 shipped dashboard, is read or checked is logged and lists that one as not shown (`failed`), and the others go on; for
@@ -69,12 +72,12 @@ from functools import partial
 from typing import Final, Literal, Protocol, cast, override
 
 from app.mirror.apart import SqlChildren
-from app.recipes.catalog.registry import catalog
+from app.recipes.catalog import version_gen
 from app.recipes.core.canonical import canonical
 from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import cut
 from app.recipes.core.shipped import Pack, sha256_hex
-from app.recipes.usecases.check import Checked, FormatNewer, check_text
+from app.recipes.usecases.check import MAX_RECIPE_BYTES, Checked, FormatNewer, check_text
 from app.recipes.usecases.contained import Contained
 
 __all__ = [
@@ -96,6 +99,7 @@ __all__ = [
     "Served",
     "Source",
     "Status",
+    "Stopped",
     "Store",
     "TooManyFiles",
     "Unknown",
@@ -130,6 +134,10 @@ class TooManyFiles(Exception):
     """The dashboards folder holds more than `MAX_FILES` `.json` files."""
 
 
+class Stopped(Exception):
+    """The call was told to stop."""
+
+
 class Unknown(Exception):
     """No dashboard of the workspace has that id."""
 
@@ -161,7 +169,10 @@ class Cache(Protocol):
     def put(self, key: tuple[str, str], value: object, weight: int) -> None: ...
 
 
-def why_unreadable(why: Unreadable, too_large: str = "it is larger than 512 KiB, more than any dashboard needs") -> str:
+TOO_LARGE: Final = f"it is larger than {MAX_RECIPE_BYTES // 1024} KiB, more than any dashboard needs"
+
+
+def why_unreadable(why: Unreadable, too_large: str = TOO_LARGE) -> str:
     match why:
         case "too_large":
             return too_large
@@ -202,7 +213,7 @@ def not_shown_words(code: NotShownCode) -> tuple[str, str]:
         case "DUPLICATE_ID":
             return '"{file}" also says its id is "{id}"; it is not shown.', "Rename its id to show it."
         case "ID_TOO_LONG":
-            return "This file's id is longer than 128 characters, so it is not shown.", "Give it a shorter id."
+            return f"This file's id is longer than {MAX_ID} characters, so it is not shown.", "Give it a shorter id."
         case "NO_ID":
             return (
                 "This file has no id Finzytrack can read, so it is not shown.",
@@ -404,7 +415,6 @@ class Store:
         self._kept: dict[str, tuple[int, Reading]] = {}
         """What the file that opens was judged and the check it was judged by, served with it: a second check could end
         otherwise (`Checked.settled`)."""
-        self._version: str | None = None
         self._others: list[Entry] = []
         self._no_id: list[Facts] = []
         """Files read whose id could not be read: checked only when listed (`entries`), never for a get."""
@@ -451,7 +461,7 @@ class Store:
             return HIDDEN, None
         if checked.counts[0]:
             return DAMAGED, reading
-        return FINE if checked.settled else UNSURE, reading
+        return FINE if checked.settled and not checked.never_runs else UNSURE, reading
 
     def _facts(self, name: str) -> Facts | Unreadable:
         data = self.folder.read(name)  # let go on return: one file's bytes at a time (F1)
@@ -465,9 +475,7 @@ class Store:
     def reading(self, data: bytes, text: str | None = None) -> Reading:
         """The check of `data`, through the cache (the module's docstring)."""
         sha = sha256_hex(data)
-        if self._version is None:  # worked out from the whole catalog: once for a call
-            self._version = catalog().version
-        key = (sha, self._version)
+        key = (sha, version_gen.sha256)
         found = self.cache.get(key)
         if isinstance(found, Reading):
             return found
@@ -574,11 +582,14 @@ class Store:
             return self._shipped(fid, None)
         raise Unknown(fid)
 
-    def entries(self) -> tuple[Entry, ...]:
-        """`dashboards.list`'s lines: every id in order, then the files that are not shown, in file-name order."""
+    def entries(self, stopped: Callable[[], bool] = lambda: False) -> tuple[Entry, ...]:
+        """`dashboards.list`'s lines: every id in order, then the files that are not shown, in file-name order. Raises
+        `Stopped` before the next dashboard once `stopped` says so."""
         shown: list[Entry] = []
         others = list(self._others)
         for fid in self.ids():
+            if stopped():
+                raise Stopped
             path = self._winner(fid).name if fid in self._groups else None
             others.extend(_duplicate(f, fid, path or "") for f in self._groups.get(fid, ()) if f.name != path)
             work = partial(self._shipped, fid, None) if path is None else partial(self._workspace, fid)
@@ -588,6 +599,8 @@ class Store:
             else:
                 others.append(found)
         for facts in self._no_id:
+            if stopped():
+                raise Stopped
             work = partial(self._without_id, facts)
             others.append(self.contained.run("file", (), work, partial(entry_failed, facts.name, None)))
         return (*shown, *sorted(others, key=lambda e: ((e.path or "").casefold(), e.path or "")))

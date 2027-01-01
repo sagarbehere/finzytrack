@@ -36,7 +36,7 @@ from typing import Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, PlainValidator, WithJsonSchema
 
-from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION
+from app.domain.money import MAX_AMOUNT, MAX_AMOUNT_DIGITS, PLAIN_NOTATION
 from app.domain.text import Secret
 from app.ops.envelope import ft_type
 from app.platform.secrets import MAX_SECRET, secret_problem
@@ -143,6 +143,4 @@ def request_digest(inp: BaseModel) -> str:
     return hashlib.sha256(text.encode("ascii")).hexdigest()[:32]
 
 
-AmountInput = Annotated[
-    str, Field(pattern=PLAIN_NOTATION, max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
-]
+AmountInput = Annotated[str, Field(pattern=PLAIN_NOTATION, max_length=MAX_AMOUNT), AfterValidator(_exact_amount)]

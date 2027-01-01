@@ -19,6 +19,7 @@ from typing import Any, get_args
 
 import pytest
 
+from app.recipes.catalog import version_gen
 from app.recipes.catalog.registry import SECTIONS, Catalog, Entry, catalog
 from app.recipes.format import v3, viz
 
@@ -302,5 +303,12 @@ def test_the_generated_catalog_is_the_catalog() -> None:
     (`scripts/check_generated.py` regenerates and compares it on every push)."""
     written: dict[str, Any] = json.loads((ROOT / "contracts/dashboard-catalog.json").read_text(encoding="utf-8"))
     cat = catalog()
-    assert written["sha256"] == cat.version
+    assert written["sha256"] == version_gen.sha256 == cat.version
     assert {s["name"] for s in written["sections"]} == set(SECTIONS)
+
+
+def test_the_functions_that_compare_amounts_say_they_know_no_currency() -> None:
+    """S2535 (BR-28). Must not pass: one that compares an amount and does not say it."""
+    entries = {e.name: e.description for e in catalog().section("functions")}
+    say = {name for name, words in entries.items() if "whatever their currency" in words}
+    assert say == {"sortBy", "where"}

@@ -11,9 +11,11 @@ from __future__ import annotations
 import dataclasses
 import re
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
+from app.platform.errors.registry import RecipeCode
 from app.recipes.core.issues import Code, Issue, Words, holes, issue, specs
 from app.recipes.usecases.check import check_text
 from tests.recipes.support import month, text_of
@@ -78,3 +80,8 @@ def test_an_issue_carries_its_template_and_args_never_a_composed_message() -> No
         assert set(re.findall(r"\{(\w+)\}", one.template)) == set(one.args)
         assert one.widget == hostile
     assert {str(v) for i in issues for v in i.args.values()} >= {hostile}
+
+
+def test_a_refused_runs_issues_have_the_registrys_codes() -> None:
+    """S2535 (BR-74). Must not pass: a code the refusal's contract does not list, or one that no issue has."""
+    assert list(get_args(RecipeCode.__value__)) == [code.value for code in Code]

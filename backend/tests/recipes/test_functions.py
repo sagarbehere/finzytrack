@@ -134,3 +134,11 @@ def test_an_amount_keeps_its_currency_when_it_leaves_its_row() -> None:
     assert run("pluck", field="amount").columns == COLUMNS[1:3]
     money_first = Frame("rows", COLUMNS[1:], tuple(r[1:] for r in ROWS))
     assert run("firstValue", money_first) == Frame("scalar", COLUMNS[1:3], (("10.00", "USD"),))
+
+
+def test_amounts_of_two_currencies_compare_by_their_number_alone() -> None:
+    """S2535 (BR-28): what the catalog's words of `sortBy` and `where` say, by their own example."""
+    rows = (("a", "100", "USD"), ("b", "9000", "JPY"), ("c", "100.00", "EUR"))
+    frame = Frame("rows", (Column("account", "account"), Column("amount", "money", "currency"), COLUMNS[2]), rows)
+    assert cells(run("sortBy", frame, field="amount", order="desc"), "account") == ["b", "a", "c"]
+    assert cells(run("where", frame, field="amount", equals="100"), "account") == ["a", "c"]

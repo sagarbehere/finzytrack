@@ -712,4 +712,7 @@ def test_s2517_a_run_that_callers_share_does_not_stop_for_one_of_them() -> None:
 
 
 def test_s2517_the_products_operations_that_stop_when_their_client_leaves() -> None:
-    assert {(one.name, one.kind) for one in REGISTRY.ops if one.stops_when_left} == {("dashboards.run", "query")}
+    assert {(one.name, one.kind) for one in REGISTRY.ops if one.stops_when_left} == {
+        ("dashboards.list", "query"),  # S2535
+        ("dashboards.run", "query"),
+    }

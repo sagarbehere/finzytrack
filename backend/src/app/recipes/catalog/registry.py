@@ -54,6 +54,11 @@ DAYS: Final = (
     ' a balance and which column has its day ("day:<day column>").'
 )
 """What each function that sums says of balances (S2526, S2530)."""
+CURRENCIES: Final = (
+    "Amounts compare by their number alone, whatever their currency: 9,000 JPY counts as more than 100 USD, and 100"
+    " EUR equals 100 USD. With several currencies, keep the rows of one first (`where` on the currency's column)."
+)
+"""What each function that compares amounts says of currencies (S2535)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -186,7 +191,8 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "sortBy",
             "Rows sorted by a column.",
-            "Sorts the rows by `field`, ascending unless `order` is `desc`. Numbers and amounts sort as numbers.",
+            "Sorts the rows by `field`, ascending unless `order` is `desc`. Numbers and amounts sort as numbers. "
+            + CURRENCIES,
             "rows",
             example={"args": {"field": "amount", "order": "desc"}},
         ),
@@ -208,7 +214,7 @@ def _functions() -> tuple[Entry, ...]:
             "where",
             "The rows that match.",
             "Keeps the rows that meet every condition given: `field` equals `equals`, differs from `notEquals`, is one "
-            "of `in`.",
+            "of `in`. " + CURRENCIES,
             "rows",
             example={"args": {"field": "currency", "in": ["USD", "EUR"]}},
         ),

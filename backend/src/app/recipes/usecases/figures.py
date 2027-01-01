@@ -10,7 +10,6 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from typing import cast, get_args
 
-from app.domain.dates import is_date
 from app.measures.facts import BOUNDS, Bound, MetaIs, Where
 from app.measures.ledger import MEASURES, Ask, BadAsk, Dimension, MeasuredRows, measured
 from app.measures.periods import Every
@@ -44,17 +43,11 @@ def figures(
     at = (*place, "ledger")
     dates: dict[str, date | None] = {}
     for key, text in (("as_of", spec.as_of), ("from", spec.from_), ("to", spec.to)):
-        if text is not None and not is_date(text):
-            add(issue(Code.BAD_ARG, (*at, key), rule="the calendar has no such day"))
-            return None
         dates[key] = None if text is None else date.fromisoformat(text)
-    metas: dict[str, tuple[MetaIs, ...]] = {}
-    for holder, part in (("accounts", spec.accounts), ("where", spec.where)):
-        try:
-            metas[holder] = _conditions(None if part is None else part.meta)
-        except _NoDay as bad:
-            add(issue(Code.BAD_ARG, (*at, holder, "meta", *bad.at), rule="the calendar has no such day"))
-            return None
+    metas = {
+        holder: _conditions(None if part is None else part.meta)
+        for holder, part in (("accounts", spec.accounts), ("where", spec.where))
+    }
     try:
         return measured(_ask(spec, dates, metas, today), accounts, reader, operating, today, limit, tick)
     except BadAsk as bad:
@@ -73,12 +66,6 @@ def _place(bad: BadAsk) -> Parts:
     return ("from" if bad.key == "start" else bad.key,)
 
 
-class _NoDay(Exception):
-    def __init__(self, *at: str) -> None:
-        super().__init__(*at)
-        self.at = at
-
-
 def _conditions(meta: Meta | None) -> tuple[MetaIs, ...]:
     out: list[MetaIs] = []
     for key, asked in (meta or {}).items():
@@ -88,8 +75,6 @@ def _conditions(meta: Meta | None) -> tuple[MetaIs, ...]:
         days: list[tuple[Bound, date | None]] = []
         for bound in BOUNDS:
             text: str | None = getattr(asked, bound)
-            if text is not None and text != "as_of" and not is_date(text):
-                raise _NoDay(key, bound)
             if text is not None:
                 days.append((bound, None if text == "as_of" else date.fromisoformat(text)))
         out.append(MetaIs(key, days=tuple(days)))

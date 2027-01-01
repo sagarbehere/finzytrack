@@ -35,7 +35,7 @@ column or function, a wrong argument count); `Unchecked` when it cannot be judge
 `inputs` list (`reads_step`; BL-2507, option (a): a step's columns are known only when the run makes its frame, so such
 a statement is judged by `dashboards.run {check_only}` inside the run's own confinement; SQLite stops at the first step
 it cannot find, so any other refusal in the statement is found only then), SQLite's heap was used up while preparing it
-(`too_costly`: in `prepare_apart`'s process the heap is the statement's own), or the database could not be built
+(`needs_memory`: in `prepare_apart`'s process the heap is the statement's own), or the database could not be built
 (`not_checked`). Text that is not valid Unicode (a lone surrogate) is a `Mistake`, as the runner calls it invalid; a
 parameter with no name (`?`, `?5`, `:1`) is `Refused`: a recipe binds its parameters by name (B.1).
 
@@ -116,7 +116,9 @@ class Mistake:
     reason: str
 
 
-type Why = Literal["reads_step", "too_costly", "not_checked"]
+type Why = Literal["reads_step", "needs_memory", "needs_time", "not_checked"]
+"""`needs_memory` is the statement's own, the same at every check; `needs_time` (`prepare_apart`'s) and `not_checked`
+may be the machine's load, so another check may answer otherwise."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +238,7 @@ class SchemaOnly:
             try:
                 con.execute(EXPLAIN + sql, names).close()
             except MemoryError:
-                return Unchecked("too_costly")
+                return Unchecked("needs_memory")
             except sqlite3.Error as e:
                 return _error(e, guard, resolver, inputs)
             if any("0" <= name[:1] <= "9" for name in names):  # `:1`
@@ -248,7 +250,7 @@ class SchemaOnly:
 
 def _error(error: sqlite3.Error, guard: Guard, resolver: Resolver, inputs: Collection[str]) -> Prepared:
     if resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
-        return Unchecked("too_costly")
+        return Unchecked("needs_memory")
     if guard.refused is not None:
         return Refused(guard.refused)
     # with no code, raised by Python's sqlite3 before running: a second statement, a `?` it cannot bind by name

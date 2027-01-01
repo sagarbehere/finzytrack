@@ -14,18 +14,25 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.mirror.apart import SqlChildren
+from app.mirror.schema_only import Unchecked
+from app.recipes import operations
 from app.recipes.adapters.folder import DashboardsFolder
-from app.recipes.usecases.store import MAX_FILES, FolderEntry, TooManyFiles
+from app.recipes.usecases.store import MAX_FILES, Entry, FolderEntry, Store, TooManyFiles
 from app.workspaces.containers import WorkspaceContainer
-from tests.api.support import body
+from tests.api.served_support import DEADLINE, served
+from tests.api.support import PORT, TOKEN, TOKEN_HEADER, body, create_app
 from tests.mcp.support import data_of, error_of
+from tests.mirror.apart_support import record_children, wait_until
 from tests.recipes.store_operations_support import K, Rig
 from tests.recipes.store_support import SHIPPED, dash
 
@@ -364,3 +371,64 @@ def test_get_says_which_parameters_each_card_reads(rig: Rig) -> None:
     assert HOSTILE not in seen[0]["params"]
     rig.write("travel.json", {**doc, "nope": 1})
     assert body(rig.call("dashboards.get", {"id": "travel"}))["data"]["param_deps"] is None
+
+
+# -- a list is bounded as a whole, and ends when its client leaves (S2535, BR-14) --------------------------------------
+
+
+def costing_sql(id_: str) -> dict[str, Any]:
+    doc = dash(id_, id_)
+    doc["widgets"][0]["steps"] = [{"id": "main", "kind": "sql", "sql": f"SELECT '{id_}' AS amount, 'USD' AS currency"}]
+    doc["widgets"][0]["steps"][0]["columns"] = {"amount": "money:currency"}
+    return doc
+
+
+def test_a_lists_sql_checks_end_after_their_time_and_the_next_list_goes_on(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must not pass: 256 files of slow SQL checked for 10 seconds each in one call; a file left out of the list; a
+    statement not reached kept as checked."""
+    started = record_children(monkeypatch)
+    for i in range(3):
+        rig.write(f"d{i}.json", costing_sql(f"d{i}"))
+    with monkeypatch.context() as short:
+        short.setattr(operations, "CHECKS_S", 0.0)
+        out_of_time = {i["id"]: (i["status"], i["issue_counts"]["notes"]) for i in listed(rig)}
+    assert out_of_time == {"d0": ("ok", 1), "d1": ("ok", 1), "d2": ("ok", 1), "month-summary": ("ok", 0)}
+    assert started == []
+    assert {i["issue_counts"]["notes"] for i in listed(rig)} == {0}
+    assert len(started) == 3
+    assert {i["issue_counts"]["notes"] for i in listed(rig)} == {0}
+    assert len(started) == 3  # kept
+
+
+def test_a_list_whose_client_left_checks_no_further_file(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Over HTTP. Must not pass: a list that works on through the folder for a window that is gone."""
+    for i in range(20):
+        rig.write(f"d{i:02}.json", costing_sql(f"d{i:02}"))
+    asked: list[bool] = []
+    checking, ended = threading.Event(), threading.Event()
+
+    def until_left(statements: list[Any], children: SqlChildren) -> list[Any]:
+        checking.set()
+        asked.append(wait_until(children.stopped))
+        return [Unchecked("not_checked") for _ in statements]
+
+    monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", until_left)
+    real = Store.entries
+
+    def entries(self: Store, stopped: Callable[[], bool]) -> tuple[Entry, ...]:
+        try:
+            return real(self, stopped)
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(Store, "entries", entries)
+    with served(create_app(lambda: rig.container)) as address:
+        client = socket.create_connection(address, timeout=DEADLINE)
+        head = f"GET /api/w/{K}/ops/dashboards.list HTTP/1.1", f"Host: 127.0.0.1:{PORT}", f"{TOKEN_HEADER}: {TOKEN}"
+        client.sendall("\r\n".join((*head, "", "")).encode())
+        assert checking.wait(DEADLINE)
+        client.close()
+        assert ended.wait(DEADLINE)
+    assert asked == [True]  # the one being checked when the client left
