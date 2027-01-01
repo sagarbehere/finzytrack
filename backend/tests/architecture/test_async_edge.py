@@ -140,6 +140,11 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.mcp.server:McpServer._release", "work.cancelled"): "a finished task's state, in memory",
     ("app.mcp.server:McpServer._release", "work.exception"): "a finished task's outcome, in memory (never waits)",
     ("app.mcp.server:McpServer._run", "partial"): MEMORY,
+    (
+        "app.mcp.server:McpServer._run",
+        "replace",
+    ): "S1531: the dispatcher with the server's lock, taken on a worker",
+    ("app.ops.dispatcher:Dispatcher.<default_factory>", "nullcontext[None]"): "no lock to hold (memory; S1531)",
     ("app.mcp.server:McpServer._run", "traceback.format_exc"): (
         "formats the exception in hand, in memory (as the API edge's `_internal` does), on a bug's path only"
     ),

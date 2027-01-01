@@ -57,13 +57,13 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
   |---|---|
   | An answer over MCP, by any operation, and the envelope an assistant reads | F `test_no_ai_caller_gets_a_marked_field_of_any_operation` (an AI app, the assistant, a kind added later); W `test_over_http_the_window_gets_the_line_and_over_mcp_an_ai_app_does_not` |
   | HTTP with an AI app's key | The caller gate: the agent token opens `POST /mcp` only (`tests/api/test_callers.py`); the operations' routes are the window's |
-  | A nested model, a list (also one written in slices), a union, a dictionary, a tuple, a field of any type, a subclass, extra fields | F, the same test; W `test_a_subclass_answered_in_its_parents_place_is_judged_by_its_own_marks`, `test_extra_fields_and_kept_properties_are_walked_or_dropped` |
+  | A nested model, a list (also one written in slices), a union, a dictionary, a tuple, a field of any type, a subclass, extra fields | F, the same test; W `test_a_subclass_answered_in_its_parents_place_is_judged_by_every_mark_of_its_line` |
   | A kept answer, and a run that several callers share | F `test_an_answer_made_for_the_window_and_given_to_an_ai_loses_them`, with a book that does not tell callers apart |
   | An error's details, by every code an operation may answer | F `test_no_refusal_an_ai_gets_holds_a_marked_detail`; W `test_an_errors_details_lose_theirs_at_every_depth`; P `test_no_rule_fits_and_the_window_alone_gets_the_first_line`, `test_s1513_the_assistant_gets_no_text_of_a_refused_file`, `test_a_rule_without_a_column_count_answers_its_proposal` |
   | An error's message and next step | W `test_a_refusal_that_lost_a_detail_gives_the_registrys_words_not_composed_ones`. No composed message quotes a marked detail today |
   | The MCP `outputSchema`, and a definition only a removed field used | F `test_no_output_schema_an_ai_is_offered_names_a_marked_field`, `test_the_products_tools_name_no_marked_field`; W `test_the_offered_schema_drops_the_field_and_what_only_it_used` |
-  | A mark nothing acts on | W `test_the_registry_refuses_a_mark_the_walk_would_miss`, `test_the_registry_refuses_a_mark_in_an_input`; F `test_the_schema_key_is_written_by_the_mark_alone` |
-  | A computed field that reads a marked one | It fails as `INTERNAL`: W `test_a_computed_field_that_reads_a_marked_one_fails_and_says_nothing` |
+  | A mark nothing acts on | W `test_every_way_to_write_a_mark_in_an_output_is_refused_or_acted_on`, `test_the_registry_refuses_a_mark_in_an_input`; F `test_the_schema_key_is_written_by_the_mark_alone` |
+  | A computed field that reads a marked one | Refused when the app is built (fix round 1); W `test_a_model_that_writes_or_describes_itself_is_refused` |
   | The log | No operation gives an AI the log. No serializer warning quotes a value (both files run with warnings as errors) |
   | A validation error | Names the rule, never the value (`app.ops.dispatcher._validated`, unchanged) |
   | The activity trail | Keeps no field of a refusal or of a staged answer; what it answers leaves through the dispatcher |
@@ -76,8 +76,54 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 - **New regexes:** none. **Dependencies:** none.
 
 ## Verifier
+- Round 1, head `cc9cd091`: PASS WITH FINDINGS (0 High as V ranked them, 3 Medium, 3 Low), beside the red team's run 1. Nothing leaks in today's product; the faults are in what the kernel accepted. V-F1 is RT-2 and V-F2 is RT-1.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1, RT-2 | High | a | An output with no model inside kept the marked field in the schema offered. Fixed: `test_a_schema_with_no_definitions_loses_the_field_too`, and for every operation `test_what_an_ai_is_sent_conforms_to_the_schema_it_was_offered`. |
+| V-F2, RT-1 | High | a | Marks through generic aliases, `NewType`, `Any`, sets and others were accepted and not acted on. Fixed by default-deny: `test_every_way_to_write_a_mark_in_an_output_is_refused_or_acted_on`, `…in_details…`, `test_a_model_that_writes_or_describes_itself_is_refused`. |
+| V-F3 | Medium | a | A malformed answer lost its error and its warning for the window too. Fixed: `test_a_missing_field_is_an_error_for_the_window_marked_or_not`, `test_the_window_keeps_pydantics_warning_of_a_malformed_value`. |
+| V-F4 | Low | e | The walk ran outside the encoding lock. Fixed: `Dispatcher.encoding` holds the walk and the encoding (`test_one_answer_is_cleaned_and_encoded_at_a_time`). |
+| V-F5 | Low | c | No test held a cleaned refusal's issues: `test_a_refusal_that_lost_a_detail_keeps_its_issues_its_code_and_its_class`. |
+| V-F6 | Low | d | The message about `Sequence` and `Mapping` was not true. One message for every refused form, and the docstring lists what is allowed. |
 
 ## Security red team
+- Run 1, head `cc9cd091`: FAIL (2 High, 1 Medium, 2 Low). About 70 shapes, a signed `/mcp` end to end. RT-1 and RT-2 are above.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-3 | Medium | a | Dictionaries in a model's place, a subclass that unmarks a field, and values made while encoding passed the walk. Fixed: `test_what_the_walk_does_not_know_is_refused_and_not_quoted`, `test_a_subclass_answered_in_its_parents_place_is_judged_by_every_mark_of_its_line`. |
+| RT-4 | Low | d | `Dispatcher.call` said every way out is cleaned; an unexpected exception is not. The docstring says so, and L-assistant's AS1a row must catch it; `repr()` of cleaned details no longer raises. |
+| RT-5 | Low | d | The schema's own words are sent. A stated limit (`app.ops.window_only`; shared-layer §2.1). |
+
+## Decisions, fix round 1
+All by the agent, in the direction the orchestrator gave ("default-deny").
+
+- **The rule holds every output and every detail, marked or not:** a form is known or refused. All 69 operations and all 62 details pass as they are, here and on `next`, `lane/dashboards` and `lane/investments` (read there, not merged), so nothing was excepted.
+- **`Any`, generic aliases, `NewType`, `Sequence` and the like are refused, not resolved:** no operation uses one. A slice that needs one teaches it to `_Look`, `_leads` and `_fits` with a test.
+- **A model's own writing is refused too** (computed fields, serializers, schemas by hand, aliases, defaults, extra fields), since a value or a schema made there is made after the walk. ADR-0038 already forbids defaults in answers.
+- **The walk refuses what it does not know** and raises `CannotClean`, which the AI gets as `INTERNAL`. A model that lacks a field ends the same way: before, an AI got it with the field silently missing.
+- **A mark of a parent counts for its child,** in the value and at registration.
+- **A detail taken out holds the mark,** where it was an unset attribute: a dataclass's `repr`, `==` and `asdict` then work. A model's field stays absent, which pydantic handles.
+- **A cleaned model says so** (`is_cleaned`, in pydantic's private attributes, which also drops its own ones): only it may skip a field or be written without warnings.
+- **V-F4, the lock rather than the skip:** a subclass with a mark in an unmarked parent's place is only found by the walk, so no operation's declaration makes skipping safe. Measured with four AI answers at once, the longest wait of the event loop, median of 9, in ms:
+
+  | Answer | No walk | Walk outside the lock (before) | Walk inside (now) | The walk alone |
+  |---|---|---|---|---|
+  | `query.sql`, 1,000 rows of 29 cells | 24 | 39 | 45 | 1.0 |
+  | 1,000 transactions of 4 postings, a marked field each | 32 | 84 | 44 | 23 |
+  | the same, unmarked | 30 | 74 | 42 | 24 |
+
+  A row of plain cells is now told at once, so the first line's walk costs 1 ms. The machine was busy: read the columns against each other.
+- **Inferences added:** none.
+
+## Hand-off, fix round 1
+- **Seen failing on `cc9cd091`:** 126 of the 197 cases of W and F (its own source by `PYTHONPATH`; the two names it lacks added as stubs). The other 71 are forms that were right already.
+- **Checks and their must-not-pass tests:** the tables above; F is `tests/architecture/test_window_only_fields.py`, W `tests/ops/test_window_only.py`, with the shapes in `tests/ops/window_only_shapes.py`.
+- **Mutants:** 43 on the changed checks, the walk, the schema, the lock and the encoder. First run: 39 killed. Three survivors showed missing cases (a marked row beside plain cells, a dictionary by key, a dictionary where a model or a text is declared), now in W, and are killed. The fourth, the check that a model is complete, is equivalent today: an unresolved name is refused as a form nobody knows; the check stays, so that this does not rest on how pydantic stores such a name.
+- **Population:** 58 ways to write a field, each in a model and in a dataclass, and 21 whole models: the red team's and the verifier's shapes. Every one is refused, or its text is absent from the answer, its `repr` and the schema. The allowed ones are listed by name in `window_only_shapes.py`.
+- **Stated limits,** exactly: text an operation copies out of a marked field (a message, another field, a cursor, a log line, a `JsonValue` or a dictionary of texts); the schema's own words; the words of an exception that is no `DomainError`, which the MCP server answers `INTERNAL`.
+- **Not covered:** a marked model and a `JsonValue` in one union: a dictionary there fits the second. No operation has one.
 
 ## Retro
-- Build 120 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.
+- Build 120 min, fix 150 min, 1 verifier round, findings 2H/2M/5L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

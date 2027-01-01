@@ -56,7 +56,7 @@ from pydantic_core import to_json
 from app.domain.errors import DomainError
 from app.ops.encoding import CHUNK, json_slices, plain
 from app.ops.envelope import Envelope
-from app.ops.window_only import offered
+from app.ops.window_only import is_out, lost_any, offered
 from app.platform.engine_jobs.text import Words, envelope_words
 from app.platform.errors import ErrorCode, ErrorSpec, SaveOutcome, details_fit, error, outcome_of, spec_for
 
@@ -378,12 +378,11 @@ def _agent_details(code: str, details: object) -> tuple[dict[str, Any] | None, b
         return None, False
     hints = get_type_hints(type(details))
     out: dict[str, Any] = {}
-    wrapped = False
+    wrapped = lost_any(details)  # S1531: composed words could quote what was taken out, at any depth
     for f in dataclasses.fields(details):
-        if not hasattr(details, f.name):  # window-only, taken out: the composed words could quote it, so ours (S1531)
-            wrapped = True
-            continue
         value: object = getattr(details, f.name)
+        if is_out(value):  # S1531: window-only
+            continue
         if (code, f.name) in TRUSTED_DETAILS or _closed(hints.get(f.name)):
             out[f.name] = _plain(value)
             continue
@@ -401,8 +400,8 @@ def _records(records: list[dict[str, Any]], ours: frozenset[str]) -> list[dict[s
 def _plain(value: object) -> Any:
     """A detail's value as JSON data (a nested dataclass as its fields)."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        fields = [f.name for f in dataclasses.fields(value) if hasattr(value, f.name)]  # S1531: one taken out is gone
-        return {name: _plain(getattr(value, name)) for name in fields}
+        given = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+        return {name: _plain(v) for name, v in given.items() if not is_out(v)}  # S1531: one taken out has no key
     if isinstance(value, (list, tuple)):
         return [_plain(v) for v in cast("list[object]", value)]
     if isinstance(value, dict):

@@ -18,15 +18,19 @@ from __future__ import annotations
 import ast
 import asyncio
 import dataclasses
+import datetime as dt
 import json
 import uuid
 from collections.abc import Iterator
+from enum import Enum
 from pathlib import Path
-from typing import Annotated, Any, cast, get_type_hints, override
+from types import UnionType
+from typing import Annotated, Any, Literal, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints, override
 
+import jsonschema
 import pytest
 from anyio import to_thread
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, JsonValue, create_model
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
@@ -34,11 +38,12 @@ from app.mcp.encoding import Wrapping, tool_error, tool_result
 from app.mcp.server import McpServer
 from app.ops.context import OpContext
 from app.ops.dispatcher import Dispatcher, http_json
+from app.ops.encoding import plain
 from app.ops.envelope import Envelope
 from app.ops.fields import Untrusted
 from app.ops.op import Op
 from app.ops.registry import Registry
-from app.ops.window_only import marked
+from app.ops.window_only import is_out, marked, problems, taken_out
 from app.platform.callers import Caller
 from app.platform.errors import ErrorCode, error, spec_for, specs
 from app.platform.window_only import WINDOW_ONLY_KEY, WindowOnly
@@ -93,7 +98,6 @@ class Planted(BaseModel, frozen=True):
     planted_either: Row | Other | None
     planted_named: dict[str, Row]
     planted_pair: tuple[Row, int]
-    planted_any: Any
 
 
 def planted(op: Op[Any, Any], ran: list[str] | None = None) -> Op[Any, Any]:
@@ -111,7 +115,6 @@ def planted(op: Op[Any, Any], ran: list[str] | None = None) -> Op[Any, Any]:
             planted_either=ROW,
             planted_named={"a": ROW},
             planted_pair=(ROW, 1),
-            planted_any=[ROW],
         )
 
     def one_session(_c: Caller, _i: Any) -> tuple[str, ...]:
@@ -122,10 +125,35 @@ def planted(op: Op[Any, Any], ran: list[str] | None = None) -> Op[Any, Any]:
 
 
 def added(op: Op[Any, Any]) -> type[BaseModel]:
-    """The operation's own output with two marked fields more: its schema's own definitions around them."""
-    return create_model(
-        "Added", __base__=op.output, planted_raw=(Annotated[Untrusted, WindowOnly], ...), planted_row=(Row, ...)
-    )
+    """The operation's own output with one marked field more: its schema's own definitions, or none, around it."""
+    return create_model("Added", __base__=op.output, planted_raw=(Annotated[Untrusted, WindowOnly], ...))
+
+
+def sample(hint: object) -> Any:
+    """A value of an output's declared type, each list and dictionary with one member."""
+    if hint is JsonValue:
+        return {"a": ["text", 1]}
+    if isinstance(hint, TypeAliasType):
+        return sample(hint.__value__)
+    origin, args = get_origin(hint), get_args(hint)
+    if origin is Annotated:
+        return sample(args[0])
+    if origin is Literal:
+        return args[0]
+    if origin in (Union, UnionType):
+        return sample(next(a for a in args if a is not type(None)))
+    if origin is list:
+        return [sample(args[0])]
+    if origin is dict:
+        return {"a": sample(args[1])}
+    assert isinstance(hint, type), hint
+    if issubclass(hint, BaseModel):
+        return hint.model_construct(**{name: sample(f.annotation) for name, f in hint.model_fields.items()})
+    if issubclass(hint, Enum):
+        return next(iter(hint))
+    if hint is dt.datetime:
+        return dt.datetime(2026, 3, 4, tzinfo=dt.UTC)
+    return {str: "text", int: 3, float: 1.5, bool: True}[hint]  # not money: a sample of each kind
 
 
 class SharedBook(StageAnswers):
@@ -255,14 +283,28 @@ def test_an_answer_made_for_the_window_and_given_to_an_ai_loses_them() -> None:
 
 
 def test_no_output_schema_an_ai_is_offered_names_a_marked_field() -> None:
+    flat = 0
     for output in (Planted, *(added(op) for op in OFFERED)):
         schema = Wrapping.of(output).schema
+        flat += "$defs" not in schema
         said = json.dumps(schema)
         for name in (*MARKS, WINDOW_ONLY_KEY):
             assert f'"{name}"' not in said
-        assert "planted_row" in schema["properties"]
+        assert set(schema["properties"]) == set(output.model_fields) - {"planted_raw", "planted_model"}
         assert set(schema["required"]) <= set(schema["properties"])
         assert WINDOW_ONLY_KEY in json.dumps(output.model_json_schema(mode="serialization"))
+    assert flat >= 5  # an output with no model inside has a schema with no `$defs`
+
+
+def test_what_an_ai_is_sent_conforms_to_the_schema_it_was_offered() -> None:
+    """Of every operation offered to an AI: its own output, and the same with a marked field more."""
+    for op in OFFERED:
+        for output in (op.output, added(op)):
+            whole = sample(output)
+            wrapping = Wrapping.of(output)
+            sent = wrapping.wrap(plain(taken_out(whole)))
+            jsonschema.validate(sent, wrapping.schema)
+            assert set(sent) == set(wrapping.schema["properties"]), op.name
 
 
 def test_the_products_tools_name_no_marked_field() -> None:
@@ -333,9 +375,10 @@ def test_no_refusal_an_ai_gets_holds_a_marked_detail(caller: Caller) -> None:
         gone = {name for of, name in MARKED_DETAILS if of == code}
         assert set(said["details"]) == set(values) - gone, code
         for name in gone:
-            assert not hasattr(got.value.details, name)
+            assert is_out(getattr(got.value.details, name))
+            assert f"MARK-{name}~" not in repr(got.value.details)
             assert f"MARK-{name}~" not in json.dumps(said)
-            assert hasattr(raised.details, name)  # the one raised is whole: another caller may get it
+            assert not is_out(getattr(raised.details, name))  # the one raised is whole: another caller may get it
     assert asked >= {code for code, _name in MARKED_DETAILS}
 
 
@@ -351,6 +394,15 @@ def test_the_schema_key_is_written_by_the_mark_alone() -> None:
         if isinstance(node, ast.Constant) and node.value == WINDOW_ONLY_KEY
     ]
     assert found == ["app/platform/window_only.py"]
+
+
+def test_every_output_and_every_detail_is_in_a_form_the_rule_can_answer_for() -> None:
+    """Every code of the registry, and the envelope around every answer; each operation's output is held as it is
+    registered (`app.ops.registry`)."""
+    for op in REGISTRY.ops:
+        assert problems(Envelope[op.output]) == [], op.name
+    for spec in specs():
+        assert spec.details is None or problems(spec.details) == [], spec.code
 
 
 def test_an_envelope_is_all_an_answer_is() -> None:

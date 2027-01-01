@@ -38,9 +38,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   started runs to its end whether or not its client left;
 - an `agent_heap_group` (S2520) that is no lower-case word, on an operation that states no `agents_at_once`, or whose
   operations state different ones (the group has one count, so one bound);
-- a window-only mark (`app.platform.window_only.WindowOnly`; S1531, B-J14) where the kernel would not take the field
-  out for an AI caller (`app.ops.window_only.problems`): in the output or in the details of a code it may answer, on
-  anything but a model's (a dataclass's) own field; or anywhere in an input, where it would mean nothing;
+- an output, or the details of a code it may answer, written in a form the window-only rule cannot answer for, a mark
+  inside or not (`app.ops.window_only.problems`, whose docstring lists the forms allowed; S1531, B-J14); a window-only
+  mark (`app.platform.window_only.WindowOnly`) in an input, where it would mean nothing;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -163,7 +163,7 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
     yield from mark_problems(op.output)  # S1531
-    yield from mark_problems(op.input, marks_allowed=False)
+    yield from mark_problems(op.input, is_input=True)
     if op.agents_at_once is not None:  # S0311: a bound of 0 would refuse every agent call of it
         if op.agents_at_once < 1:
             yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"

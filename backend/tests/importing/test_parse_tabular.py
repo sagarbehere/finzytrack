@@ -266,13 +266,15 @@ def assistant_parse(rig: SessionRig, path: str, **more: Any) -> dict[str, Any]:
     from app.domain.errors import DomainError
     from app.main import REGISTRY
     from app.ops.dispatcher import Dispatcher
+    from app.ops.window_only import is_out
 
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
     payload = {"request_id": uid(), "file": {"path": path}, **more}
     with pytest.raises(DomainError) as caught:
         asyncio.run(dispatcher.call("import.parse_file", K, payload, Caller("assistant", None, "chat-1")))
     details: Any = caught.value.details
-    given = {name: getattr(details, name) for name in details.__dataclass_fields__ if hasattr(details, name)}
+    given = {name: getattr(details, name) for name in details.__dataclass_fields__}
+    given = {name: v for name, v in given.items() if not is_out(v)}
     return {"code": caught.value.code, **given}
 
 

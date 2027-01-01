@@ -67,7 +67,8 @@ holds nothing but its registry, host and offload, and is made per request.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Final, Protocol, cast
 
@@ -211,6 +212,9 @@ class Dispatcher:
     host: OpsHost
     offload: Offload
     strict: bool = False
+    encoding: AbstractContextManager[Any] = field(default_factory=nullcontext[None])
+    """Held while an answer is cleaned and encoded: the MCP server's lock, so its callers' Python work on a worker
+    thread is one answer's at a time (BL-0384; S1531 fix round 1)."""
 
     async def call(
         self,
@@ -224,8 +228,10 @@ class Dispatcher:
         left: Callable[[], bool] = lambda: False,
     ) -> Answered:
         """`left`: whether the caller's client has gone, as its edge knows (S2517). It reaches only a query that
-        declares `stops_when_left`; the call itself is never ended for it. Every way out passes `_answer` or, for a
-        refusal, `_refusal`: the one place an AI caller's window-only fields are taken out (S1531)."""
+        declares `stops_when_left`; the call itself is never ended for it. An answer leaves through `_answer` and a
+        refusal (a `DomainError`) through `_refusal`: the one place an AI caller's window-only fields are taken out
+        (S1531). Any other exception is a bug of ours and leaves as it was raised, its text not cleaned: an in-process
+        caller answers it `INTERNAL`, as the MCP server does, and never shows its words to an AI."""
         try:
             return await self._call(name, ws, payload, caller, request_id, encode, left)
         except DomainError as e:
@@ -291,7 +297,7 @@ class Dispatcher:
             first = await admitted.once(key, body, work)
         except ReusedKey:
             raise error(ErrorCode.REQUEST_ID_REUSED) from None
-        return await self.offload(partial(_answer, ctx.caller, first, encode))
+        return await self.offload(partial(self._answer, ctx.caller, first, encode))
 
     async def _in_turn(self, admitted: WorkspaceContainer, ctx: OpContext, run: Callable[[], Answered]) -> Answered:
         """A queued stage's turn (S0307 fix round 1, RT-2): a call whose open ended while it waited is refused as the
@@ -360,7 +366,13 @@ class Dispatcher:
         rid: str,
         encode: Encoder,
     ) -> Answered:
-        return _answer(caller, self._finish(op, admitted, outcome, rid), encode)
+        return self._answer(caller, self._finish(op, admitted, outcome, rid), encode)
+
+    def _answer(self, caller: Caller, envelope: Envelope[Any], encode: Encoder) -> Answered:
+        """Step 6, on a worker thread: the answer as `caller` may have it (S1531: an AI's with no window-only field)."""
+        with self.encoding:
+            shown = taken_out(envelope) if is_ai_caller(caller) else envelope
+            return Answered(shown, encode(shown))
 
     def _finish(
         self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str
@@ -412,12 +424,6 @@ class Dispatcher:
             raise UndeclaredErrorCode(op.name, e.code) from e
         self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
         return error(ErrorCode.INTERNAL)
-
-
-def _answer(caller: Caller, envelope: Envelope[Any], encode: Encoder) -> Answered:
-    """Step 6, on a worker thread: the answer as `caller` may have it (S1531: an AI's without window-only fields)."""
-    shown = taken_out(envelope) if is_ai_caller(caller) else envelope
-    return Answered(shown, encode(shown))
 
 
 def _refusal(e: DomainError) -> DomainError:

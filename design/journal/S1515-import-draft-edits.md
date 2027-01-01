@@ -67,6 +67,16 @@ B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is
 | P7 | **Window-only fields** (BL-0498 part 3) in the kernel; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
 | P8 | **The row file.** Every row that is no line kept beside its source and listed by a paged query, `raw_line` to the window only; `from_rejected` | Full: verifier, data-safety and security red teams, mutants | P1, P6, P7 | 2 |
 
+**What P8 must keep to** (S1531's security red team; the mark cannot catch these):
+1. `raw_line` stands directly on a Pydantic row model as `Annotated[Untrusted | None, WindowOnly]`, in a `list`.
+2. Rows are built as model instances, never as dictionaries through `model_construct`.
+3. Nothing sorts, pages, filters, searches, groups or counts by `raw_line` for an AI caller. A cursor is readable base64 with the sort keys in it, unsigned, and a caller can write its own, so each of these would tell the text.
+4. **Open, for P8's brief to settle:** `from_rejected` fills a draft from the raw row, so an AI app that calls `import.add_blank` with it would get the file's text as payee or amount, in unmarked fields. Refuse it to AI callers, or state exactly which fields it may fill.
+5. No cell's text in `message`, `why`, a refusal's details, `reason`, the trail, an exception's message or a log field.
+6. No docstring, example or tool summary of a model an AI is offered names the field.
+7. No operation an AI may call reaches the row file by a path or an id, and none answers its path.
+8. The marked field may stand on an output with no other model in it: the schema of such an output is filtered since S1531's fix round 1.
+
 **Order:** P1, P2, P3, P4, P5, P6, P7, P8. P1 and P2 wait for no answer. P5 may come before P3 if the AI path is wanted first. After P5 an AI app can stage a PDF it read; after P6 the table can be edited by hand.
 
 **Sum: 12.25-13.5 agent days**, against B.7's 3-4. About 3 of them are moved, not new: append segments and the row file are I4c's (3-4 d). B.7 has a circle: I4c waits for I6, while I6's `stage_rows` and the raw rows need I4c's segments and row file. P1 and P8 break it; I4c keeps the email folder, the `email_row` target, AI-read drafts and the email-key index. The rest is work B.7's row did not count. P7 and P8 can follow U3's other slices if I10 shows the raw rows later.
