@@ -32,3 +32,10 @@ None.
 ## Hand-off
 - The gates run on the merge commit, which holds this journal; their results are in the report to the orchestrator.
 - New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 2fbe71ff: PASS, no findings. Attacks: 6 (each side's patch compared with the merged tree, the roadmap's rows, the backlog's numbers, the generated files, what S1073 and S1529 assume of each other, two mutants, both killed). 1,523 backend tests chosen for those questions; the whole suites are the hand-off's and the push's.
+- Told to orchestrator A: a comment on `next`, `TransactionsPage.vue` "Not yet: New transaction (TS19b)", where S1073 moved that to TS19c (BL-1191).
+
+## Retro
+- Build 31 min, fix 0 min, 1 verifier round, findings 0H/0M/0L. Cheaper gate: none.
