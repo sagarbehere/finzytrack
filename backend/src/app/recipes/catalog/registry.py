@@ -55,10 +55,15 @@ DAYS: Final = (
 )
 """What each function that sums says of balances (S2526, S2530)."""
 CURRENCIES: Final = (
-    "Amounts compare by their number alone, whatever their currency: 9,000 JPY counts as more than 100 USD, and 100"
-    " EUR equals 100 USD. With several currencies, keep the rows of one first (`where` on the currency's column)."
+    "Amounts compare by their number alone, whatever their currency: 100 EUR equals 100 USD. With several currencies,"
+    " keep the rows of one first (`where` on the currency's column)."
 )
-"""What each function that compares amounts says of currencies (S2535)."""
+"""What `where` says of currencies (S2535; kept by the owner, S2536)."""
+FIRST: Final = (
+    " After `sortBy` on amounts of several currencies, these may all be of one currency, and the card does not say what"
+    " it left out. To rank another currency, keep only its rows first (`where` on the currency's column)."
+)
+"""What each function that takes the first rows says of a sort of several currencies (S2536)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -181,25 +186,28 @@ def _functions() -> tuple[Entry, ...]:
     )
     by_account_period = (Input("rows", {**budgets, "period": "text"}), Input("rows", {**actuals, "period": "text"}))
     return (
-        _fn("firstRow", "The first row.", "Gives the first row of its input as a one-row frame.", "row"),
+        _fn("firstRow", "The first row.", "Gives the first row of its input as a one-row frame." + FIRST, "row"),
         _fn(
             "firstValue",
             "The first value of the first row.",
-            "Gives one value: the first row's first column.",
+            "Gives one value: the first row's first column." + FIRST,
             "scalar",
         ),
         _fn(
             "sortBy",
             "Rows sorted by a column.",
             "Sorts the rows by `field`, ascending unless `order` is `desc`. Numbers and amounts sort as numbers. "
-            + CURRENCIES,
+            "With amounts of several currencies, or units of several holdings, each currency is sorted by itself: the "
+            "ledger's default currencies first, in their order, then the others A to Z, also with `desc`. An amount "
+            'from SQL has a currency only when its step types it "money:<currency column>"; a "number" is sorted by '
+            "its number alone.",
             "rows",
             example={"args": {"field": "amount", "order": "desc"}},
         ),
         _fn(
             "limit",
             "The first N rows.",
-            "Keeps the first `count` rows (10 when not given).",
+            "Keeps the first `count` rows (10 when not given)." + FIRST,
             "rows",
             example={"args": {"count": 5}},
         ),
@@ -224,7 +232,8 @@ def _functions() -> tuple[Entry, ...]:
             "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
             "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
             "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
-            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise. " + DAYS,
+            "2026-01 as January 2026; rows come largest total first in each currency unless `sortRowsBy` says "
+            "otherwise. " + DAYS,
             "pivot",
             example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),

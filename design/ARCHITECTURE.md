@@ -142,6 +142,7 @@ backend/src/app/
                  the five canonical account kinds' one display order (S0251),
                  balances.py (S2521, S2522): the exact figures of `accounts.balances`, `per_commodity`,
                  each account's own figure (`own_figures`), for the measures too,
+                 currency_order.py (S2536): the one order of currencies, the default ones, then A to Z,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
                  checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,

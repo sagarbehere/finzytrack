@@ -49,6 +49,7 @@ from functools import partial
 from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
+from app.domain.currency_order import currency_order
 from app.domain.money import exact_sum, negated, plain
 from app.measures.ledger import MeasuredColumn, MeasuredRows, NoReading
 from app.mirror.apart import SqlChildren
@@ -688,7 +689,7 @@ class _Steps:
             issues.append(issue(Code.BAD_ARG, (*place, "inputs", 0), rule=rule))
             return None
         said: list[Issue] = []
-        frame = functions.apply(step["fn"], read, args, place, said.append)
+        frame = functions.apply(step["fn"], read, args, place, said.append, self.operating)
         if frame is None:
             issues += said
             return None
@@ -813,8 +814,8 @@ class _Answer:
         found = lines(viz, frame, rows)
         if found is None or len(found) > MAX_LINES:
             return None
-        rank = {code: n for n, code in reversed(list(enumerate(self.operating)))}
-        found.sort(key=lambda line: (rank.get(line[1], len(rank)), line[1]))
+        place = currency_order(self.operating)
+        found.sort(key=lambda line: place(line[1]))
         turned = tuple((plain(negated(exact_sum((amount,)))), code) for amount, code in found)
         size = _bytes(turned)
         if size > self.room:

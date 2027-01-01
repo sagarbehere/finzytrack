@@ -307,8 +307,11 @@ def test_the_generated_catalog_is_the_catalog() -> None:
     assert {s["name"] for s in written["sections"]} == set(SECTIONS)
 
 
-def test_the_functions_that_compare_amounts_say_they_know_no_currency() -> None:
-    """S2535 (BR-28). Must not pass: one that compares an amount and does not say it."""
+def test_the_functions_that_compare_amounts_say_what_they_do_with_currencies() -> None:
+    """S2535 (BR-28), S2536. Must not pass: `sortBy` said to mix currencies, or a function that takes the first rows
+    without the word that they may be of one currency."""
     entries = {e.name: e.description for e in catalog().section("functions")}
-    say = {name for name, words in entries.items() if "whatever their currency" in words}
-    assert say == {"sortBy", "where"}
+    assert {name for name, words in entries.items() if "whatever their currency" in words} == {"where"}
+    assert "each currency is sorted by itself" in entries["sortBy"]
+    first = {name for name, words in entries.items() if "may all be of one currency" in words}
+    assert first == {"firstRow", "firstValue", "limit"}

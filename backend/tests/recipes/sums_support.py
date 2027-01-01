@@ -59,15 +59,18 @@ def held(*rows: tuple[str, str, str, str | None]) -> Frame:
     return Frame("rows", HELD, tuple((a, m, f"{m}-01", ENDS[m], c, n) for a, m, c, n in rows))
 
 
-def tried(fn: str, frame: Frame, **args: Any) -> tuple[Frame | None, list[tuple[str, str, dict[str, Any]]]]:
+def tried(
+    fn: str, frame: Frame, operating: Sequence[str] = ("USD",), /, **args: Any
+) -> tuple[Frame | None, list[tuple[str, str, dict[str, Any]]]]:
+    """`operating`: the ledger's default currencies."""
     issues: list[Issue] = []
-    got = apply(fn, frame, args, ("steps", 0), issues.append)
+    got = apply(fn, frame, args, ("steps", 0), issues.append, operating)
     return got, [(one.code.value, one.path.removeprefix("/steps/0"), dict(one.args)) for one in issues]
 
 
-def made(fn: str, frame: Frame, *, unknown: int = 0, **args: Any) -> Frame:
+def made(fn: str, frame: Frame, operating: Sequence[str] = ("USD",), /, *, unknown: int = 0, **args: Any) -> Frame:
     """The frame, after what it says it left out."""
-    got, said = tried(fn, frame, **args)
+    got, said = tried(fn, frame, operating, **args)
     assert said == ([("UNKNOWN_LEFT_OUT", "", {"count": unknown})] if unknown else [])
     assert got is not None
     return got

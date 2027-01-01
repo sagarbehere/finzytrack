@@ -280,6 +280,22 @@ def test_totals_of_two_currencies_are_never_compared(by: str | None, expected: s
     assert " ".join(f"{one.key}:{one.currency}" for one in found.lines) == expected
 
 
+@pytest.mark.parametrize("operating", [("USD",), ("EUR", "USD"), ("JPY",), ()])
+@pytest.mark.parametrize("by", ["total_desc", "total_asc"])
+def test_the_currencies_stand_in_one_order_in_a_pivot_and_a_sort(operating: tuple[str, ...], by: str) -> None:
+    """S2536. Must not pass: the currencies as they first come, EUR before the default USD since its row is first."""
+    frame = money(
+        ("a", "2026-01", "JPY", "9000"), ("b", "2026-01", "EUR", "80"), ("c", "2026-01", "USD", "100"),
+        ("d", "2026-01", "JPY", "1"), ("e", "2026-01", "EUR", "81"), ("f", "2026-01", "USD", "7"),
+    )  # fmt: skip
+    got = made("pivot", frame, operating, **BY, sortRowsBy=by).pivot
+    assert got is not None
+    sort = made("sortBy", frame, operating, field="amount", order=by.removeprefix("total_"))
+    assert [(one.key, one.currency) for one in got.lines] == [(row[0], row[2]) for row in sort.rows]
+    first = [*operating, *(code for code in ("EUR", "JPY", "USD") if code not in operating)]
+    assert [one.currency for one in got.totals] == first
+
+
 def test_totals_are_compared_exactly() -> None:
     frame = money(
         ("a", "x", "USD", "1234567890123456789012345678901.1"), ("b", "x", "USD", "1234567890123456789012345678901.2")
