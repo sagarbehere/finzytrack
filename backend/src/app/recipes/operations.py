@@ -38,6 +38,8 @@ issues only (B-core B.1).
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Callable
 from functools import partial
 from typing import Annotated, Any, Final, Literal, Self, cast
 
@@ -48,7 +50,7 @@ from app.mirror.apart import SqlChildren
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
 from app.recipes.adapters.folder import DashboardsFolder, NoFolder
 from app.recipes.catalog.registry import SECTIONS, Entry, catalog
 from app.recipes.core.dashboard_links import Target, target_of
@@ -64,7 +66,17 @@ from app.recipes.usecases.check import (
     check_value,
 )
 from app.recipes.usecases.contained import Contained
-from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown, entry_failed, parsed
+from app.recipes.usecases.store import (
+    MAX_ID,
+    NotShipped,
+    NotShown,
+    Stopped,
+    Store,
+    TooManyFiles,
+    Unknown,
+    entry_failed,
+    parsed,
+)
 from app.recipes.usecases.store import Entry as StoreEntry
 from app.recipes.usecases.themes import (
     FALLBACK,
@@ -165,13 +177,26 @@ def issue_out(found: Issue) -> RecipeIssue:
     )
 
 
+CHECKS_S: Final = 30.0
+"""The seconds all the SQL checks of the workspace's files may take in one `list`, `get` or `validate`. What is not
+reached by then is `SQL_UNCHECKED` and not kept; a check that ended is kept, so the next call goes further. Stated limit
+(BL-2547): statements that run out of time at every check are asked first again at every call, and when they take all of
+it a file after them is never reached. The recipe `validate` is asked about has its own 10 seconds besides."""
+
+
+def _checks(ctx: OpContext, stopped: Callable[[], bool]) -> SqlChildren:
+    """The SQL-check children of one call, which end at `stopped` or after `CHECKS_S`."""
+    until = time.monotonic() + CHECKS_S
+    return ctx.app.sql_children.until(lambda: stopped() or time.monotonic() >= until)
+
+
 def store_of(ctx: OpContext, children: SqlChildren | None = None) -> Store:
     """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound). `children`, for a
-    call with a stop of its own (a run); else its checks stop when the workspace's open ends."""
+    call with a stop of its own; else its checks end with the workspace's open, or after `CHECKS_S`."""
     where = ctx.ws.folder()
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
-        children = children or ctx.app.sql_children.until(ctx.stopped)
+        children = children or _checks(ctx, ctx.stopped)
         return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children, Contained(ctx.app.log))
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
@@ -448,14 +473,22 @@ def _item(entry: StoreEntry) -> ListItem:
 
 
 def list_dashboards(ctx: OpContext, inp: ListInput) -> ListOutput:
-    """The store's entries: every dashboard by id, then the files that are not shown."""
-    store = store_of(ctx)
+    """The store's entries: every dashboard by id, then the files that are not shown. It ends when its client leaves."""
+
+    def stopped() -> bool:
+        return ctx.stopped() or ctx.left()
+
+    store = store_of(ctx, _checks(ctx, stopped))
 
     def item(one: StoreEntry) -> ListItem:
         failed = partial(entry_failed, one.path, one.id)
         return store.contained.run("file", (), partial(_item, one), lambda: _item(failed()))
 
-    return ListOutput(dashboards=[item(one) for one in store.entries()])
+    try:
+        entries = store.entries(stopped)
+    except Stopped:  # the dispatcher asks the gate again, whose answer wins; nobody reads it when the client left
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    return ListOutput(dashboards=[item(one) for one in entries])
 
 
 LIST = Op(
@@ -473,6 +506,7 @@ LIST = Op(
     errors=(ErrorCode.TOO_MANY_DASHBOARDS,),
     run=list_dashboards,
     use_for=("dashboards.find",),
+    stops_when_left=True,
 )
 
 

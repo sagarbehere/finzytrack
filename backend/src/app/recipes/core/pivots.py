@@ -9,8 +9,9 @@ period is what the step says it is (`Column.period`). All the totals of an axis 
 cell of what does not add up are an error, never the last one; so are the rows `appendTotal` made.
 
 **Order.** Columns by their key, as its type compares. `total_desc` (the default) and `total_asc` put the lines of one
-currency together, the currencies in the order they first come, since totals of two are never compared; a line with no
-total comes last, and without totals the input's order stays. `label_asc` and `label_desc` go by the line's key.
+currency together, since totals of two are never compared, the currencies in `app.domain.currency_order`'s order, as
+`sortBy` has them (S2536); a line with no total comes last in its currency, and without totals the input's order stays
+there. `label_asc` and `label_desc` go by the line's key.
 
 `label` is the key, or with `formatColumn: "monthYear"` "January 2026" for a text `2026-01`, any other text as it is.
 A column's first and last day are its rows' `period_from` and `period_to`, when the frame has both as dates and all its
@@ -28,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Final, cast
 
+from app.domain.currency_order import currency_order
 from app.domain.dates import MONTHS
 from app.domain.money import negated
 from app.recipes.core.fields import (
@@ -66,8 +68,9 @@ class _Line:
         return [row for rows in self.cells.values() for row in rows]
 
 
-def pivot(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
-    """The pivot of `frame`, and how many amounts its sums leave out because they are not known."""
+def pivot(frame: Frame, args: Mapping[str, object], operating: Sequence[str]) -> tuple[Frame, int]:
+    """The pivot of `frame`, and how many amounts its sums leave out because they are not known. `operating`: the
+    ledger's default currencies, in its order."""
     of_line = group_field(frame, given_or(frame, args, "rowField", "account"), ("rowField",))
     of_column = group_field(frame, given_or(frame, args, "columnField", "year_month"), ("columnField",))
     value, adds = _value(frame, given_or(frame, args, "valueField", "amount"))
@@ -100,15 +103,16 @@ def pivot(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
         sums = tuple((at, _cell(value, rows)) for at, rows in found)
         return PivotLine(line.key, line.currency, sums, value.sum(line.rows) if total else None)
 
+    place = currency_order(operating)
+    # a line with no currency has no total, and stands last whichever way the totals go, as such a line does
+    ordered = sorted(by_currency.values(), key=lambda one: (not one.currency, place(str(one.currency or ""))))
     done = _sorted(
         [made(line, cells=True, total=row_totals) for line in lines.values()],
         frame.columns[of_line],
-        list(by_currency),
+        [ident(one.currency) for one in ordered],
         cast("str", args.get("sortRowsBy") or "total_desc"),
     )
-    totals = (
-        [made(one, cells=column_totals, total=grand) for one in by_currency.values()] if column_totals or grand else []
-    )
+    totals = [made(one, cells=column_totals, total=grand) for one in ordered] if column_totals or grand else []
     days = _days(frame)
     shown = tuple(
         PivotColumn(key, _label(key, args.get("formatColumn")), *_span(columns[at], days))

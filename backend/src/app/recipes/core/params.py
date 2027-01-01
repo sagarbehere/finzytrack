@@ -38,6 +38,7 @@ from functools import partial
 from typing import Final, Protocol, cast
 
 from app.domain.accounts import KINDS
+from app.domain.currency_order import currency_order
 from app.domain.dates import MONTHS, is_date
 from app.domain.money import plain
 from app.recipes.core.issues import Code, Issue, Parts, issue
@@ -353,8 +354,7 @@ def option_list(source: str, ledger: Ledger, today: date) -> tuple[Option, ...]:
             return tuple(Option(y, str(y)) for y in range(max(last, today.year), first - 1, -1))
         case "currencies":
             offered = {*ledger.posted, *ledger.operating[:1]}  # the main currency also with nothing posted in it
-            first_ones = [c for c in dict.fromkeys(ledger.operating) if c in offered]
-            names = [*first_ones, *sorted(offered.difference(first_ones))]
+            names = sorted(offered, key=currency_order(ledger.operating))
         case "commodities":
             names = sorted(code for code, _ in ledger.commodities)
         case "holdings":

@@ -187,8 +187,9 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     that depth, 1 being the accounts right below a root. `sign` "negated" turns every amount of the step. `future`
     "exclude" leaves out what is dated after today. `zeros` "keep" gives a row also where the figure is zero, and with
     `every` one in every period. `where` picks a flow's postings. By "payee", "tag" or "meta.<key>" what does not say
-    has a row with an empty cell; a posting counts whole under each of its tags, so those rows are never added. A
-    balance goes by no payee or tag, and by the metadata of each account's own `open`."""
+    has a row with an empty cell; a posting counts whole under each of its tags, so those rows are never added, and
+    with `where` `tag` the other tags of the postings it takes have rows too. A balance goes by no payee or tag, and by
+    the metadata of each account's own `open`."""
 
     measure: Text | Annotated[list[Text], Field(min_length=1, max_length=MAX_ENTRIES)]
     by: Fields | None = None
@@ -247,8 +248,6 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
                 return '"payee", "tag" and "where" are of a "flow"; a balance is what an account holds on a day'
             if "flow" in measures and meta_keys(by):
                 return "a balance goes by its account's metadata, a flow by each posting's: one measure a step"
-        if "tag" in by and self.where is not None and self.where.tag is not None:
-            return '"by": ["tag"] with "where" "tag" does not work yet: give one of the two'
         if measures == {"balance"}:
             if self.to is not None:
                 return '"to" is a flow\'s last day; a balance is of the day "as_of"'

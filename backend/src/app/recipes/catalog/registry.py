@@ -54,6 +54,16 @@ DAYS: Final = (
     ' a balance and which column has its day ("day:<day column>").'
 )
 """What each function that sums says of balances (S2526, S2530)."""
+CURRENCIES: Final = (
+    "Amounts compare by their number alone, whatever their currency: 100 EUR equals 100 USD. With several currencies,"
+    " keep the rows of one first (`where` on the currency's column)."
+)
+"""What `where` says of currencies (S2535; kept by the owner, S2536)."""
+FIRST: Final = (
+    " After `sortBy` on amounts of several currencies, the first rows may all be of one currency, and the card does not"
+    " say what it left out. To rank another currency, keep only its rows first (`where` on the currency's column)."
+)
+"""What each function that takes the first rows says of a sort of several currencies (S2536)."""
 DOCS: Final = "/reference/dashboard-catalog/#"
 """The docs page's address (`design/specs/user-docs.md`: "Dashboard catalog · `/reference/dashboard-catalog/`")."""
 
@@ -176,24 +186,28 @@ def _functions() -> tuple[Entry, ...]:
     )
     by_account_period = (Input("rows", {**budgets, "period": "text"}), Input("rows", {**actuals, "period": "text"}))
     return (
-        _fn("firstRow", "The first row.", "Gives the first row of its input as a one-row frame.", "row"),
+        _fn("firstRow", "The first row.", "Gives the first row of its input as a one-row frame." + FIRST, "row"),
         _fn(
             "firstValue",
             "The first value of the first row.",
-            "Gives one value: the first row's first column.",
+            "Gives one value: the first row's first column." + FIRST,
             "scalar",
         ),
         _fn(
             "sortBy",
             "Rows sorted by a column.",
-            "Sorts the rows by `field`, ascending unless `order` is `desc`. Numbers and amounts sort as numbers.",
+            "Sorts the rows by `field`, ascending unless `order` is `desc`. Numbers and amounts sort as numbers. "
+            "With amounts of several currencies, or units of several holdings, each currency is sorted by itself: the "
+            "ledger's default currencies first, in their order, then the others A to Z, also with `desc`. An amount "
+            'from SQL has a currency only when its step types it "money:<currency column>"; a "number" is sorted by '
+            "its number alone.",
             "rows",
             example={"args": {"field": "amount", "order": "desc"}},
         ),
         _fn(
             "limit",
             "The first N rows.",
-            "Keeps the first `count` rows (10 when not given).",
+            "Keeps the first `count` rows (10 when not given)." + FIRST,
             "rows",
             example={"args": {"count": 5}},
         ),
@@ -208,7 +222,7 @@ def _functions() -> tuple[Entry, ...]:
             "where",
             "The rows that match.",
             "Keeps the rows that meet every condition given: `field` equals `equals`, differs from `notEquals`, is one "
-            "of `in`.",
+            "of `in`. " + CURRENCIES,
             "rows",
             example={"args": {"field": "currency", "in": ["USD", "EUR"]}},
         ),
@@ -218,7 +232,9 @@ def _functions() -> tuple[Entry, ...]:
             "Makes a pivot frame: one row per `rowField` and currency, one column per `columnField`, cells from "
             "`valueField` (rows of one cell are added), with row, column and grand totals, each currency its own. What "
             "does not add up has no total: balances across days, percentages. `formatColumn` `monthYear` writes "
-            "2026-01 as January 2026; rows come largest total first unless `sortRowsBy` says otherwise. " + DAYS,
+            "2026-01 as January 2026; the rows of one currency stand together, the "
+            "ledger's default currencies first and then A to Z, and come largest total first unless `sortRowsBy` says "
+            "otherwise (by label, rows of equal labels go in that order of currencies). " + DAYS,
             "pivot",
             example={"args": {"rowField": "account", "columnField": "period", "valueField": "flow"}},
         ),
@@ -264,7 +280,8 @@ def _functions() -> tuple[Entry, ...]:
             "Rows with a total row.",
             "Adds a total row (`isTotal`) of `field` over all the rows for each currency, and for each value of "
             "`groupField` when given, with `label` in the column `labelField`; `count` then keeps the first rows, the "
-            "totals still of all. " + DAYS,
+            "totals still of all. After `sortBy` on amounts of several currencies, those rows may all be of one "
+            "currency. " + DAYS,
             "rows: the input's columns, isTotal",
             example={"args": {"field": "amount", "labelField": "account"}},
         ),
@@ -507,7 +524,8 @@ def _dimensions() -> tuple[Entry, ...]:
             (
                 "tag",
                 "The transaction's tags. A posting with two tags counts whole under each, so these rows are never added"
-                " up; one with none has a row with an empty cell. Of a flow.",
+                " up; one with none has a row with an empty cell. With the filter `tag` the other tags of the postings"
+                " it takes have rows too: only #trip, a dinner tagged #trip and #food is under both. Of a flow.",
             ),
             ("goal", "How a budget is judged."),
             (

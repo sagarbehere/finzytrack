@@ -436,13 +436,61 @@ class TargetsDetails:
     targets: tuple[TargetRef, ...]
 
 
+type RecipeCode = Literal[
+    "JSON_SYNTAX",
+    "FORMAT_TOO_OLD",
+    "FORMAT_NOT_YET_READ",
+    "UNKNOWN_KEY",
+    "MISSING_KEY",
+    "BAD_VALUE",
+    "DUPLICATE_ID",
+    "UNKNOWN_REF",
+    "CYCLE",
+    "AREA_OVERLAP",
+    "NOT_SHOWN",
+    "TOO_MANY",
+    "UNKNOWN_NAME",
+    "DROPPED",
+    "DEPRECATED",
+    "MARKUP",
+    "URL_IN_OPTION",
+    "SQL_REFUSED",
+    "SQL_ERROR",
+    "SQL_UNCHECKED",
+    "BQL_REFUSED",
+    "DASHBOARD_LINK_TARGET",
+    "DASHBOARD_LINK_PARAM",
+    "PARAM_UNSET",
+    "BAD_ARG",
+    "NOT_BUILT_YET",
+    "LOW_CONTRAST",
+    "SHAPE",
+    "RUN_TIMEOUT",
+    "ROWS_CAPPED",
+    "LEDGER_ERRORS",
+    "STALE",
+    "SCHEDULED_INCLUDED",
+    "FUTURE_EXCLUDED",
+    "CLOSED_LEFT_OUT",
+    "NO_PRICE",
+    "VALUED_AT_COST",
+    "RUN_DEADLINE",
+    "INTERNAL",
+    "NOT_THERE",
+    "OWN_STEP_WINS",
+    "NOT_ADDITIVE",
+    "UNKNOWN_LEFT_OUT",
+]
+"""The codes of a recipe's issues (`app.recipes.core.issues.Code`, the registry; `tests/recipes/test_codes.py`)."""
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeProblem:
     """One issue of a dashboard that cannot run (S2514), in the fields of `dashboards.validate`'s issues: the words are
     `template` with `args` in its holes, never a sentence composed with the recipe's text (B-core B.3, [RR-F14])."""
 
     severity: Literal["error", "warning", "note"]
-    code: str
+    code: RecipeCode
     template: str
     args: dict[str, str | int]
     path: str
@@ -1816,7 +1864,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.RUN_BUSY,
             ErrorClass.UNAVAILABLE,
             retryable=True,  # once one of the runs under way has ended
-            message="Finzytrack is already running two dashboards.",
+            message="Finzytrack is already running other dashboards.",
             data_safe=True,  # refused before anything started
             next_step="Wait a moment, then try again.",
             details=None,

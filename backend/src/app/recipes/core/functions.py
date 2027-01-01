@@ -9,6 +9,10 @@ substitution (`app.recipes.usecases.arguments`); what those cannot know, the fra
   is written, so a text column sorts `10` before `9`. A column nobody typed cannot be compared (`BAD_ARG`), unless it
   is empty;
 - an empty cell sorts first (last with `desc`), as in SQLite; equal rows keep their order;
+- **`sortBy` never ranks amounts of two currencies** (S2536; the owner, 2027-01-01): in a column that names its
+  currency's column (or its holding's), the rows of one currency stand together and sort by themselves, the currencies
+  in `app.domain.currency_order`'s order whichever way the amounts go. A row with no currency has no amount, and stands
+  where an empty cell does. Any other column sorts as one list, a `number` beside a column of currencies too;
 - `where` keeps the rows that meet every condition given (v0.3 used one: `in`, else `notEquals`, else `equals`);
   `notEquals` keeps an empty cell, as v0.3 did;
 - an amount taken out of its row (`firstValue`, `pluck`) keeps beside it its currency's column, its day's and, after
@@ -20,13 +24,14 @@ Pure.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Final, cast
 
+from app.domain.currency_order import currency_order
 from app.domain.dates import is_date
 from app.domain.money import is_amount
-from app.recipes.core.fields import BadArg, Key, NotAdditive, comparable, field_of, key_of
+from app.recipes.core.fields import BadArg, Key, NotAdditive, beside, comparable, field_of, key_of
 from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.pivots import pivot
@@ -42,9 +47,17 @@ SUMS: Final = ("groupBy", "appendTotal", "runningSum", "pivot")
 DEFAULT_LIMIT: Final = 10
 
 
-def apply(fn: str, frame: Frame, args: Mapping[str, object], at: Parts, add: Callable[[Issue], None]) -> Frame | None:
+def apply(
+    fn: str,
+    frame: Frame,
+    args: Mapping[str, object],
+    at: Parts,
+    add: Callable[[Issue], None],
+    operating: Sequence[str],
+) -> Frame | None:
     """`fn` (one of `RUNS`) over `frame`, or None after an issue about one of its arguments (the step stands at
-    `at`). With a frame it may add a note of what the figures count (`UNKNOWN_LEFT_OUT`)."""
+    `at`). With a frame it may add a note of what the figures count (`UNKNOWN_LEFT_OUT`). `operating`: the ledger's
+    default currencies, in its order."""
     unknown = 0
     try:
         match fn:
@@ -55,9 +68,9 @@ def apply(fn: str, frame: Frame, args: Mapping[str, object], at: Parts, add: Cal
             case "runningSum":
                 made, unknown = running_sum(frame, args)
             case "pivot":
-                made, unknown = pivot(frame, args)
+                made, unknown = pivot(frame, args, operating)
             case _:
-                made = _apply(fn, frame, args)
+                made = _apply(fn, frame, args, operating)
     except BadArg as bad:
         add(issue(Code.BAD_ARG, (*at, "args", *bad.key), rule=bad.why))
         return None
@@ -69,7 +82,7 @@ def apply(fn: str, frame: Frame, args: Mapping[str, object], at: Parts, add: Cal
     return made
 
 
-def _apply(fn: str, frame: Frame, args: Mapping[str, object]) -> Frame:
+def _apply(fn: str, frame: Frame, args: Mapping[str, object], operating: Sequence[str]) -> Frame:
     match fn:
         case "firstRow":
             return Frame("row", frame.columns, frame.rows[:1])
@@ -81,13 +94,21 @@ def _apply(fn: str, frame: Frame, args: Mapping[str, object]) -> Frame:
         case "pluck":
             return _only(Frame("rows", frame.columns, frame.rows), field_of(frame, args.get("field"), ("field",)))
         case "sortBy":
-            at = comparable(frame, args.get("field"), ("field",))
-            rows = sorted(
-                frame.rows, key=lambda row: key_of(frame.columns[at], row[at]), reverse=args.get("order") == "desc"
-            )
-            return Frame("rows", frame.columns, tuple(rows))
+            return _sorted(frame, args, operating)
         case _:
             return _where(frame, args)
+
+
+def _sorted(frame: Frame, args: Mapping[str, object], operating: Sequence[str]) -> Frame:
+    at = comparable(frame, args.get("field"), ("field",))
+    column, down = frame.columns[at], args.get("order") == "desc"
+    rows = sorted(frame.rows, key=lambda row: key_of(column, row[at]), reverse=down)
+    of = beside(frame, column, ("field",))[0]
+    if of is not None and len({row[of] for row in rows if row[of]}) > 1:
+        place = currency_order(operating)
+        # the rows with no currency first, or last with `desc`, where their empty amounts stand
+        rows.sort(key=lambda row: (bool(row[of]) != down, place(str(row[of] or ""))))
+    return Frame("rows", frame.columns, tuple(rows))
 
 
 def _where(frame: Frame, args: Mapping[str, object]) -> Frame:

@@ -454,17 +454,17 @@ def test_an_account_opened_and_never_posted_to_is_no_mistake(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    "spec",
+    ("spec", "code"),
     [
-        {"measure": "flow", "start": "2026-03-31", "end": "2026-03-01"},
-        {"measure": "flow", "start": "2026-02-30", "end": "2026-03-01"},
-        {"measure": "flow", "start": "2020-01-01", "end": "2026-03-01", "every": "day"},
+        ({"measure": "flow", "start": "2026-03-31", "end": "2026-03-01"}, "BAD_ARG"),
+        ({"measure": "flow", "start": "2026-02-30", "end": "2026-03-01"}, "BAD_VALUE"),
+        ({"measure": "flow", "start": "2020-01-01", "end": "2026-03-01", "every": "day"}, "BAD_ARG"),
     ],
     ids=["turned round", "no such day", "too many periods"],
 )
-def test_dates_that_make_no_range_are_errors(r: Rig, spec: dict[str, Any]) -> None:
+def test_dates_that_make_no_range_are_errors(r: Rig, spec: dict[str, Any], code: str) -> None:
     got = r.card(step(**spec))
-    assert (got["status"], got["frame"], codes(got)) == ("error", None, ["BAD_ARG"])
+    assert (got["status"], got["frame"], codes(got)) == ("error", None, [code])
 
 
 # -- in a dashboard ----------------------------------------------------------------------------------------------------

@@ -45,6 +45,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Final
 
+from app.domain.currency_order import currency_order
+
 __all__ = ["Price", "PriceIndex", "WrittenPrice"]
 
 INVERSE_DIGITS: Final = 28
@@ -159,7 +161,7 @@ class PriceIndex:
             return None
         newest = max(stated[0] for stated in found.values())
         of_day = {quote: stated for quote, stated in found.items() if stated[0] == newest}
-        quote = next((code for code in default if code in of_day), None)
+        quote = min((code for code in of_day if code in default), key=currency_order(default), default=None)
         if quote is None:
             quote = max(of_day, key=lambda code: of_day[code][2])
         return quote, Price(of_day[quote][1], newest)

@@ -38,6 +38,7 @@ IMPORTS: dict[str, frozenset[str]] = {
     "app.domain.account_keys": frozenset({"read_as"}),
     "app.domain.accounts": frozenset({"KINDS"}),
     "app.domain.balances": frozenset({"HeldAt", "PostingAmount", "own_figures", "per_commodity"}),
+    "app.domain.currency_order": frozenset({"currency_order"}),
     "app.domain.dates": frozenset({"MONTHS", "is_date"}),
     "app.domain.investments.valuation": frozenset({"Holdings", "Part", "Worth", "money", "nothing", "totals"}),
     "app.domain.money": frozenset({"exact_sum", "is_amount", "negated", "plain"}),

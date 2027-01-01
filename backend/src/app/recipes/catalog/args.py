@@ -25,6 +25,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
+from app.domain.dates import is_date
 from app.recipes.core.limits import MAX_ENTRIES, MAX_OPTIONS
 from app.recipes.core.tokens import TOKEN, TOKEN_PATTERN
 
@@ -36,7 +37,16 @@ Text = Annotated[str, Field(min_length=1)]
 Fields = Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
 Built = Annotated[str, Field(pattern=TOKEN_PATTERN)]
 """Text holding at least one `{{…}}` token: a text argument built by substitution, its form checked after it."""
-Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | Built
+
+
+def _day(text: str) -> str:
+    if not is_date(text):
+        msg = "the calendar has no such day"
+        raise ValueError(msg)
+    return text
+
+
+Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"), AfterValidator(_day)] | Built
 Scalar = str | int | float | bool  # not money: a recipe's value as written (its JSON numbers are floats, S2500)
 
 

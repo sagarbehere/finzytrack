@@ -122,7 +122,7 @@ def test_a_statement_too_costly_to_prepare_is_unchecked_and_the_next_one_is_chec
     child's heap every shape is too costly within milliseconds."""
     started = time.monotonic()
     got = apart_of(sql, "SELECT nope FROM r_postings", "SELECT 1")
-    assert got == [Unchecked("too_costly"), Mistake("no such column: nope"), ok("SELECT 1")]
+    assert got == [Unchecked("needs_memory"), Mistake("no such column: nope"), ok("SELECT 1")]
     assert time.monotonic() - started < PrepareBudget().check_s
 
 
@@ -134,7 +134,7 @@ def test_the_main_process_runs_no_sqlite_of_its_own_while_preparing(monkeypatch:
         raise AssertionError(msg)
 
     monkeypatch.setattr(sqlite3, "connect", no_connection)
-    assert apart_of("SELECT 1", chain(18), "PRAGMA x") == [ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA")]
+    assert apart_of("SELECT 1", chain(18), "PRAGMA x") == [ok("SELECT 1"), Unchecked("needs_memory"), Refused("PRAGMA")]
 
 
 OTHER_CONNECTION = """
@@ -193,7 +193,7 @@ PLANNED_FIRST = "SELECT 1 FROM postings WHERE year = 1 UNION ALL SELECT 1 FROM (
 def test_a_costly_statement_behind_a_where_is_never_a_pass(sql: str) -> None:
     started = time.monotonic()
     got = apart_of(PLANNED_FIRST + sql + ")", "SELECT 1")
-    assert got == [Unchecked("too_costly"), ok("SELECT 1")]
+    assert got == [Unchecked("needs_memory"), ok("SELECT 1")]
     assert time.monotonic() - started < PrepareBudget().check_s
 
 
@@ -213,7 +213,7 @@ def test_a_statement_past_its_time_is_unchecked_and_the_rest_are_checked_by_a_ne
     started = time.monotonic()
     got = apart_of("SELECT 1", chain(19), "PRAGMA x", "SELECT nope FROM r_postings", budget=budget)
     took = time.monotonic() - started
-    assert got == [ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA"), Mistake("no such column: nope")]
+    assert got == [ok("SELECT 1"), Unchecked("needs_time"), Refused("PRAGMA"), Mistake("no such column: nope")]
     assert took < 5, took  # under this heap the one statement takes about 10.5 s to prepare on its own
 
 
@@ -223,9 +223,9 @@ def test_the_checks_own_time_ends_every_statement_not_reached() -> None:
     started = time.monotonic()
     got = apart_of(*(chain(19) + " " * i for i in range(20)), budget=budget)
     took = time.monotonic() - started
-    assert got[0] == Unchecked("too_costly")
+    assert got[0] == Unchecked("needs_time")
     assert got[-1] == Unchecked("not_checked")
-    assert set(got) <= {Unchecked("too_costly"), Unchecked("not_checked")}
+    assert set(got) <= {Unchecked("needs_time"), Unchecked("not_checked")}
     assert took < 6, took
 
 
@@ -243,7 +243,8 @@ def test_many_cheap_statements_are_all_checked() -> None:
     assert got[0] == Mistake("no such column: nope0")
     assert got[1] == ok("SELECT 1")
     assert Unchecked("not_checked") not in got
-    assert Unchecked("too_costly") not in got
+    assert Unchecked("needs_memory") not in got
+    assert Unchecked("needs_time") not in got
 
 
 # ---------------------------------------------------------------- a child that cannot help: never a pass
@@ -358,7 +359,7 @@ def test_no_more_children_live_at_once_than_the_places(monkeypatch: pytest.Monke
         t.join()
     assert peak[0] == 2
     assert alive == set()
-    assert answers == [[ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA")]] * 6
+    assert answers == [[ok("SELECT 1"), Unchecked("needs_memory"), Refused("PRAGMA")]] * 6
 
 
 def test_a_place_count_below_one_is_refused() -> None:
@@ -427,3 +428,28 @@ def test_every_child_has_ended_when_the_answers_are_given(monkeypatch: pytest.Mo
     apart_of("SELECT 1", chain(19), "SELECT 2", budget=budget)
     assert len(started) == 2  # the first ended at the costly statement, the second prepared the rest
     assert all(p.returncode is not None for p in started)
+
+
+@pytest.mark.parametrize(("heap", "said"), [(PrepareBudget().heap_bytes, "needs_memory"), (1 << 62, "not_checked")])
+def test_a_lack_of_the_machines_own_memory_is_not_the_statements(
+    monkeypatch: pytest.MonkeyPatch, heap: int, said: str
+) -> None:
+    """S2535. Must not pass: a statement called too large, and kept as that, because the computer had no memory left
+    just then (here: no machine has the second heap); SQLite says the same of its own limit and of the system's."""
+
+    class Starved:
+        def __init__(self, _limits: object) -> None: ...
+        def __enter__(self) -> Starved:
+            return self
+
+        def __exit__(self, *_: object) -> None: ...
+        def prepare(self, _sql: object, _inputs: object) -> Unchecked:
+            return Unchecked("needs_memory")
+
+    sent: list[tuple[object, ...]] = []
+    monkeypatch.setattr(apart_child, "SchemaOnly", Starved)
+    monkeypatch.setattr(apart_child, "_send", lambda *wire: sent.append(wire))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(sys, "argv", ["child", str(heap)])
+    request: list[Any] = [0, "SELECT 1", []]
+    apart_child._prepare(iter([request]))  # pyright: ignore[reportPrivateUsage]
+    assert sent == [("ready",), (0, "unchecked", said)]

@@ -10,10 +10,11 @@ exponentially). In the main sidecar such a statement would take the memory the a
 (`app.mirror.apart`), whose SQLite heap is its own:
 
 - **memory**: the child's hard heap limit is `PrepareBudget.heap_bytes`; a statement that needs more is
-  `Unchecked("too_costly")`. Measured, every statement of the test corpus and v0.3's 53 seed queries prepares in 4
-  MiB, and every costly shape found reaches 16 MiB within about 30 ms. It is not the child a run's statements run in
-  (`run_apart`): a process's heap limit is only ever lowered, and running needs far more;
-- **time**: each statement has `statement_s`; past it the statement is `too_costly`, the child is ended and a new one
+  `Unchecked("needs_memory")`, at every check again, so the store keeps that answer; when the machine itself has too
+  little memory it is `not_checked` (`apart_child`). Measured, every statement of the test corpus and v0.3's 53 seed
+  queries prepares in 4 MiB, and every costly shape found reaches 16 MiB within about 30 ms. It is not the child a
+  run's statements run in (`run_apart`): a process's heap limit is only ever lowered, and running needs far more;
+- **time**: each statement has `statement_s`; past it the statement is `needs_time`, the child is ended and a new one
   prepares the rest. All of them together have `check_s` from the call; a statement not reached by then is
   `Unchecked("not_checked")`, and so is each once the check is stopped (its workspace closed, the app quits:
   `SqlChildren.stopped`);
@@ -131,7 +132,7 @@ def _one_child(
                 return False
             if line != "timeout":
                 children.failed("prepare", "out_of_step" if line == "too_long" else "ended")
-            out.append(Unchecked("too_costly" if line == "timeout" and until < end else "not_checked"))
+            out.append(Unchecked("needs_time" if line == "timeout" and until < end else "not_checked"))
             return True  # a new child prepares the rest, while the check has time
         return True
     finally:
@@ -156,7 +157,7 @@ def _decode(line: bytes, at: int, sql: UserSql) -> Prepared | None:
             return Refused(what)
         case ["mistake", str(reason)]:
             return Mistake(reason)
-        case ["unchecked", "reads_step" | "too_costly" | "not_checked" as why]:
+        case ["unchecked", "reads_step" | "needs_memory" | "not_checked" as why]:
             return Unchecked(cast("Why", why))
         case _:
             return None

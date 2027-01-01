@@ -22,7 +22,8 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
   tags and by the metadata keys of `keys`; a posting that does not say has a row of its own, its cell empty, and what
   reads the same in its column is one row. A posting
   with two tags counts whole under each, so no amount by `tag` is ever added (`adds` `repeated`; the owner,
-  2026-12-31: "For 2, I want A"). A balance is an account's, so it goes by the keys of the account's own `open`.
+  2026-12-31: "For 2, I want A"), and `where`'s `tag` picks postings, not rows: their other tags have rows too (the
+  owner, 2027-01-01: "1. B"). A balance is an account's, so it goes by the keys of the account's own `open`.
 - **Closed accounts** (a `close` at any date): a balance says how much of each row they hold, and how many of them hold
   something. With `include_closed` off a closed account has no row, unless an open one counts in it, and
   `closed_left_out` is how many of those left out hold money, or had a flow in a row they would have had; in any other
@@ -53,6 +54,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import KINDS
 from app.domain.balances import HeldAt, PostingAmount, own_figures, per_commodity
+from app.domain.currency_order import currency_order
 from app.domain.dates import MONTHS
 from app.domain.investments.valuation import Part, Worth, money, nothing, totals
 from app.domain.money import exact_sum, negated, plain
@@ -287,7 +289,7 @@ class _Rows:
         self.reader = reader
         self.today = today
         self.tick = tick
-        self.rank = {code: n for n, code in reversed(list(enumerate(operating)))}
+        self.currency_place = currency_order(operating)
         self.shown = {name: self._row_of(name) for name in chosen}
         counted = [name for name in chosen if name not in accounts.closed]
         open_rows = {self.shown[name][0] for name in counted}
@@ -442,7 +444,7 @@ class _Rows:
         parts = [sorted(part, key=self._place) for part in batched(groups, SORTED_AT_ONCE, strict=False)]
         return merge(*parts, key=self._place)
 
-    def _place(self, group: Group) -> tuple[str, int, tuple[tuple[bool, Decimal, str], ...], int, str]:
+    def _place(self, group: Group) -> tuple[str, int, tuple[tuple[bool, Decimal, str], ...], tuple[int, str]]:
         self._look()
         account, kind, facts, code = group
         place = next((n for n, one in enumerate(KINDS) if one == kind), len(KINDS))
@@ -450,7 +452,7 @@ class _Rows:
             (one is None, one if isinstance(one, Decimal) else Decimal(0), "" if isinstance(one, Decimal) else str(one))
             for one in facts
         )
-        return account or "", place, by_fact, self.rank.get(code, len(self.rank)), code
+        return account or "", place, by_fact, self.currency_place(code)
 
     # -- the figures --------------------------------------------------------------------------------------------------
 

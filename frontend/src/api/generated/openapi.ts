@@ -9841,6 +9841,8 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
         };
+        /** @enum {string} */
+        RecipeCode: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT" | "NO_PRICE" | "VALUED_AT_COST" | "RUN_DEADLINE" | "INTERNAL" | "NOT_THERE" | "OWN_STEP_WINS" | "NOT_ADDITIVE" | "UNKNOWN_LEFT_OUT";
         /**
          * RecipeInvalidDetails
          * @description Why the dashboard cannot run as a whole (S2514, `dashboards.run`): its issues, errors first, at most 1,000 and
@@ -9937,8 +9939,7 @@ export interface components {
             args: {
                 [key: string]: string | number;
             };
-            /** Code */
-            code: string;
+            code: components["schemas"]["RecipeCode"];
             /** Column */
             column: number | null;
             /** Line */

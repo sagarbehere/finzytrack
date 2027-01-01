@@ -144,5 +144,21 @@ The owner, 2027-01-01, verbatim: **"as recommended for both"**: A to both.
 - Population: 1491 cases against bean-query, 655 the same; by kind: money held at cost 12, no recorded cost 499, no recorded cost, priced 344, nothing held 14, priced in another currency 317, valued at cost 143. Shapes in the drawn ledgers: a newer line prices the other holding of the pair 6, cash spent to nothing on what is valued in another currency 12, lots paid in two, one of them another holding 158, no price, and some units without a cost 86, some units without a cost, beside a lot paid in another holding 47, some units without a cost, beside lots paid in several currencies 176, two currencies on the newest day: the default one 43, two currencies on the newest day: the first default one 6, two currencies on the newest day: the last line 32. 121 steps.
 - New regexes, dependencies: none. Contracts: the catalog's text of `cost` and `unrealized_gain`.
 
+## The merge of lane/dashboards 619045bf (S2534, S2535, S2536), before the fresh reviews
+- **Conflicts**, three files:
+  - `contracts/dashboard-catalog.json`: made again by its generator, as the catalog's version (`version_gen.py`, S2535's) was.
+  - `design/backlog.md`: both sides added rows at one place. S2535's and S2536's are BL-2546 to BL-2549, this slice's BL-2550 and BL-2551; all kept.
+  - `design/specs/verticals/B-dashboards-core.md`, the list of issue codes: the lane's text, with `VALUED_AT_COST` put in again.
+- **Merged cleanly and was still wrong**:
+  - `NO_PRICE` and `VALUED_AT_COST` were not in `RecipeCode`, the closed list in `platform/errors/registry.py` (S2535); the contracts that list it were made again.
+  - `test_measures_derive_nothing.py` refused `app.measures.ledger`'s new import of `app.domain.currency_order`, its list being default-deny. Listed.
+  - `PriceIndex.newest_on` ranked the default currencies by a walk of its own. It goes by `currency_order` now, the one order (S2536).
+- **Where the two meet in meaning**, each held by a test in `test_ledger_values.py`:
+  - a sort by `cost` or `unrealized_gain` with empty cells: each currency by itself, the empty ones first in theirs, or last with `desc`, and `limit` after it → `test_an_amount_not_known_sorts_in_its_own_currency`;
+  - `appendTotal` with `count` after a sort: the total is of all the rows, so it is not known though the row that has no cost is cut → `test_a_total_under_the_first_rows_is_still_of_all_and_not_known`;
+  - a pivot ordered by totals: a line whose total is not known is last in its currency, both ways → `test_a_pivots_line_with_no_known_total_is_last_in_its_currency`;
+  - the days of the three measures are the catalog's own types' to check, since `figures.py` checks none → `test_a_day_no_calendar_has_is_refused_before_a_price_is_asked`.
+- **No figure of this slice changed**: the vectors and the red team's second model give the same as before the merge. The order of rows and lines is S2536's.
+
 ## Retro
 - Build 110 min, fix 170 min, 2 verifier rounds, findings 4H/5M/7L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

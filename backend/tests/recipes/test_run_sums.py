@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from tests.recipes.contained_support import ran_as_agent
-from tests.recipes.ledger_support import board, card, rig, step
+from tests.recipes.ledger_support import Book, board, card, rig, step, txn
 from tests.recipes.run_support import Rig, codes, fn, many_cells, said, sql
 from tests.recipes.sums_support import SPENDING
 
@@ -277,3 +277,35 @@ def test_the_first_day_of_the_calendar_is_a_day(tmp_path: Path) -> None:
     (got,) = Rig(tmp_path).run(board(card("p", sql("q", query, columns=columns), made, **PIVOT)))["widgets"]
     (column,) = got["frame"]["pivot"]["columns"]
     assert (column["first_day"], column["last_day"]) == ("0001-01-01", "9999-12-31")
+
+
+def test_a_sort_and_a_pivot_start_with_the_ledgers_default_currency(tmp_path: Path) -> None:
+    """S2536, the owner's example, over a real run. Must not pass: 9,000 JPY as the largest account of a USD ledger."""
+    legs = (
+        ("Assets:A", "80", "EUR"),
+        ("Assets:J", "9000", "JPY"),
+        ("Assets:U", "100", "USD"),
+        ("Assets:V", "90", "USD"),
+    )
+    txns = [txn("2026-01-02", leg, ("Equity:O", f"-{leg[1]}", leg[2])) for leg in legs]
+    held = step("held", measure="balance", by=["account"], accounts={"under": ["Assets"]}, as_of="2026-03-31")
+    top = fn("top", "sortBy", "held", field="balance", order="desc")
+    doc = board(
+        card("all", held, top),
+        card("one", held, top, fn("g", "limit", "top", count=2)),
+        card(
+            "p",
+            held,
+            fn("f", "pivot", "held", rowField="account", columnField="currency", valueField="balance"),
+            **PIVOT,
+        ),
+    )
+    for operating, expected in ((("USD",), "U V A J"), (("JPY", "EUR"), "J A U V"), ((), "A J U V")):
+        home = tmp_path / ("-".join(operating) or "none")
+        home.mkdir()
+        every, one, turned = rig(home, Book(txns=txns, closed={}, operating=operating)).run(doc)["widgets"]
+        assert [row[0].removeprefix("Assets:") for row in table(every)] == expected.split()
+        assert table(one) == table(every)[:2]
+        assert turned["issues"] == []
+        lines = [line["key"].removeprefix("Assets:") for line in turned["frame"]["pivot"]["rows"]]
+        assert lines == expected.split()

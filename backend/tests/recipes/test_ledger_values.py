@@ -176,6 +176,60 @@ def test_a_pivots_totals_of_costs_and_gains_are_not_known_either(tmp_path: Path,
     assert {one["key"]: one["total"] for one in found["rows"]}["Assets:A"] is not None
 
 
+RANKED = [
+    ("Assets:A", "0.5", "BTC"),
+    ("Assets:B", "10", "VTI", cost("100 USD")),
+    ("Assets:C", "1", "ETH", cost("5000 USD")),
+    ("Assets:D", "3", "IWDA", cost("90 EUR")),
+]
+MARKET = ("2026-02-01 BTC 60000 USD", "2026-02-01 VTI 110 USD", "2026-02-01 ETH 4000 USD", "2026-02-01 IWDA 95 EUR")
+
+
+@pytest.mark.parametrize(
+    ("measure", "up"), [("cost", ["A", "B", "C"]), ("unrealized_gain", ["A", "C", "B"]), ("value", ["B", "C", "A"])]
+)
+def test_an_amount_not_known_sorts_in_its_own_currency(tmp_path: Path, measure: str, up: list[str]) -> None:
+    """The merge with S2536: USD by itself, then EUR, whichever way; an empty cost first, or last with `desc`, and never
+    among the EUR. What `limit` keeps of it is a row of a known cost."""
+    r = held(tmp_path, *RANKED, prices=MARKET)
+    rows = step(measure=ALL, by=["account"])
+    sort = {order: fn("s", "sortBy", "main", field=measure, order=order) for order in ("asc", "desc")}
+    shown = {order: [name[-1] for (name,) in table(r.card(rows, one), "account")] for order, one in sort.items()}
+    assert shown == {"asc": [*up, "D"], "desc": [*reversed(up), "D"]}
+    top = r.card(rows, sort["desc"], fn("l", "limit", "s", count=1))
+    assert table(top, "account", "currency")[0] == (f"Assets:{up[-1]}", "USD")
+
+
+def test_a_total_under_the_first_rows_is_still_of_all_and_not_known(tmp_path: Path) -> None:
+    """The one row shown has a cost; the row that has none is cut, and the USD total says so all the same."""
+    r = held(tmp_path, *RANKED, prices=MARKET)
+    sort = fn("s", "sortBy", "main", field="cost", order="desc")
+    for measure, usd in (("cost", None), ("value", "35100.0")):
+        total = fn("t", "appendTotal", "s", field=measure, labelField="account", count=1)
+        got = r.card(step(measure=ALL, by=["account"]), sort, total)
+        assert table(got, "account", "currency", measure)[1:] == [
+            ("Total", "USD", usd),
+            ("Total", "EUR", {"cost": "270", "value": "285"}[measure]),
+        ]
+        assert codes(got) == (["UNKNOWN_LEFT_OUT"] if usd is None else [])
+
+
+@pytest.mark.parametrize(("by", "order"), [("total_desc", "BCAD"), ("total_asc", "CBAD")])
+def test_a_pivots_line_with_no_known_total_is_last_in_its_currency(tmp_path: Path, by: str, order: str) -> None:
+    r = held(tmp_path, *RANKED, prices=MARKET)
+    args = {"rowField": "account", "columnField": "account_kind", "valueField": "unrealized_gain", "sortRowsBy": by}
+    drawn = card(
+        "p",
+        step(measure=ALL, by=["account", "account_kind"]),
+        fn("f", "pivot", "main", **args),
+        visualization={"type": "pivot"},
+    )
+    [got] = r.run(board(drawn))["widgets"]
+    found = got["frame"]["pivot"]
+    assert "".join(one["key"][-1] for one in found["rows"]) == order
+    assert [(one["currency"], one["total"]) for one in found["totals"]] == [("USD", None), ("EUR", "15")]
+
+
 def test_a_value_empty_in_one_row_leaves_the_others_added(tmp_path: Path) -> None:
     """All other sums still total what is known: 100 USD in one account, and in the other what was paid in USD alone."""
     legs = [("Assets:A", "2", "VXUS", cost("100 USD")), ("Assets:B", "100.00", "USD")]
@@ -440,6 +494,15 @@ def test_by_an_accounts_metadata(tmp_path: Path) -> None:
     )
     got = rig(tmp_path, book).card(step(measure="value", by=["meta.institution"], accounts={"kind": ["Assets"]}))
     assert table(got, "meta.institution", "value") == [("Harbor", "500.00"), ("Oak", "1200.00")]
+
+
+@pytest.mark.parametrize("measure", ALL)
+def test_a_day_no_calendar_has_is_refused_before_a_price_is_asked(r: Rig, measure: str) -> None:
+    """The merge with S2535: the days are the catalog's own types' to check, written or from a parameter."""
+    for more in ({"as_of": "2026-02-30"}, {"every": "month", "start": "2026-02-30"}):
+        got = r.card(step(measure=measure, **more))
+        assert got["status"] == "error"
+        assert "the calendar has no such day" in said(got["issues"][0])
 
 
 @pytest.mark.parametrize(

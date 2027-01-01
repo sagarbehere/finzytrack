@@ -208,6 +208,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--stdout"],
         ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
     ),
+    # Its version alone, which the dashboards store keeps its checks by (S2535).
+    "backend/src/app/recipes/catalog/version_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--version", "--stdout"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
+    ),
     # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
     "contracts/workspace-registry.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_registry_schema.py", "--stdout"],

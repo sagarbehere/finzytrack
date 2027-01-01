@@ -27,7 +27,7 @@ from tests.recipes.support import both, found, month, text_of
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.inv("INV-09")]
 
 SQL_AT = "/widgets/0/steps/0/sql"
-TOO_COSTLY = "it is too large, or checking it needs more time or memory than a check may use"
+NEEDS_MEMORY = "it is too large, or checking it needs more memory than a check may use"
 
 
 def with_sql(sql: str, **step: Any) -> dict[str, Any]:
@@ -147,7 +147,7 @@ def test_sql_too_costly_to_check_is_a_note_and_the_next_step_is_checked() -> Non
         {"id": "after", "kind": "sql", "sql": "PRAGMA x"},
     ]
     issues = [(i.severity, i.code.value, i.path, dict(i.args)) for i in check_text(text_of(doc)).issues]
-    assert ("note", "SQL_UNCHECKED", "/steps/0/sql", {"why": TOO_COSTLY}) in issues
+    assert ("note", "SQL_UNCHECKED", "/steps/0/sql", {"why": NEEDS_MEMORY}) in issues
     assert ("error", "SQL_REFUSED", "/steps/1/sql", {"what": "PRAGMA"}) in issues
 
 

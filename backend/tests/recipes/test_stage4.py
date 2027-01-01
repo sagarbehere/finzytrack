@@ -19,6 +19,8 @@ from typing import Any
 
 import pytest
 
+from app.measures.facts import BOUNDS
+from app.recipes.catalog.registry import SECTIONS, catalog
 from app.recipes.usecases.check import check_text, check_value
 from tests.recipes.support import found, month, text_of
 
@@ -476,3 +478,80 @@ def test_a_colour_takes_theme_tokens_only_and_another_token_is_a_wrong_value_not
 def test_a_link_token_is_one_of_its_names_never_a_longer_word(token: str) -> None:
     doc = link_doc({"page": "transactions", "query": {"search": token}})
     assert [(c, p) for c, p, _ in issues(doc)] == [("BAD_VALUE", f"{V}/clickLink/query/search")]
+
+
+# -- dates -------------------------------------------------------------------------------------------------------------
+
+FN_DATES = [
+    ("joinBudgetActual", "periodStart", 2),
+    ("joinBudgetActual", "periodEnd", 2),
+    ("envelopeRollover", "resetFrom", 2),
+    ("envelopeBalances", "resetFrom", 2),
+    ("budget_for_range", "from", 0),
+    ("budget_for_range", "to", 0),
+]
+LEDGER_DATES: list[tuple[str, ...]] = [
+    ("as_of",),
+    ("from",),
+    ("to",),
+    *((holder, "meta", "maturity-date", b) for holder in ("accounts", "where") for b in BOUNDS),
+    ("accounts", "meta", "maturity-date"),
+    ("where", "meta", "maturity-date"),
+]
+
+
+def date_places(name: str, schema: dict[str, Any]) -> list[str]:
+    """Each property of a catalog entry's JSON Schema that takes a written date, as `<entry>.<model>.<key>`."""
+    out: list[str] = []
+    models = {name: schema, **schema.get("$defs", {})}
+    for model, one in models.items():
+        for key, value in one.get("properties", {}).items():
+            if any(str(arm.get("pattern", "")).startswith("^[0-9]{4}-") for arm in value.get("anyOf", [value])):
+                out.append(f"{name}.{model}.{key}")
+    return sorted(out)
+
+
+def test_the_dates_tested_are_all_the_catalog_has() -> None:
+    """The inventory is the catalog's own schemas, so a new date argument fails here until it is tested below."""
+    entries = [e for name in SECTIONS for e in catalog().section(name) if e.args is not None]
+    found = [place for e in entries for place in date_places(e.name, e.args or {})]
+    fns = [f"{fn}.{fn}.{key}" for fn, key, _ in FN_DATES]
+    step = ["ledger.ledger." + key for key in ("as_of", "from", "to")] + [f"ledger.Dates.{b}" for b in BOUNDS]
+    assert sorted(found) == sorted(fns + step)
+
+
+def date_issues(step: dict[str, Any]) -> list[tuple[str, str, object]]:
+    doc = month()
+    doc["steps"] = [step]
+    found = check_text(text_of(doc)).issues
+    return [(i.code.value, i.path, i.args.get("rule")) for i in found if i.severity == "error"]
+
+
+@pytest.mark.parametrize("day", ["2026-02-30", "2025-02-29", "2026-13-01", "2026-00-10", "0000-01-01"])
+def test_a_day_the_calendar_does_not_have_is_refused_wherever_the_catalog_has_a_date(day: str) -> None:
+    """S2535 (BR-30, BL-2506)."""
+    for fn, key, inputs in FN_DATES:
+        need = {} if key == "to" or fn != "budget_for_range" else {"to": "2026-12-31"}
+        step = {"id": "s", "kind": "fn", "fn": fn, "inputs": ["main"] * inputs, "args": {**need, key: day}}
+        if not inputs:
+            del step["inputs"]
+        assert ("BAD_VALUE", f"/steps/0/args/{key}", "the calendar has no such day") in date_issues(step), (fn, key)
+        step["args"] = {**need, key: "2024-02-29"}
+        assert [one for one in date_issues(step) if "/args" in one[1]] == [], (fn, key)
+    for place in LEDGER_DATES:
+        assert [path for _, path, _ in date_issues(ledger_at(place, day))] == [ledger_path(place)], place
+        assert date_issues(ledger_at(place, "2024-02-29")) == [], place
+
+
+def ledger_at(place: tuple[str, ...], day: str) -> dict[str, Any]:
+    spec: dict[str, Any] = {"measure": "balance" if place[0] == "as_of" else "flow"}
+    at = spec
+    for key in place[:-1]:
+        at = at.setdefault(key, {})
+    at[place[-1]] = day
+    return {"id": "s", "kind": "ledger", "ledger": spec}
+
+
+def ledger_path(place: tuple[str, ...]) -> str:
+    """A value of a date key is judged with its key's other values, at `meta`."""
+    return "/steps/0/ledger/" + "/".join(place[:2] if place[-1] == "maturity-date" else place)

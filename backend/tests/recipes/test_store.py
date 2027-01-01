@@ -25,14 +25,16 @@ from typing import Any
 
 import pytest
 
+from app.mirror.schema_only import Unchecked, Why
 from app.platform.observability.events import Event
+from app.recipes.catalog import registry, version_gen
 from app.recipes.core.dashboard_links import Target
 from app.recipes.core.shipped import Pack, build
 from app.recipes.usecases import check as check_module
 from app.recipes.usecases import store as store_module
 from app.recipes.usecases.check import Checked
 from app.recipes.usecases.contained import Contained
-from app.recipes.usecases.store import FolderEntry, NotShipped, Store, Unknown, Unreadable
+from app.recipes.usecases.store import FolderEntry, NotShipped, Stopped, Store, Unknown, Unreadable
 from app.workspaces.recipe_cache import RecipeCache
 from tests.recipes.store_support import OLD, SHIPPED, SHIPPED_TEXT, dash, pack, raw
 from tests.recipes.support import month
@@ -565,11 +567,9 @@ def test_a_check_that_depends_on_the_load_is_never_kept(monkeypatch: pytest.Monk
     assert len(cache) == 0
 
 
-def test_the_checker_marks_a_costly_statement_unsettled(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.mirror.schema_only import Unchecked
-
+def test_the_checker_marks_a_statement_out_of_time_unsettled(monkeypatch: pytest.MonkeyPatch) -> None:
     def answers(statements: list[Any], _children: Any) -> list[Any]:
-        return [Unchecked("too_costly") for _ in statements]
+        return [Unchecked("needs_time") for _ in statements]
 
     monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", answers)
     assert not check_module.check_text(json.dumps(month())).settled
@@ -579,6 +579,99 @@ def test_the_checker_marks_a_costly_statement_unsettled(monkeypatch: pytest.Monk
 
     monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", reads_step)
     assert check_module.check_text(json.dumps(month())).settled  # SQL over a step: the same answer at any load
+
+
+class Gate:
+    """The SQL gate's place: one answer for every statement, and how often it was asked."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *why: Why) -> None:
+        self.why: list[Why] = list(why)
+        self.asked = 0
+        monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", self)
+
+    def __call__(self, statements: list[Any], _children: Any) -> list[Any]:
+        self.asked += 1
+        return [Unchecked(self.why.pop(0) if len(self.why) > 1 else self.why[0]) for _ in statements]
+
+
+def with_sql(title: str = "Trip", sql: str = "SELECT 1", **more: Any) -> dict[str, Any]:
+    step = {"id": "main", "kind": "sql", "sql": sql, "columns": {"amount": "money:currency"}}
+    doc = dash("travel", title, **more)
+    return {**doc, "widgets": [{**doc["widgets"][0], "steps": [step]}]}
+
+
+def test_a_statement_refused_for_memory_is_prepared_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2535 (BR-14). Must not pass: a second list, get or run that prepares it again."""
+    gate, cache = Gate(monkeypatch, "needs_memory"), RecipeCache()
+    for _ in range(3):
+        checked = store(f("travel.json", with_sql()), cache=cache).served("travel").reading.checked
+        assert checked is not None
+        assert [dict(one.args) for one in checked.issues if one.code.value == "SQL_UNCHECKED"] == [
+            {"why": "it is too large, or checking it needs more memory than a check may use"}
+        ]
+    assert gate.asked == 1
+
+
+@pytest.mark.parametrize("why", ["needs_time", "not_checked"])
+def test_a_statement_that_ran_out_of_time_is_asked_again(monkeypatch: pytest.MonkeyPatch, why: Why) -> None:
+    """Must not pass: a busy moment kept as the answer. Beside one refused for memory, too."""
+    gate, cache = Gate(monkeypatch, why), RecipeCache()
+    for _ in range(3):
+        store(f("travel.json", with_sql()), cache=cache).served("travel")
+    assert (gate.asked, len(cache)) == (3, 0)
+    both = with_sql(steps=[{"id": "shared", "kind": "sql", "sql": "SELECT 2"}])
+    for _ in range(2):  # each call's check asks for the two in one go
+        gate.why[:] = ["needs_memory", why]
+        store(f("travel.json", both), cache=cache).served("travel")
+    assert (gate.asked, len(cache)) == (5, 0)
+
+
+def test_a_kept_refusal_ends_with_the_file_or_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Must not pass: a refusal that outlives a change of the file's SQL or of the build's catalog."""
+    gate, cache = Gate(monkeypatch, "needs_memory"), RecipeCache()
+    store(f("travel.json", with_sql()), cache=cache).served("travel")
+    store(f("travel.json", with_sql(sql="SELECT 2")), cache=cache).served("travel")
+    assert gate.asked == 2
+    monkeypatch.setattr(version_gen, "sha256", "another build's")
+    store(f("travel.json", with_sql()), cache=cache).served("travel")
+    assert gate.asked == 3
+
+
+def test_a_file_whose_sql_no_run_takes_opens_after_a_fine_one_and_before_a_damaged_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its check is kept now, and its card still has no figure: it is no undamaged file (BL-2532)."""
+    Gate(monkeypatch, "needs_memory")
+    large = f("travel.json", with_sql("Large"))
+    assert one(store(large, f("z.json", dash("travel", "Good"))), "travel").path == "z.json"
+    assert one(store(f("travel.json", damaged("Bad")), f("z.json", with_sql("Large"))), "travel").path == "z.json"
+    assert one(store(large, f("z.json", with_sql("Large 2"))), "travel").path == "travel.json"
+
+
+def test_a_kept_check_costs_no_look_at_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2535 (BR-13). Must not pass: the catalog built or its version worked out to find a check that is kept."""
+    cache = RecipeCache()
+    store(f("travel.json", dash("travel")), cache=cache).entries()
+
+    def never(*_: object) -> Any:
+        raise AssertionError
+
+    monkeypatch.setattr(check_module, "catalog", never)
+    monkeypatch.setattr(registry, "catalog", never)
+    monkeypatch.setattr(registry.Catalog, "version", property(never))
+    again = store(f("travel.json", dash("travel")), cache=cache)
+    assert one(again, "travel").status == "ok"
+    assert again.served("travel").reading.checked is not None
+
+
+def test_a_list_told_to_stop_reads_no_further_dashboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    count, said = Counting(monkeypatch), iter([False, False, True])
+    files = tuple(f(f"d{i}.json", dash(f"d{i}")) for i in range(9))
+    with pytest.raises(Stopped):
+        store(*files).entries(lambda: next(said))
+    assert count.calls == 2
+    with pytest.raises(Stopped):
+        store(f("x.json", {"title": "no id"})).entries(iter([False, True]).__next__)  # the files without an id too
 
 
 def test_the_cache_keeps_its_bounds() -> None:

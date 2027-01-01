@@ -22,31 +22,39 @@
 from __future__ import annotations
 
 import decimal
+import re
 from collections.abc import Iterable
 from decimal import Decimal
 from typing import Final
 
-__all__ = ["MAX_AMOUNT_DIGITS", "PLAIN_NOTATION", "exact_context", "exact_sum", "is_amount", "negated", "plain"]
+__all__ = [
+    "MAX_AMOUNT",
+    "MAX_AMOUNT_DIGITS",
+    "PLAIN_NOTATION",
+    "exact_context",
+    "exact_sum",
+    "is_amount",
+    "negated",
+    "plain",
+]
 
 MAX_AMOUNT_DIGITS: Final = 64
 """The most digits an amount may have (module docstring)."""
 
-MAX_AMOUNT: Final = 128
-"""The characters of a number `is_amount` takes: twice the digits an amount may have, for a sum of them."""
+MAX_AMOUNT: Final = 2 * MAX_AMOUNT_DIGITS
+"""The most characters of an amount's text, given or read: its digits with its sign and point, or a sum of many."""
 
 PLAIN_NOTATION: Final = r"^-?[0-9]+(\.[0-9]+)?$"
 """The wire's plain notation of a number (`-?digits[.digits]`: no exponent, no grouping, no digit cap), the shape
 `plain` writes; one definition for the operations' amount inputs (`app.ops.fields.AmountInput`) and the activity
-trail's records (`app.platform.trail`, S0238 round 2, R2-3). It reads no number: the sums use `Decimal`."""
+trail's records (`app.platform.trail`, S0238 round 2, R2-3) and `is_amount`. It reads no number: the sums use
+`Decimal`."""
 
 
 def is_amount(text: str) -> bool:
     """Whether `text` is a number in the wire's plain notation, as the ledger's amounts are. Judged
     on the text: a number made of `1E+1000000000` would be written out as a billion digits (S2514 RT-H1)."""
-    if len(text) > MAX_AMOUNT:
-        return False
-    whole, point, part = text.removeprefix("-").partition(".")
-    return all(digits.isascii() and digits.isdigit() for digits in ((whole, part) if point else (whole,)))
+    return len(text) <= MAX_AMOUNT and re.fullmatch(PLAIN_NOTATION, text) is not None
 
 
 def exact_context() -> decimal.Context:

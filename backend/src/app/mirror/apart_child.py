@@ -85,10 +85,21 @@ def prepare() -> None:
 
 
 def _prepare(requests: Requests) -> None:
-    with SchemaOnly(QueryLimits(max_sqlite_heap_bytes=int(sys.argv[1]))) as db:
+    heap = int(sys.argv[1])
+    with SchemaOnly(QueryLimits(max_sqlite_heap_bytes=heap)) as db:
         _send("ready")
         for at, sql, inputs in requests:
-            _send(at, *_judged(db.prepare(UserSql(sql), inputs)))
+            _send(at, *_judged(_of_the_statement(db.prepare(UserSql(sql), inputs), heap)))
+
+
+def _of_the_statement(prepared: Prepared, heap: int) -> Prepared:
+    """A lack of memory is the statement's only when the machine has the heap to give: SQLite says the same of both."""
+    if prepared == Unchecked("needs_memory"):
+        try:
+            bytearray(heap)
+        except MemoryError:
+            return Unchecked("not_checked")
+    return prepared
 
 
 def _judged(prepared: Prepared) -> tuple[str, ...]:

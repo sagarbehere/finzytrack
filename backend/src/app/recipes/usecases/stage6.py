@@ -4,10 +4,10 @@ Each step whose `kind` is `sql` has its whole `sql` prepared on the build's sche
 confinement and never run, in a process of its own bounded in time and memory (`app.mirror.prepare_apart`, on
 `app.mirror.schema_only`): a refused statement is `SQL_REFUSED`, a mistake SQLite finds `SQL_ERROR`, and a statement
 that is not judged here is the note `SQL_UNCHECKED`, which says why: it reads another step (the run checks it: BL-2507,
-option (a)), checking it needs more time or memory than a check may use, or the check stopped before it. Each step whose
-`kind` is `bql` has its `bql` held to the allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). Only the key the step's own
-`kind` names is code, as the scan reads it (S2503 R2-F3); a step of the wrong shape is stage 2's, and SQL holding a `{{`
-(stage 3's error: SQL takes `:name`) is stage 3's, both passed over here, so one mistake is said once.
+option (a)), checking it needs more memory or more time than a check may use, or the check stopped before it. Each step
+whose `kind` is `bql` has its `bql` held to the allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). Only the key the
+step's own `kind` names is code, as the scan reads it (S2503 R2-F3); a step of the wrong shape is stage 2's, and SQL
+holding a `{{` (stage 3's error: SQL takes `:name`) is stage 3's, both passed over here, so one mistake is said once.
 
 It runs on the parsed value whatever stages 2 to 4 found. The statements of one check go to one child process, started
 only when the recipe has an `sql` step, and every child has ended before the check returns; nothing reads a workspace
@@ -28,12 +28,15 @@ from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, Unchecked
 from app.recipes.core.bql import allowed
 from app.recipes.core.issues import Code, Each, Issue, Parts, cut_middle, issue, plainly
 
-__all__ = ["gate_issue", "stage6"]
+__all__ = ["LOAD_FREE", "gate_issue", "stage6"]
 
 READS_STEP: Final = "it reads another step"
 NO_STEPS_YET: Final = "it reads another step, which does not work yet in this version of Finzytrack"
-TOO_COSTLY: Final = "it is too large, or checking it needs more time or memory than a check may use"
+NEEDS_MEMORY: Final = "it is too large, or checking it needs more memory than a check may use"
+NEEDS_TIME: Final = "checking it took longer than a check may take"
 NOT_CHECKED: Final = "the check stopped before it"
+LOAD_FREE: Final = (READS_STEP, NEEDS_MEMORY)
+"""Why a statement is left unchecked at every check, however busy the machine is."""
 
 
 def stage6(
@@ -76,8 +79,10 @@ def gate_issue(judged: Refused | Mistake | Unchecked | None, at: Parts) -> Issue
             return issue(Code.SQL_ERROR, place, reason=reason.removesuffix("."))
         case Unchecked(why="reads_step"):
             return issue(Code.SQL_REFUSED, place, what=NO_STEPS_YET)
-        case Unchecked(why="too_costly"):
-            return issue(Code.SQL_REFUSED, place, what=TOO_COSTLY)
+        case Unchecked(why="needs_memory"):
+            return issue(Code.SQL_REFUSED, place, what=NEEDS_MEMORY)
+        case Unchecked(why="needs_time"):
+            return issue(Code.SQL_REFUSED, place, what=f"{NEEDS_TIME}; try again")
         case _:
             return issue(Code.SQL_REFUSED, place, what=f"{NOT_CHECKED}; try again")
 
@@ -86,8 +91,10 @@ def _words(why: Why) -> str:
     match why:
         case "reads_step":
             return READS_STEP
-        case "too_costly":
-            return TOO_COSTLY
+        case "needs_memory":
+            return NEEDS_MEMORY
+        case "needs_time":
+            return NEEDS_TIME
         case "not_checked":
             return NOT_CHECKED
 

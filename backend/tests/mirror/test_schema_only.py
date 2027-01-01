@@ -420,7 +420,7 @@ def test_a_lack_of_memory_while_preparing_is_unchecked_never_a_mistake(monkeypat
 
     real_open = schema_only._open  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(schema_only, "_open", lambda: Starved(real_open()))
-    assert prepare("SELECT 1") == Unchecked("too_costly")
+    assert prepare("SELECT 1") == Unchecked("needs_memory")
     assert isinstance(prepare("SELECT 2"), Passed)
 
 
@@ -442,7 +442,7 @@ def test_a_lack_of_memory_in_the_resolver_is_that_statements_alone(monkeypatch: 
 
     monkeypatch.setattr(query.Resolver, "_ask", ask)
     with SchemaOnly() as db:
-        assert db.prepare(UserSql(CTE_COUNT), ()) == Unchecked("too_costly")
+        assert db.prepare(UserSql(CTE_COUNT), ()) == Unchecked("needs_memory")
         starved["on"] = False  # the next statement of the same check
         assert isinstance(db.prepare(UserSql(CTE_COUNT), ()), Passed)
         assert db.prepare(UserSql("SELECT count(*) FROM dbstat"), ()) == Refused("reading dbstat")
