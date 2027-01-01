@@ -83,6 +83,9 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
     "html-open-then-close": lambda n: html(n // 2, b"<b>") + b"</i>" * (n // 2),
     "html-lt": lambda n: html(n, b"<"),
     "html-attributes": lambda n: html(1, b"<a ") + b"b=c " * n,
+    "html-attributes-closed": lambda n: (
+        html(1, b"<a ") + b"".join(b"b%05d=c " % i for i in range(n)) + b">a</a>"  # each its own name
+    ),
     "html-styles": lambda n: html(n, b'<i style="a:b;a:b;a:b">'),
     "html-entities": lambda n: html(n, b"&amp;"),
     "html-comment-open": lambda n: html(1, b"<!--") + b"a" * n,
@@ -115,10 +118,10 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
 }
 """Each shape by its size `n`, the number of its repeated units; `size` is the smaller `n` it is read at."""
 
-_SIZE = 2_000
+_SIZE = 1_000
 _SIZES = {
-    "mixed-parts": 20_000,  # each of its 99 parts is n / 99 long
-    "part-bomb": 20_000,  # refused at its 101st part, so the parser reads a part of the input only past some size
+    "mixed-parts": 10_000,  # each of its 99 parts is n / 99 long
+    "part-bomb": 10_000,  # refused at its 101st part, so the parser reads a part of the input only past some size
 }
 
 

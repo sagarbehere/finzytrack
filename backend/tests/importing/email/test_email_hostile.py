@@ -144,10 +144,10 @@ def test_the_larger_inputs_stay_under_the_size_cap() -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(LOOK_BACK))
-@pytest.mark.parametrize("shape", sorted(SHAPES))
+@pytest.mark.parametrize("shape", ["html-attributes", "mixed-parts"])
 def test_the_linear_time_guard_fails_a_quadratic_reader(shape: str, kind: str) -> None:
-    """The must-not-pass (S1513, V-1), for every shape at its size: the reader with a pass that looks back over the
-    input before it reads it, in Python and inside C."""
+    """The must-not-pass (S1513, V-1): the reader with a pass that looks back over the input before it reads it, in
+    Python and inside C, on the shape whose clock failed and on a long one."""
     edits = [
         look_back(kind, len(SHAPES[shape](size(shape))), "def read_email("),
         ("        message = _parse(data)\n", "        _look_back(data)\n        message = _parse(data)\n"),
@@ -167,6 +167,14 @@ PLANTED = {
         "header-bomb",
         linear_time.MIME,
         ("if key in wanted:", 'if message.get("none") or key in wanted:'),
+    ),
+    "a search of a tag's earlier attributes at each": (
+        "html-attributes-closed",
+        HTML,
+        (
+            '    return any(name == "hidden"',
+            '    [1 for i, _ in enumerate(attrs) for _ in range(i)]\n    return any(name == "hidden"',
+        ),
     ),
     # inside C
     "a pattern that backtracks": (

@@ -16,7 +16,7 @@ from tests.counted_steps import CountedCode, Growth, Uncounted
 
 KINDS = {
     "a loop in a loop": ("for i, _ in enumerate(t):\n  for _ in range(i): pass", "for _ in t: pass"),
-    "a while loop": ("i = 0\nwhile i < len(t) * len(t): i += 1", "i = 0\nwhile i < len(t): i += 1"),
+    "a while loop": ("i = 0\nwhile i < len(t) * len(t) // 16: i += 1", "i = 0\nwhile i < len(t): i += 1"),
     "a comprehension": ("[0 for _ in t for _ in t]", "[0 for _ in t]"),
     "a slice": ("for i in range(len(t)): t[i:]", "for i in range(len(t)): t[i:i + 9]"),
     "a find from the start": ("for i in range(len(t)): t.find('z')", "for i in range(len(t)): t.find('a', i)"),
@@ -112,13 +112,13 @@ def test_each_kind_of_work_is_counted(kind: str) -> None:
         "d = set()\nfor i, _ in enumerate(t): d.update((i,))",
         "d = set(range(9999))\nfor i, _ in enumerate(t): d.remove(i)",
         "from collections import deque\nd = deque()\nfor c in t: d.extend((c,))",
-        "from collections import Counter, defaultdict\nd = defaultdict(int)\ne = Counter()\n"
-        "for i, c in enumerate(t):\n    d[i] += 1\n    e[c] += 1\n    d.get(3)",
+        "from collections import defaultdict\nd = defaultdict(int)\n"
+        "for i, _ in enumerate(t):\n    d[i] += 1\n    d.get(3)",
         "from heapq import heappush\nd = []\nfor i, _ in enumerate(t): heappush(d, i)",
         "import re\nre.compile('b').sub('', count=0, string=t)\nfor c in t: re.sub('a', 'b', c)",
         "from itertools import islice\nx = []\nfor c in t: list(islice((c, c), 1))",
     ],
-    ids=["extend", "dict-update", "set-update", "remove", "deque", "counters", "heap", "re-arguments", "islice"],
+    ids=["extend", "dict-update", "set-update", "remove", "deque", "defaultdict", "heap", "re-arguments", "islice"],
 )
 def test_sound_code_that_grows_a_container_is_linear(body: str) -> None:
     """What is added to a container is charged, not what it holds (the verifier's F2)."""
@@ -128,7 +128,20 @@ def test_sound_code_that_grows_a_container_is_linear(body: str) -> None:
 def test_a_failure_names_the_places_that_grew() -> None:
     said = repr(growth("for _ in t: pass\nfor _ in t: t.replace('b', 'c')")).splitlines()
     assert said[0].startswith("steeper")
-    assert said[1].strip().startswith("written:5 str.replace: ")
+    assert said[1].strip().startswith("written:4 str.replace: ")
+
+
+def test_a_text_grown_in_place_is_told_with_its_cure() -> None:
+    """A stated limit: CPython may copy the text, so it is charged as a copy."""
+    assert "keep a list and `join` it" in repr(growth("s = ''\nfor c in t: s += c"))
+
+
+def test_a_module_refused_by_name_is_counted_once_it_is_a_root() -> None:
+    body = "def read(t):\n  from collections import Counter\n  Counter(t)\n"
+    with pytest.raises(Uncounted, match="add its module to the guard's roots"):
+        (counted := CountedCode()).growth(counted.written(body).read, lambda n: "a" * n, 300)
+    counted = CountedCode("collections")
+    assert counted.growth(counted.written(body).read, lambda n: "a" * n, 300).verdict == "linear"
 
 
 WRITTEN = """
@@ -166,8 +179,8 @@ def read(t):
     except ValueError: pass
     match [1, {"k": 2}, t, None]:
         case [1, *_] if False: pass
-        case {"k": 1, **r} | [int()] : pass
-        case None: pass
+        case {"k": 1, **r}: pass
+        case [int()] | None: pass
         case _ as v: pass
     assert x
 """
@@ -234,9 +247,7 @@ def test_the_rules_bounds_are_the_specified_ones(steps: tuple[int, ...], verdict
         pytest.param("import string\nstring.Formatter().format(t)", id="a-method"),
         pytest.param("import collections\ncollections.UserString(t)", id="a-class"),
         pytest.param("import functools, textwrap\nfunctools.partial(textwrap.dedent, t)()", id="a-partial"),
-        pytest.param(
-            "import array\narray.array('b').__class__\nlen(t)\nimport mmap\nstr(mmap.mmap(-1, 1))", id="no-size"
-        ),
+        pytest.param("import zlib\nzlib.compressobj()", id="no-size"),
         pytest.param("import io\nlist(io.StringIO(t))", id="a-file-given-to-c"),
     ],
 )

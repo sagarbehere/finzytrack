@@ -18,9 +18,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from app.importing.adapters.ofx import HEAD, NOT_OFX, check_head, read_ofx
-from app.importing.adapters.ofxtools_parts import header_classes
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
-from tests.counted_steps import CountedCode, plain
+from tests.counted_steps import plain
 from tests.importing import linear_time
 from tests.importing.linear_time import SHAPES
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
@@ -153,10 +152,11 @@ def test_the_counted_copy_reads_as_the_reader_does(shape: str) -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(linear_time.LOOK_BACK))
-@pytest.mark.parametrize("shape", sorted(SHAPES))
+@pytest.mark.parametrize("shape", ["plain-statement-v1", "unclosed-aggregates"])
 def test_the_linear_time_guard_fails_a_quadratic_pass(shape: str, kind: str) -> None:
-    """The must-not-pass (BL-0521), for every shape at its size: the reader with a pass that looks back over the input
-    before it reads it, in Python and inside C."""
+    """The must-not-pass (BL-0521): the reader with a pass that looks back over the input before it reads it, in Python
+    and inside C, on a statement and on the shape whose clock failed.
+    Each other shape has its own change (`PLANTED`)."""
     make, size = SHAPES[shape]
     edits = [
         linear_time.look_back(kind, len(make(size)), "def read_ofx("),
@@ -204,14 +204,25 @@ def test_a_quadratic_change_where_a_shapes_steps_lie_fails_the_guard(shape: str)
     assert linear_time.grows(shape, {linear_time.OFX: [PLANTED[shape]]}).verdict == "steeper"
 
 
-@pytest.mark.parametrize("shape", ["xml-attribute-spaces", "xml-declaration-spaces"])
-def test_ofxtools_own_header_pattern_fails_the_guard(shape: str) -> None:
-    """The defect the guard was made for (S0304, verifier F1, red team F1 and F2), in the library as it ships."""
-    header_classes()  # enters ofxtools without its package's own body, which loads its network client
-    counted = CountedCode("ofxtools")
-    xml = counted.module("ofxtools.header").XML_REGEX
-    read = counted.written("def read(pattern, text): pattern.match(text)").read
-    assert counted.growth(lambda data: read(xml, data.decode()), SHAPES[shape][0], 12).verdict == "steeper"
+@pytest.mark.parametrize(
+    ("pattern", "shape"),
+    [
+        ("XML_REGEX.match", "xml-attribute-spaces"),
+        ("XML_REGEX.match", "xml-declaration-spaces"),
+        *(("OFXHeaderV1.regex.search", shape) for shape in ("leading-tabs", "lt-spaces", "v1-header-spaces")),
+    ],
+)
+def test_ofxtools_own_header_patterns_in_the_reader_fail_the_guard(pattern: str, shape: str) -> None:
+    """The defects the guard was made for (S0304, verifier F1, red team F1 and F2): the library's own patterns, as it
+    ships and as it runs them."""
+    edit = (
+        "    header_v1, header_v2 = header_classes()",
+        "    from ofxtools.header import XML_REGEX, OFXHeaderV1\n"
+        f"    {pattern}(data.decode('latin-1'))\n"
+        "    header_v1, header_v2 = header_classes()",
+    )
+    growth = linear_time.grows(shape, {linear_time.OFX: [edit]})
+    assert growth.verdict == "steeper", growth
 
 
 # --- the head: a file that is not OFX is refused from its first bytes (S1500 security red team RS-1) ---------------

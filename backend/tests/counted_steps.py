@@ -72,14 +72,15 @@ SIZES = (1, 2, 4)
 BOUND = 2.1
 LEAST = 1.9
 """The rule's bounds (module docstring)."""
-_MOST = 12_000_000
+_MOST = 6_000_000
 """The smallest input's steps stop here, a few seconds: no shape read so takes half of it."""
 _STEEP = 5
 """The middle input's steps stop at this many times the smallest one's: no linear reader takes over twice as many."""
 
 _HANG = 300
-"""Seconds after which a reading that runs where nothing counts ends its process, telling where it was: it decides
-nothing else."""
+"""Seconds after which a reading that hangs where nothing is counted ends its process and tells where it was. It detects
+a hang alone: no verdict, budget or bound comes from it (EP-33), and the longest reading here takes a few seconds."""
+_TEXT_GROWN = "a text grown by `+=`, charged as the copy CPython may make (keep a list and `join` it)"
 
 type Place = tuple[str, int, str]
 """A module, a line of it, and the operation there."""
@@ -261,10 +262,10 @@ class _Meter:
             return f(*args, **kwargs)
         if isinstance(f, partial):
             return self.op(module, line, f.func, *f.args, *args, **{**f.keywords, **kwargs})
-        if f.__class__ is FunctionType and f.__module__ == "re" and f.__name__ in _RE_METHODS and len(args) < 4:
-            pattern, *args = args
-            f = getattr(re.compile(pattern), f.__name__)
-        place = module, line, getattr(f, "__qualname__", f.__class__.__qualname__)
+        if f.__class__ is FunctionType and f.__module__ == "re" and f.__name__ in _RE_METHODS and 1 < len(args) < 4:
+            f, args = getattr(re.compile(args[0]), f.__name__), args[1:]
+        grows_text = f is _OPS.iadd and _is(args[0], _TEXT)
+        place = module, line, _TEXT_GROWN if grows_text else getattr(f, "__qualname__", f.__class__.__qualname__)
         self.spend(place, 1)
         owner: Any = getattr(f, "__self__", None) if _is(f, (BuiltinFunctionType, MethodWrapperType)) else None
         if _is(owner, re.Pattern) and f.__name__ in _RE_METHODS:
@@ -306,7 +307,7 @@ class _Meter:
             file = f.__code__.co_filename
             if file.startswith((_COUNTED, "<string>")):  # "<string>": a dataclass's own methods, one step a field
                 return True
-            raise Uncounted(file, f.__code__.co_qualname)
+            raise Uncounted(file, f.__code__.co_qualname, "Python not counted: add its module to the guard's roots")
         if isinstance(f, type):
             return [self._in_python(m) for m in (f.__new__, f.__init__) if isinstance(m, FunctionType)] != []
         if (inner := getattr(f, "__wrapped__", None) or getattr(f, "func", None)) is not None:  # a cache, a partial

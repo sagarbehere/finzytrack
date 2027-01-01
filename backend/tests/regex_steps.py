@@ -223,6 +223,7 @@ class _Matcher:
         pc: int = 0
         pos: int = at
         taken: int = 0
+        found: tuple[int, tuple[int, ...]] | None
         while True:
             taken += 1
             if taken >= _BATCH:
