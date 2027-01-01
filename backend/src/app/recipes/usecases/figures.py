@@ -12,6 +12,7 @@ from typing import cast, get_args
 
 from app.domain.dates import is_date
 from app.measures.facts import BOUNDS, Bound, MetaIs, Where
+from app.measures.holdings import Market
 from app.measures.ledger import MEASURES, Ask, BadAsk, Dimension, MeasuredRows, measured
 from app.measures.periods import Every
 from app.mirror.listing import MeasuredAccounts
@@ -36,6 +37,7 @@ def figures(
     limit: int,
     tick: Callable[[], None],
     add: Callable[[Issue], None],
+    market: Market | None = None,
 ) -> MeasuredRows | None:
     """The rows of the step at `place`, or None after an issue."""
     spec = ledger_spec(step, place, values, period, add)
@@ -56,7 +58,7 @@ def figures(
             add(issue(Code.BAD_ARG, (*at, holder, "meta", *bad.at), rule="the calendar has no such day"))
             return None
     try:
-        return measured(_ask(spec, dates, metas, today), accounts, reader, operating, today, limit, tick)
+        return measured(_ask(spec, dates, metas, today), accounts, reader, operating, today, limit, tick, market)
     except BadAsk as bad:
         where = (*at, *_place(bad))
         if bad.unknown is None:

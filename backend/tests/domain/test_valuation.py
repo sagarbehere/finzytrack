@@ -1,0 +1,310 @@
+"""What a holding is worth, its cost and its gain (`app.domain.investments.valuation`; S2532, BC13; I-investments
+Finance meaning 1-4 and B.2a; the owner's decision of 2027-01-01, "2. A"). Each rule on its own, worked out by hand;
+Beancount's own figures are in `tests/investments/test_valuation_oracle.py`."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+
+from app.domain.investments.lots import AtCost
+from app.domain.investments.valuation import Holdings, Part, Undecided, Worth, money, totals
+from app.domain.prices import PriceIndex, WrittenPrice
+
+pytestmark = [
+    pytest.mark.cap("CAP-FN-LEDGER-MEASURES"),
+    pytest.mark.inv("INV-02"),
+    pytest.mark.inv("INV-06"),
+    pytest.mark.inv("INV-07"),
+]
+
+TODAY = date(2026, 12, 14)
+DAY = date(2026, 3, 31)
+ACCOUNT = "Assets:Broker"
+
+
+def is_money(code: str) -> bool:
+    return code in ("USD", "EUR", "GBP", "INR")
+
+
+def index(*lines: str) -> PriceIndex:
+    """Prices as a ledger writes them, `2026-02-02 VTI 110 USD`, in entry order."""
+    rows = [line.split() for line in lines]
+    return PriceIndex([WrittenPrice(date.fromisoformat(d), b, Decimal(n), q) for d, b, n, q in rows], TODAY)
+
+
+def at(units: str, cost: str | None = None, code: str = "VTI", label: str | None = None) -> AtCost:
+    """A posting as a ledger writes it: `at("10", "100 USD")`, or without a cost `at("10")`."""
+    number, currency = (None, None) if cost is None else cost.split()
+    return AtCost(ACCOUNT, code, units, number, currency, None if cost is None else date(2026, 1, 5), label)
+
+
+def parts(prices: PriceIndex, *postings: AtCost, day: date = DAY) -> list[Part]:
+    held = Holdings(prices, is_money)
+    for one in postings:
+        held.add(one)
+    return [part for account, code in held.names for part in held.parts(account, code, day)]
+
+
+def worth(prices: PriceIndex, *postings: AtCost, day: date = DAY) -> dict[str, Worth]:
+    return totals(parts(prices, *postings, day=day))
+
+
+def three(one: Worth) -> tuple[str | None, str | None, str | None]:
+    return tuple(None if n is None else format(n, "f") for n in (one.value, one.cost, one.gain))  # type: ignore[return-value]
+
+
+# -- the currency a holding is valued in (the owner: "2. A") -----------------------------------------------------------
+
+
+def test_the_currency_paid_in_wins_over_a_newer_price_in_another() -> None:
+    """The owner's own example: 1,100 USD, never 900 EUR."""
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+    got = worth(prices, at("10", "100 USD"))
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("1100", "1000", "100")}
+    assert got["USD"].price_date == date(2026, 2, 2)
+
+
+def test_with_prices_only_in_others_the_newest_and_no_gain() -> None:
+    prices = index("2026-02-03 VTI 90 EUR", "2026-02-04 VTI 80 GBP", "2026-04-01 VTI 70 INR")
+    got = worth(prices, at("10", "100 USD"))
+    assert {code: three(one) for code, one in got.items()} == {"GBP": ("800", None, None), "USD": (None, "1000", None)}
+    assert got["GBP"].no_cost, "nothing was paid in GBP: that is no cost not known"
+    assert (got["USD"].priced, got["USD"].valued_at_cost_count, got["USD"].price_date) == (None, None, None)
+
+
+def test_without_a_cost_the_newest_price_and_neither_cost_nor_gain() -> None:
+    """M-NC: a holding bought with `@` alone is worth its price, and its gain is not its value."""
+    prices = index("2026-02-02 BTC 60000 USD", "2026-02-03 BTC 55000 EUR")
+    got = worth(prices, at("0.5", code="BTC"))
+    assert {code: three(one) for code, one in got.items()} == {"EUR": ("27500.0", None, None)}
+    assert (got["EUR"].priced, got["EUR"].no_cost) == (True, False)
+
+
+def test_lots_paid_in_two_currencies_are_each_in_their_own() -> None:
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 95 EUR")
+    got = worth(prices, at("10", "100 USD"), at("4", "90 EUR"))
+    assert {code: three(one) for code, one in got.items()} == {
+        "USD": ("1100", "1000", "100"),
+        "EUR": ("380", "360", "20"),
+    }
+
+
+def test_a_lot_priced_only_in_the_other_lots_currency_makes_that_gain_unknown() -> None:
+    """1,650 USD for 15 units, of which 10 cost 1,000 USD: neither 100 nor 650 is their gain."""
+    got = worth(index("2026-02-02 VTI 110 USD"), at("10", "100 USD"), at("5", "90 EUR"))
+    assert {code: three(one) for code, one in got.items()} == {
+        "USD": ("1650", "1000", None),
+        "EUR": (None, "450", None),
+    }
+
+
+def test_units_without_a_cost_beside_lots_go_by_the_lots_currency() -> None:
+    """10 bought at 100 USD and 4 sold without `{}`: 6 units, one figure in USD, whatever a newer EUR price says."""
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+    got = worth(prices, at("10", "100 USD"), at("-4"))
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("660", None, None)}
+    assert not got["USD"].no_cost
+
+
+def test_units_without_a_cost_beside_lots_of_two_currencies_take_the_newest_price() -> None:
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-03 VTI 95 EUR", "2026-02-04 VTI 80 GBP")
+    got = worth(prices, at("10", "100 USD"), at("4", "90 EUR"), at("1"))
+    values = {code: (three(one), one.no_cost) for code, one in got.items()}
+    assert values == {
+        "USD": (("1100", None, None), False),
+        "EUR": (("380", None, None), False),
+        "GBP": (("80", None, None), False),
+    }
+
+
+def test_two_currencies_priced_on_the_newest_day_are_not_chosen_between() -> None:
+    prices = index("2026-02-02 VTI 99 INR", "2026-02-03 VTI 110 USD", "2026-02-03 VTI 90 EUR")
+    with pytest.raises(Undecided) as got:
+        parts(prices, at("10"))
+    assert (got.value.commodity, got.value.day, got.value.currencies) == ("VTI", date(2026, 2, 3), ("EUR", "USD"))
+    with pytest.raises(Undecided):
+        parts(prices, at("10", "70 GBP"))
+    assert three(worth(prices, at("10", "70 EUR"))["EUR"]) == ("900", "700", "200"), "the currency paid in decides"
+    assert three(worth(prices, at("10"), day=date(2026, 2, 2))["INR"])[0] == "990"
+
+
+# -- which price -------------------------------------------------------------------------------------------------------
+
+
+def test_the_price_is_of_the_day_or_before_never_later_nor_after_today() -> None:
+    prices = index("2026-02-02 VTI 110 USD", "2026-06-01 VTI 130 USD", "2026-12-15 VTI 500 USD")
+    bought = at("10", "100 USD")
+    for day, value in ((DAY, "1100"), (date(2026, 6, 1), "1300"), (date(2027, 3, 1), "1300")):
+        assert three(worth(prices, bought, day=day)["USD"])[0] == value
+    early = worth(prices, bought, day=date(2026, 1, 31))["USD"]
+    assert (three(early), early.priced, early.valued_at_cost) == (("1000", "1000", None), False, True)
+
+
+def test_before_its_first_price_in_the_currency_paid_in_a_holding_takes_its_newest_other() -> None:
+    prices = index("2026-02-02 VTI 90 EUR", "2026-03-01 VTI 110 USD")
+    assert set(worth(prices, at("10", "100 USD"), day=date(2026, 2, 28))) == {"EUR", "USD"}
+    assert three(worth(prices, at("10", "100 USD"), day=date(2026, 3, 1))["USD"]) == ("1100", "1000", "100")
+
+
+def test_of_two_prices_of_one_day_the_last_and_one_figure() -> None:
+    """M-DP: v0.3 listed the holding twice."""
+    found = parts(index("2026-02-02 VTI 240 USD", "2026-02-02 VTI 250 USD"), at("2", "200 USD"))
+    assert [(part.value, part.cost, part.gain) for part in found] == [(500, 400, 100)]
+
+
+def test_a_price_written_the_other_way_counts() -> None:
+    assert three(worth(index("2026-02-02 USD 0.01 VTI"), at("10", "90 USD"))["USD"]) == ("1000", "900", "100")
+    assert three(worth(index("2026-02-02 USD 0.01 VTI"), at("10"))["USD"])[0] == "1000"
+
+
+def test_what_another_holding_is_worth_in_it_is_no_price_of_it() -> None:
+    """`price SOL 0.002 BTC` makes nobody's BTC 500 SOL."""
+    got = worth(index("2026-02-02 SOL 0.002 BTC"), at("1", code="BTC"))
+    assert {code: (one.value, one.priced) for code, one in got.items()} == {"BTC": (1, False)}
+    priced = worth(index("2026-02-01 BTC 60000 USD", "2026-02-02 SOL 0.002 BTC"), at("1", code="BTC"))
+    assert {code: one.value for code, one in priced.items()} == {"USD": 60000}
+
+
+def test_a_price_of_0_is_used_as_written() -> None:
+    got = worth(index("2026-02-02 VTI 500 USD", "2026-02-03 VTI 0 USD"), at("10", "100 USD"))["USD"]
+    assert (got.value, got.priced, got.gain) == (0, True, -1000)
+
+
+# -- no price, no cost -------------------------------------------------------------------------------------------------
+
+
+def test_with_no_price_the_cost_marked_and_the_gain_unknown() -> None:
+    """T11: never a gain of 0. D6: marked."""
+    got = worth(index(), at("10", "100 USD"))["USD"]
+    assert three(got) == ("1000", "1000", None)
+    assert (got.priced, got.valued_at_cost, got.valued_at_cost_count, got.price_date) == (False, True, 1, None)
+
+
+def test_with_neither_price_nor_cost_it_is_listed_in_itself() -> None:
+    got = worth(index(), at("7", code="GIFT"))
+    assert {code: three(one) for code, one in got.items()} == {"GIFT": ("7", None, None)}
+    assert (got["GIFT"].priced, got["GIFT"].valued_at_cost, got["GIFT"].valued_at_cost_count) == (False, False, 0)
+
+
+def test_no_price_lots_at_cost_and_the_units_beside_them_in_themselves() -> None:
+    got = worth(index(), at("10", "100 USD"), at("5"))
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("1000", None, None), "VTI": ("5", None, None)}
+    assert {code: one.valued_at_cost_count for code, one in got.items()} == {"USD": 1, "VTI": 0}
+
+
+def test_a_cost_of_0_is_a_cost() -> None:
+    """Bonus units at `{0 INR}`: the whole value is gain, and in INR, the currency of their cost."""
+    prices = index("2026-02-02 SHR 500 INR", "2026-02-03 SHR 6 USD")
+    assert three(worth(prices, at("10", "0 INR", "SHR"))["INR"]) == ("5000", "0", "5000")
+
+
+def test_a_cost_without_a_number_is_not_known_in_its_currency() -> None:
+    lot = AtCost(ACCOUNT, "VTI", "10", None, "USD", date(2026, 1, 5), None)
+    got = worth(index("2026-02-02 VTI 90 EUR"), lot, at("1", "100 USD", "VXUS"))
+    assert (got["USD"].cost, got["USD"].no_cost, got["USD"].gain) == (None, False, None)
+
+
+# -- the units ---------------------------------------------------------------------------------------------------------
+
+
+def test_after_a_sale_the_cost_is_of_what_is_left() -> None:
+    """D23: 2 bought at 200.00 each, one sold."""
+    got = worth(index("2026-02-02 VTI 250 USD"), at("2", "200.00 USD"), at("-1", "200.00 USD"))["USD"]
+    assert three(got) == ("250", "200.00", "50.00")
+
+
+def test_units_below_zero_are_worth_less_than_nothing() -> None:
+    got = worth(index("2026-02-02 TSLA 180 USD"), at("-3", "200 USD", "TSLA"))["USD"]
+    assert three(got) == ("-540", "-600", "60")
+
+
+@pytest.mark.parametrize(
+    "postings",
+    [
+        (at("10", "100 USD"), at("-10", "100 USD")),
+        (at("10", "100 USD"), at("-10")),
+        (at("10", "100 USD"), at("-10", "120 USD")),
+        (at("10", "100 USD"), at("-6", "90 EUR"), at("-4")),
+    ],
+    ids=["sold", "sold without {}", "two lots that cancel out", "in three parts"],
+)
+def test_units_that_come_to_0_are_nothing(postings: tuple[AtCost, ...]) -> None:
+    """No figure at all: an old sale without `{}` never makes a gain of today unknown."""
+    assert parts(index("2026-02-02 VTI 110 USD"), *postings) == []
+
+
+def test_each_day_has_its_own_lots() -> None:
+    held = Holdings(index("2026-02-02 VTI 110 USD"), is_money)
+    held.add(at("10", "100 USD"))
+    assert [part.value for part in held.parts(ACCOUNT, "VTI", DAY)] == [1100]
+    held.add(at("-4", "100 USD"))
+    assert [(part.value, part.cost) for part in held.parts(ACCOUNT, "VTI", DAY)] == [(660, 600)]
+
+
+def test_every_digit_is_kept() -> None:
+    """Past the 28 digits Python's own context keeps."""
+    units, price = f"{10**18}.000001", f"{3 * 10**12}.000007"
+    got = worth(index(f"2026-02-02 VTI {price} USD"), at(units, "0.000001 USD"))["USD"]
+    assert got.value is not None
+    assert got.gain is not None
+    value = Fraction(units) * Fraction(price)
+    assert Fraction(got.value) == value
+    assert Fraction(got.gain) == value - Fraction(units) * Fraction("0.000001")
+
+
+# -- money and totals --------------------------------------------------------------------------------------------------
+
+
+def test_money_is_worth_and_costs_itself() -> None:
+    got = totals([money("Assets:Bank", "USD", Decimal("100.00"))])
+    assert {code: three(one) for code, one in got.items()} == {"USD": ("100.00", "100.00", "0")}
+    assert (got["USD"].priced, got["USD"].valued_at_cost, got["USD"].price_date) == (True, False, None)
+
+
+def test_a_total_says_the_least_of_what_is_in_it() -> None:
+    """`priced` of all, `valued_at_cost` of any and how many, the oldest price's date; one gain not known is none."""
+    prices = index("2026-02-02 VTI 110 USD", "2026-01-15 VXUS 60 USD")
+    known = [
+        *parts(prices, at("10", "100 USD"), at("5", "50 USD", "VXUS")),
+        money("Assets:Bank", "USD", Decimal("1200.00")),
+    ]
+    got = totals(known)["USD"]
+    assert three(got) == ("2600.00", "2450.00", "150")
+    assert (got.priced, got.valued_at_cost, got.valued_at_cost_count) == (True, False, 0)
+    assert got.price_date == date(2026, 1, 15)
+    more = totals([*known, *parts(prices, at("8", "12.50 USD", "FUND"), at("2", "1 USD", "FUND", "b"))])["USD"]
+    assert three(more) == ("2702.00", "2552.00", None)
+    assert (more.priced, more.valued_at_cost, more.valued_at_cost_count) == (False, True, 1), "one holding, two lots"
+
+
+def test_one_cost_not_known_is_a_total_not_known() -> None:
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-02 BTC 60000 USD")
+    got = totals(parts(prices, at("10", "100 USD"), at("0.5", code="BTC")))["USD"]
+    assert three(got) == ("31100.0", None, None)
+    assert not got.no_cost
+
+
+def test_the_gain_of_the_currency_paid_in_is_not_whole_without_what_is_valued_elsewhere() -> None:
+    """VTI gained 100 USD; what the VXUS paid in USD gained, nobody knows."""
+    prices = index("2026-02-02 VTI 110 USD", "2026-02-02 VXUS 60 EUR")
+    got = totals(parts(prices, at("10", "100 USD"), at("5", "50 USD", "VXUS")))
+    assert {code: three(one) for code, one in got.items()} == {
+        "USD": ("1100", "1250", None),
+        "EUR": ("300", None, None),
+    }
+
+
+def test_the_running_example() -> None:
+    """I-investments, Finance meaning 1-4: 15.312 VOO, 6,313.14 and 5,976.36 USD, +336.78 USD."""
+    got = worth(
+        index("2026-02-02 VOO 412.30 USD"),
+        at("10", "380.00 USD", "VOO"),
+        at("15", "390.00 USD", "VOO", "b"),
+        at("0.312", "405.00 USD", "VOO", "c"),
+        at("-10", "380.00 USD", "VOO"),
+    )["USD"]
+    assert three(got) == ("6313.13760", "5976.36000", "336.77760")

@@ -34,14 +34,23 @@ NO_DAY: Final = "price_asof was given no date (NULL): it takes a date as YYYY-MM
 NOT_A_DAY: Final = "price_asof takes a date as YYYY-MM-DD, such as 2026-12-31, as its third value"
 NOT_CODES: Final = "price_asof takes a commodity and a currency, as text, as its first two values"
 
+LOOK_EVERY: Final = 10_000
+"""The most prices read between two calls of `look`."""
 _NOT_A_PRICE: Final = "prices has a row whose values are not of their columns' kinds"
 PRICES_SQL: Final[LiteralString] = "SELECT date, base_currency, quote_number, quote_currency FROM m_prices ORDER BY id"
 
 
-def price_index(path: str, today: date, late: Callable[[], bool], steps: int) -> PriceIndex | MirrorUnavailable:
-    """The prices of the mirror file `path` as of `today`. `late` is asked every `steps` steps of SQLite: once it says
-    so the read ends with SQLite's own interrupt (`sqlite3.OperationalError`). SQLite out of its heap is a
-    `MemoryError`."""
+def price_index(
+    path: str,
+    today: date,
+    late: Callable[[], bool] | None = None,
+    steps: int = 0,
+    look: Callable[[], None] | None = None,
+) -> PriceIndex | MirrorUnavailable:
+    """The prices of the mirror file `path` as of `today`. Two ways to end the read early: `late` is asked every `steps`
+    steps of SQLite, and once it says so the read ends with SQLite's own interrupt (`sqlite3.OperationalError`);
+    `look`, which may raise, is called every `LOOK_EVERY` prices and as `PriceIndex` has it. SQLite out of its heap is
+    a `MemoryError`."""
     mirror = open_mirror(path)
     if isinstance(mirror, MirrorUnavailable):
         if mirror.reason == "out_of_memory":  # the statement's own doing: it has the heap
@@ -49,9 +58,10 @@ def price_index(path: str, today: date, late: Callable[[], bool], steps: int) ->
         return mirror
     con = mirror.con
     try:
-        con.set_progress_handler(late, steps)
+        if late is not None:
+            con.set_progress_handler(late, steps)
         require_table(con, "m_prices")
-        return PriceIndex(_written(con.execute(PRICES_SQL)), today)
+        return PriceIndex(_written(con.execute(PRICES_SQL), look), today, look)
     except NotAMirrorError as e:
         return MirrorUnavailable("not_a_mirror", str(e))
     except sqlite3.Error as e:
@@ -62,10 +72,12 @@ def price_index(path: str, today: date, late: Callable[[], bool], steps: int) ->
         con.close()
 
 
-def _written(rows: sqlite3.Cursor) -> Iterator[WrittenPrice]:
+def _written(rows: sqlite3.Cursor, look: Callable[[], None] | None) -> Iterator[WrittenPrice]:
     days: dict[str, date] = {}  # one object a day, however many prices it has
     codes: dict[str, str] = {}
-    for day_text, base, number, quote in rows:
+    for n, (day_text, base, number, quote) in enumerate(rows, start=1):
+        if look is not None and n % LOOK_EVERY == 0:
+            look()
         if not all(isinstance(value, str) for value in (day_text, base, number, quote)):
             raise NotAMirrorError(_NOT_A_PRICE)
         day = days.get(day_text)

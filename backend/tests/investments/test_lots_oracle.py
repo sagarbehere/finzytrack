@@ -143,8 +143,8 @@ def test_the_population_is_every_oracle_ledger() -> None:
     assert "vectors/lots/default-fifo.beancount" in names
     counts = {kind: sum(1 for n in names if n.startswith(kind)) for kind in ("vectors/", "ledgers/parity/")}
     # S3001 added vectors/lots/nocost.beancount; S2526, S2527 and S2533 the ledgers of vectors/sums (1), vectors/prices
-    # (3) and vectors/ledger_step (1)
-    assert counts == {"vectors/": 15, "ledgers/parity/": 8}
+    # (3) and vectors/ledger_step (1); S2532 those of vectors/holding_values (4)
+    assert counts == {"vectors/": 19, "ledgers/parity/": 8}
     refused = sorted(n for n, c in PARITY_CASES.items() if c["expect"] != "load")
     assert len(refused) == 4
 

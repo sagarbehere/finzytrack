@@ -34,6 +34,7 @@ from typing import Final, LiteralString, TypeGuard
 from app.domain import booking
 from app.domain.balances import HeldAt, PostingAmount
 from app.domain.investments.lots import AtCost
+from app.domain.prices import PriceIndex
 from app.domain.text import UntrustedText
 from app.mirror import listing, past
 from app.mirror.files import (
@@ -59,6 +60,7 @@ from app.mirror.listing import (
     TxnFilter,
     TxnPage,
 )
+from app.mirror.prices import price_index
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -220,7 +222,7 @@ class Reader:
         """How many pads of `account` have this date and source (`listing.pad_count`; S2006 fix round 2)."""
         return self._read(lambda m: listing.pad_count(m.con, account, date, source))
 
-    def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
+    def currency_marks(self, codes: Sequence[str] | None) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))
 
@@ -360,6 +362,20 @@ class Reader:
     ) -> tuple[Mapping[str, listing.MetaValue], ...] | MirrorUnavailable:
         """What each account's own `open` says of each of `keys` (`listing.open_meta`; S2533)."""
         return self._read(lambda m: listing.open_meta(m.con, keys))
+
+    def dated_units(
+        self, accounts: Sequence[str], codes: Sequence[str], end: str, look: Callable[[], None]
+    ) -> tuple[listing.DatedUnits, ...] | MirrorUnavailable:
+        """The postings the holdings of `accounts` in `codes` are made of (`listing.dated_units`; S2532)."""
+        return self._read(lambda m: listing.dated_units(m.con, accounts, codes, end, look))
+
+    def prices(self, today: date, look: Callable[[], None]) -> PriceIndex | MirrorUnavailable:
+        """The ledger's prices as of `today` (`app.mirror.prices.price_index`; S2532). `look`, which may raise to end
+        it, is called all along."""
+        try:
+            return price_index(self._path, today, look=look)
+        except MemoryError:
+            return MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
 
     def held_over(
         self,

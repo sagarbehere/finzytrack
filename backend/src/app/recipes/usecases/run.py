@@ -50,6 +50,7 @@ from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
 from app.domain.money import exact_sum, negated, plain
+from app.measures.holdings import Market
 from app.measures.ledger import MeasuredColumn, MeasuredRows, NoReading
 from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
@@ -119,6 +120,8 @@ LINES: Final = "lines.negated"
 STATEMENTS: Final = "SQL statements to run at once"
 OPTIONS: Final = "options in the parameters' lists"
 TEXTS: Final = "bytes of options, parameters and help to answer"
+NAMED: Final = 5
+"""The most commodities without a price a card names."""
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -524,6 +527,7 @@ class _Steps:
         self.notes: dict[Parts, list[Issue]] = {}
         """What a step says of the figures it gave, for every card that reads it."""
         self.accounts: MeasuredAccounts | None = None
+        self.market = Market(reader, operating, today)
         self.room = limits.frames_bytes
         self.share = limits.frames_bytes
         """What one card's own steps, or one shared step, may take of it: all for a card that runs alone, else half."""
@@ -653,7 +657,7 @@ class _Steps:
                 self.accounts = found
             got = figures(
                 step, place, values, period, self.accounts, self.reader, self.operating, self.today,
-                self.limits.rows, self.tick, issues.append,
+                self.limits.rows, self.tick, issues.append, self.market,
             )  # fmt: skip
         except NoReading as bad:
             raise NoMirror(bad.read) from None
@@ -664,12 +668,19 @@ class _Steps:
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
             return None
+        notes: list[Issue] = []
+        at = (*place, "ledger")
+        if got.unpriced is not None:
+            day, codes = got.unpriced
+            names = ", ".join(codes[:NAMED]) + (" ..." if len(codes) > NAMED else "")
+            notes.append(issue(Code.NO_PRICE, at, count=len(codes), date=day.isoformat(), names=names))
         counts = (
+            (Code.VALUED_AT_COST, got.at_cost),
             (Code.SCHEDULED_INCLUDED, got.scheduled),
             (Code.FUTURE_EXCLUDED, got.excluded),
             (Code.CLOSED_LEFT_OUT, got.closed_left_out),
         )
-        self.notes[place] = [issue(code, (*place, "ledger"), count=count) for code, count in counts if count]
+        self.notes[place] = notes + [issue(code, at, count=count) for code, count in counts if count]
         return kept
 
     def _fn(self, step: Obj, place: Parts, inputs: Sequence[Parts], issues: list[Issue]) -> Frame | None:

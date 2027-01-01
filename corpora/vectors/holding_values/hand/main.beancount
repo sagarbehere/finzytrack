@@ -1,0 +1,167 @@
+; What holdings are worth (S2532; I-investments Finance meaning 1-4, B.2a): each rule of the brief once. Invented.
+option "title" "Holding values"
+option "operating_currency" "USD"
+
+2024-01-01 commodity POINTS
+  asset-class: "cash"
+
+2024-01-01 open Equity:Opening
+2024-01-01 open Income:Gains
+2024-01-01 open Income:Dividends
+2024-01-01 open Expenses:Fees
+2024-01-01 open Assets:Bank
+2024-01-01 open Liabilities:Card
+2024-01-01 open Assets:Wise "FIFO"
+2024-01-01 open Assets:US:Fidelity:Cash
+2024-01-01 open Assets:US:Fidelity:VOO "FIFO"
+2024-01-01 open Assets:US:Fidelity:FXAIX "FIFO"
+2024-01-01 open Assets:US:Fidelity:Mixed "FIFO"
+2024-01-01 open Assets:Trading "NONE"
+2024-01-01 open Assets:Flat "NONE"
+2024-01-01 open Assets:Crypto
+2024-01-01 open Assets:World "FIFO"
+2024-01-01 open Assets:Old "FIFO"
+
+2024-01-02 * "Opening"
+  Assets:Bank                1000.00 USD
+  Assets:Bank                 500.00 INR
+  Assets:US:Fidelity:Cash  50000.00 USD
+  Assets:Bank                  20 POINTS
+  Equity:Opening
+
+; 100 USD in a bank stay 100 USD
+2024-01-03 price USD 84 INR
+
+2024-01-04 * "A card"
+  Liabilities:Card  -300.00 USD
+  Expenses:Fees      300.00 USD
+
+; money held at cost is money
+2024-01-05 * "Dollars bought"
+  Assets:Wise   100.00 USD {83 INR}
+  Equity:Opening
+
+; the running example (I-investments, Finance meaning)
+2024-03-04 * "Buy"
+  Assets:US:Fidelity:VOO   10 VOO {380.00 USD}
+  Assets:US:Fidelity:Cash
+2025-01-10 * "Buy"
+  Assets:US:Fidelity:VOO   15 VOO {390.00 USD}
+  Assets:US:Fidelity:Cash
+2025-02-03 * "Buy"
+  Assets:US:Fidelity:FXAIX   140.221 FXAIX {{24980.00 USD}}
+  Assets:US:Fidelity:Cash
+2025-06-02 price VOO 401.10 USD
+2026-11-13 * "Dividend reinvested"
+  Assets:US:Fidelity:VOO   0.312 VOO {405.00 USD}
+  Income:Dividends
+2026-12-04 * "Sell"
+  Assets:US:Fidelity:VOO   -10 VOO {} @ 420.00 USD
+  Expenses:Fees     4.95 USD
+  Assets:US:Fidelity:Cash   4195.05 USD
+  Income:Gains
+2026-12-12 price VOO 412.30 USD
+2026-12-12 price FXAIX 188.00 USD
+
+; M-NC: bought with a price alone
+2024-04-01 * "Coins"
+  Assets:Crypto    0.5 BTC @ 60000 USD
+  Equity:Opening
+2024-04-02 price BTC 61000 USD
+; what a SOL is worth in BTC is no price of BTC
+2024-09-02 price SOL 0.002 BTC
+; a price of money in the coin is one of the coin
+2024-04-03 * "Stable coins"
+  Assets:Crypto    200 USDT
+  Equity:Opening
+2024-04-04 price USD 1.0005 USDT
+; neither a price nor a cost
+2024-04-05 * "A gift"
+  Assets:Crypto    7 GIFT
+  Equity:Opening
+
+; M-DP: two prices of one day, the last holds
+2024-05-01 * "Buy"
+  Assets:World   4 VTI {200.00 USD}
+  Assets:Bank
+2024-05-02 price VTI 240 USD
+2024-05-02 price VTI 250 USD
+
+; the owner's example: paid in USD, a newer price in EUR
+2024-05-03 * "Buy"
+  Assets:World   10 VXUS {100 USD}
+  Assets:Bank
+2024-06-02 price VXUS 110 USD
+2024-06-03 price VXUS 90 EUR
+; paid in USD, priced in EUR alone, and later in GBP
+2024-05-04 * "Buy"
+  Assets:World   3 IWDA {70.00 USD}
+  Assets:Bank
+2024-06-04 price IWDA 65 EUR
+2024-08-05 price IWDA 56 GBP
+; paid in two currencies, priced in both, then the other way round
+2024-05-05 * "Buy"
+  Assets:World   2 VT {100 USD}
+  Assets:Bank
+2024-05-06 * "Buy"
+  Assets:World   5 VT {90 EUR}
+  Equity:Opening
+2024-06-05 price VT 104 USD
+2024-07-05 price EUR 0.01 VT
+; paid, and no price at all
+2024-05-07 * "Buy"
+  Assets:World   8 FUND {12.50 USD}
+  Assets:Bank
+; spelt like money, held only at cost
+2024-05-08 * "Buy"
+  Assets:World   6 AMD {150 USD}
+  Assets:Bank
+2024-06-06 price AMD 160 USD
+; bonus units, and a price of 0
+2024-05-09 * "Bonus"
+  Assets:World   5 SHR {0 INR}
+  Income:Dividends   0 INR
+2024-05-10 * "Buy"
+  Assets:World   5 SHR {400 INR}
+  Equity:Opening
+2024-06-07 price SHR 500 INR
+2024-10-01 price SHR 0 INR
+
+; a sale written without {}, beside lots
+2024-05-11 * "Buy"
+  Assets:US:Fidelity:Mixed   10 SCHB {50 USD}
+  Assets:US:Fidelity:Cash
+2024-06-08 price SCHB 55 USD
+2024-07-01 * "Sell"
+  Assets:US:Fidelity:Mixed   -4 SCHB @ 60 USD
+  Assets:US:Fidelity:Cash
+; the rest the same way: nothing is held
+2024-08-01 * "Sell"
+  Assets:US:Fidelity:Mixed   -6 SCHB @ 61 USD
+  Assets:US:Fidelity:Cash
+; the same with no price at all
+2024-05-12 * "Buy"
+  Assets:US:Fidelity:Mixed   10 NOPR {50 USD}
+  Assets:US:Fidelity:Cash
+2024-07-02 * "Found"
+  Assets:US:Fidelity:Mixed   5 NOPR
+  Equity:Opening
+
+; below zero, and two lots that cancel out
+2024-05-13 * "Short"
+  Assets:Trading   -3 TSLA {200 USD}
+  Assets:Bank
+2024-06-09 price TSLA 180 USD
+2024-05-14 * "Long and short"
+  Assets:Flat   10 GME {100 USD}
+  Assets:Bank
+2024-07-03 * "Short"
+  Assets:Flat   -10 GME {120 USD}
+  Assets:Bank
+2024-06-10 price GME 110 USD
+
+; a closed account that holds something, and an entry not yet confirmed
+2024-05-15 ! "Buy"
+  Assets:Old   2 VTI {210.00 USD}
+  Assets:Bank
+2024-09-30 close Assets:Old

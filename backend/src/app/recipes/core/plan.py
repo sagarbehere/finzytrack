@@ -45,9 +45,6 @@ __all__ = [
 
 NOT_BUILT: Final = (
     ("step_kinds", "bql"),  # BC17
-    ("measures", "value"),  # BC13, with the two below
-    ("measures", "cost"),
-    ("measures", "unrealized_gain"),
     ("measures", "budget"),  # BC14, with the one below and "goal"
     ("measures", "budget_actual"),
     ("measures", "balance_check"),  # BC12d

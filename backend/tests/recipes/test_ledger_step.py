@@ -426,7 +426,7 @@ def test_a_spec_that_says_something_else_is_located(r: Rig, spec: dict[str, Any]
 @pytest.mark.parametrize(
     ("more", "name"),
     [
-        ({"measure": "value"}, "value"),
+        ({"measure": "budget_actual"}, "budget_actual"),
         ({"measure": ["flow", "budget"]}, "budget"),
         ({"convert": "USD"}, "convert"),
         ({"by": ["account"], "tree": {"order": "name"}}, "tree"),

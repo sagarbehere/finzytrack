@@ -103,6 +103,8 @@ class Code(StrEnum):
     SCHEDULED_INCLUDED = "SCHEDULED_INCLUDED"
     FUTURE_EXCLUDED = "FUTURE_EXCLUDED"
     CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
+    NO_PRICE = "NO_PRICE"
+    VALUED_AT_COST = "VALUED_AT_COST"
     RUN_DEADLINE = "RUN_DEADLINE"
     INTERNAL = "INTERNAL"
     NOT_THERE = "NOT_THERE"
@@ -398,6 +400,22 @@ def spec_for(code: Code) -> CodeSpec:
                 "note",
                 "These rows leave out {count} closed accounts that hold money.",
                 'Take "include_closed" out of the step to list them.',
+            )
+        case Code.NO_PRICE:
+            # S2532 (BC13; Part A 1, [UX-D5]): `count`, the commodities; `names`, the first of them
+            return CodeSpec(
+                code,
+                "warning",
+                "{count} holdings have no price on {date}: {names}. They are shown in their own commodity.",
+                "Add a price of each to the ledger to see what they are worth.",
+            )
+        case Code.VALUED_AT_COST:
+            # S2532 (BC13; Part A "value", [UX-D6]): `count`, the holdings, each a commodity in an account
+            return CodeSpec(
+                code,
+                "note",
+                "Including {count} holdings valued at cost: they have no price.",
+                "Add a price of each to the ledger to see what they are worth.",
             )
 
 

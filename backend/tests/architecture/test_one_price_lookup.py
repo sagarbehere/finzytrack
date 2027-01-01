@@ -38,10 +38,15 @@ pytestmark = [pytest.mark.inv("INV-02"), pytest.mark.cap("CAP-DASH-SQL-HELPERS")
 HOME = "app.domain.prices"
 READER = "app.mirror.prices"
 RUNNER = "app.mirror.query"
+VALUATION = "app.domain.investments.valuation"
+"""What a holding is worth (S2532): it asks the index; `app.measures.holdings` holds one for a run and asks nothing."""
 IMPORTS: dict[str, dict[str, frozenset[str]]] = {
-    HOME: {"PriceIndex": frozenset({READER, RUNNER}), "WrittenPrice": frozenset({READER})},
+    HOME: {
+        "PriceIndex": frozenset({READER, RUNNER, "app.mirror.reader", VALUATION, "app.measures.holdings"}),
+        "WrittenPrice": frozenset({READER}),
+    },
     READER: {
-        "price_index": frozenset({RUNNER}),
+        "price_index": frozenset({RUNNER, "app.mirror.reader"}),
         "PriceAsof": frozenset({RUNNER}),
         "register_price_asof": frozenset({RUNNER, "app.mirror.schema_only"}),
         "PRICE_ASOF": frozenset({"app.mirror.schema_only"}),

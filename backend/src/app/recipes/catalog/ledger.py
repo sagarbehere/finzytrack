@@ -41,6 +41,8 @@ __all__ = ["LATER", "Accounts", "Dates", "LedgerSpec", "Where", "meta_keys"]
 
 LATER: Final = "Does not work yet in this version: a run refuses it (`NOT_BUILT_YET`), whatever its value."
 """What the catalog says of such a key (`contracts/dashboard-catalog.json`), and how it is told from the others."""
+HELD: Final = ("balance", "value", "cost", "unrealized_gain")
+"""The measures of a day, which the rules between the keys take alike."""
 Later = Annotated[JsonValue, Field(description=LATER)]
 
 
@@ -179,7 +181,8 @@ class Accounts(BaseModel, extra="forbid", strict=True, frozen=True):
 class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     """Finzytrack's own figures by dimension, one row for each currency at least. `measure`: a name of the "measures"
     section, or a list of them; `by`: names of the "dimensions" section. `as_of` (today unless given) is a balance's
-    day; `from` and `to` (`as_of` unless given) a flow's first and last. `every` makes a series: a flow of each period,
+    day, and that of "value", "cost" and "unrealized_gain", which take all that a balance takes; `from` and `to`
+    (`as_of` unless given) a flow's first and last. `every` makes a series: a flow of each period,
     a balance at each one's end. `account_level`, with `by` "account": each posting counts in its account's ancestor at
     that depth, 1 being the accounts right below a root. `sign` "negated" turns every amount of the step. `future`
     "exclude" leaves out what is dated after today. `zeros` "keep" gives a row also where the figure is zero, and with
@@ -229,11 +232,12 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     @model_validator(mode="after")
     def _holds_together(self) -> Self:
         if (why := self._apart()) is not None:
-            raise ValueError(why)
+            held = next((one for one in HELD if one in self.measures), "balance")
+            raise ValueError(why if held == "balance" else why.replace("a balance", f'"{held}"'))
         return self
 
     def _apart(self) -> str | None:
-        by, measures = self.by or [], set(self.measures)
+        by, measures = self.by or [], {"balance" if one in HELD else one for one in self.measures}
         if "period" in by and self.every is None:
             return '"by": ["period"] needs "every", which says how long a period is'
         if self.account_level is not None and "account" not in by:

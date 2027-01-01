@@ -197,6 +197,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_recipe_schema.py", "--stdout"],
         ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
     ),
+    # What holdings are worth (S2532): Beancount's units, cost and value of every holding, the definitions' figures beside
+    # them, and the ledgers it draws (`--stdout` refuses one that is not what it writes).
+    "corpora/vectors/holding_values/holding_values.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_holding_values_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_holding_values_vectors.py", "corpora/vectors/holding_values/", "engine/uv.lock"],
+    ),
     # The dashboard catalog, exported from its registry (B-core B.8, BC2; EP-16; S2502): the docs page's source (BC22).
     "contracts/dashboard-catalog.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--stdout"],

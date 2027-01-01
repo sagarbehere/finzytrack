@@ -456,9 +456,33 @@ def _measures() -> tuple[Entry, ...]:
             " positive, income usually negative (`sign` turns it).",
             "money: flow",
         ),
-        measure("value", "What holdings are worth on a day.", "Units at the last price on or before the day.", "money"),
-        measure("cost", "What you paid for what you still hold.", "The cost the ledger books.", "money"),
-        measure("unrealized_gain", "What holdings are worth less what you paid.", "Value minus cost.", "money"),
+        measure(
+            "value",
+            "What holdings are worth on a day.",
+            "Units at the last price on or before the end of `as_of`, never one dated after today, with that price's"
+            " date (`price_date`, the oldest of the row's). A holding is valued in the currency it was paid in when the"
+            " ledger has a price in it, else at its newest price. With no price at all it counts at cost"
+            " (`valued_at_cost`, and how many of the row's holdings do, `valued_at_cost_count`), and with no cost"
+            " either it has a row in its own commodity; `priced` is false for both. Money is worth its balance, so the"
+            " value of the accounts of kind Assets and Liabilities is net worth. An empty cell: nothing of the row is"
+            " valued in that currency.",
+            "money: value; yes/no: priced, valued_at_cost; number: valued_at_cost_count; date: price_date",
+        ),
+        measure(
+            "cost",
+            "What you paid for what you still hold.",
+            "The cost of the lots still held, as the ledger books it, in the currency paid. Empty when a holding of the"
+            " row has no recorded cost: not known, never 0. Money costs its balance; name the accounts to leave it"
+            " out.",
+            "money: cost",
+        ),
+        measure(
+            "unrealized_gain",
+            "What holdings are worth less what you paid.",
+            "`value` less `cost`, both in one currency. Empty when it is not known for every holding of the row: no"
+            " recorded cost, no price, or a price in another currency than the one paid. Never 0 for that.",
+            "money: unrealized_gain",
+        ),
         measure("budget", "The budgeted amount over a period.", "Budgets spread by day, each pot once.", "money"),
         measure("budget_actual", "What was spent or earned against a budget.", "A budget's own postings.", "money"),
         measure("balance_check", "Balance checks.", "Each account's checks and whether they pass.", "rows"),

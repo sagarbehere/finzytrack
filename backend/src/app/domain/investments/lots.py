@@ -40,7 +40,7 @@ from decimal import Context, Decimal
 
 from app.domain.money import exact_context
 
-__all__ = ["AtCost", "Lot", "lots_of"]
+__all__ = ["AtCost", "Lot", "OpenLots", "lots_of"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +73,18 @@ class Lot:
 type _Key = tuple[str, str, Decimal | None, str | None, date | None, str | None]
 
 
-def lots_of(postings: Iterable[AtCost]) -> tuple[Lot, ...]:
-    """The lots the booked postings at cost leave, added in the order given (the load's). A number that is not a
-    decimal raises `decimal.InvalidOperation`; an infinity or a NaN raises `ValueError`."""
-    exact = exact_context()
-    held: dict[_Key, tuple[Decimal, Decimal | None]] = {}  # the lot's units and its cost as last written
-    for p in postings:
+class OpenLots:
+    """`lots_of`, a posting at a time: a reader of several days adds each day's postings and asks again (S2532)."""
+
+    __slots__ = ("_exact", "_held")
+
+    def __init__(self) -> None:
+        self._exact = exact_context()
+        self._held: dict[_Key, tuple[Decimal, Decimal | None]] = {}  # the lot's units and its cost as last written
+
+    def add(self, p: AtCost) -> int:
+        """Adds one posting, in the load's order: 1 when it opens a lot, -1 when it empties one, else 0."""
+        exact, held = self._exact, self._held
         units = _number(exact, p.units)
         cost = None if p.cost is None else _number(exact, p.cost)
         key: _Key = (p.account, p.commodity, cost, p.cost_currency, p.acquired, p.label)
@@ -86,17 +92,31 @@ def lots_of(postings: Iterable[AtCost]) -> tuple[Lot, ...]:
         if lot is None:
             if units != 0:
                 held[key] = (units, cost)
-            continue
+                return 1
+            return 0
         total = exact.add(lot[0], units)
         if total == 0:
             del held[key]
-        else:
-            held[key] = (total, cost)
-    lots = [
-        Lot(account, commodity, units, cost, currency, acquired, label, _product(exact, units, cost))
-        for (account, commodity, _, currency, acquired, label), (units, cost) in held.items()
-    ]
-    return tuple(sorted(lots, key=_order))
+            return -1
+        held[key] = (total, cost)
+        return 0
+
+    def lots(self) -> tuple[Lot, ...]:
+        """The lots the postings added so far leave."""
+        lots = [
+            Lot(account, commodity, units, cost, currency, acquired, label, _product(self._exact, units, cost))
+            for (account, commodity, _, currency, acquired, label), (units, cost) in self._held.items()
+        ]
+        return tuple(sorted(lots, key=_order))
+
+
+def lots_of(postings: Iterable[AtCost]) -> tuple[Lot, ...]:
+    """The lots the booked postings at cost leave, added in the order given (the load's). A number that is not a
+    decimal raises `decimal.InvalidOperation`; an infinity or a NaN raises `ValueError`."""
+    open_lots = OpenLots()
+    for posting in postings:
+        open_lots.add(posting)
+    return open_lots.lots()
 
 
 def _number(exact: Context, text: str) -> Decimal:

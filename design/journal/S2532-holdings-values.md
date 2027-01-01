@@ -47,3 +47,30 @@
 2. **The cost of several holdings when one has none recorded.** One account holds 10 VTI bought for 1,000 USD and 0.5 BTC with no cost in the ledger. Worth: 31,100 USD. The gain is unknown, never 100. What does the account's *cost* say?
    - **A (recommended, and what is built).** Unknown ("—"), as the gain: 1,000 beside a value of 31,100 reads like a gain of 30,100. By account or holding, each known cost still shows.
    - **B.** 1,000 USD, with a mark that one holding has no recorded cost. More useful for one old holding whose cost is lost, and easier to misread.
+
+## Decisions
+- **The atoms are `app.domain.investments.valuation`** (agent): `Holdings` (the postings of a day, then each holding's parts), `totals` (the aggregate rule) and `money`. `app.measures.holdings` picks the postings and the days and works nothing out, held by `tests/architecture/test_measures_derive_nothing.py`. M1's `investments.values` and `.totals` can call the same three.
+- **Money's value is its balance** (agent): read from `own_figures`, the figure `accounts.balances` gives, not folded a second time.
+- **The lookup has a second question, `PriceIndex.newest_on`** (agent): "the newest price in whatever currency" chooses a price, so it is in `app.domain.prices`. It gives every currency of the newest day; the valuation refuses two (`Undecided`). `price_on` is unchanged. `test_one_price_lookup.py` lists the three new importers.
+- **`lots_of` also a posting at a time** (`OpenLots`, agent): a series adds each period's postings. The sums by currency paid in are kept beside the lots, since walking 27,000 open lots at each of 240 month ends took 18 s and now takes 1.3 s. A lot is reduced at its own cost, so the sums are equal, exactly; the oracle holds it.
+- **A lot's kind of money and a holding's net of 0** (rows 1 and 12) come before any price: an old sale without `{}` does not make every later gain of its account unknown.
+- **Empty and unknown look alike in a cell** (agent): both are null, as the one value shape says; the cost and the gain not known keep their row, and a currency with nothing of the measure asked has none.
+- **Two notes** (agent, from Part A 1 and D6): `NO_PRICE`, already in the registry's list, and `VALUED_AT_COST`, new. Only a step that shows `value` gives them.
+- **The code was written before its tests, not after** (a deviation from PROCESS.md §3.3): the oracle's generator was written from the specs, apart from the code, and none of the tests passes on the base commit, where the three measures are `NOT_BUILT_YET` and the module does not exist.
+- **Not built, because nothing in the spec names it**: a row for each commodity, and holdings without the cash beside them (BL-2550).
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Checks, each with its must-not-pass test (`V` is `tests/domain/test_valuation.py`, `S` is `tests/recipes/test_ledger_values.py`, `O` is `tests/investments/test_valuation_oracle.py`):
+  - 100 USD in a bank stay 100 USD beside a price of USD in INR → `S::test_net_worth_of_the_specs_example`, `test_what_is_money_is_the_mirrors_mark`;
+  - the owner's "2. A" → `V::test_the_currency_paid_in_wins_over_a_newer_price_in_another`, `test_with_prices_only_in_others_the_newest_and_no_gain`, `test_without_a_cost_the_newest_price_and_neither_cost_nor_gain`; two currencies on one day → `V::test_two_currencies_priced_on_the_newest_day_are_not_chosen_between`, `S::test_two_currencies_of_one_day_are_refused_by_name`;
+  - a future price used → `V::test_the_price_is_of_the_day_or_before_never_later_nor_after_today`, `S::test_a_price_after_today_is_never_used_and_later_entries_count_as_a_balances_do`;
+  - an unpriced holding missing or worth 0 → `V::test_with_neither_price_nor_cost_it_is_listed_in_itself`, `S::test_no_price_is_said_and_shown_in_its_own_commodity`; D6 → `S::test_what_is_valued_at_cost_is_marked_and_counted`;
+  - an unknown gain shown as 0, or a partly known one as whole (T11, D23) → `V::test_with_no_price_the_cost_marked_and_the_gain_unknown`, `test_one_cost_not_known_is_a_total_not_known`, `test_the_gain_of_the_currency_paid_in_is_not_whole_without_what_is_valued_elsewhere`, `S::test_a_gain_not_known_has_a_row_and_is_never_0`, `test_a_function_that_adds_gains_says_what_it_leaves_out`;
+  - two figures for one holding and day (M-DP) → `V::test_of_two_prices_of_one_day_the_last_and_one_figure`, `S::test_the_measures_come_in_the_order_written_and_say_the_same_alone`;
+  - M-NC → `V::test_without_a_cost_the_newest_price_and_neither_cost_nor_gain`; units of 0 → `V::test_units_that_come_to_0_are_nothing`;
+  - computed under `app/measures` → `tests/architecture/test_measures_derive_nothing.py` (its limits in its docstring);
+  - values of two days added → `S::test_values_of_different_days_are_never_added`; the stop → `S::test_a_stop_is_seen_while_holdings_and_prices_are_read`.
+- Population: bean-query's `cost()` and `value()` of every holding and balance of the Assets and Liabilities accounts on a hand-written ledger (13 days) and three drawn ones (9 days each); every figure of ours is also the definitions', worked out in the generator, which imports nothing of the product. Counts by kind are in `holding_values.json` and in the report. 160 random steps.
+- New regexes: none. Dependencies: none. Contracts: the catalog's three entries, two issue codes.
+- Stated limits: a total cost (`{{24,980.00 USD}}`) over units that do not divide it is off after 24 decimal places, as its lot is (S3000), so a gain of nothing can be 0.000… with a digit at the end; 2,000 holdings over 988 days take 23 s of the run's 60; a mixed step (`balance` with `value`) has empty cells where a currency has only one of the two, and a function that adds them says that it left them out.
+- For the landing: BL-0652, BL-0208, L5-01, L5.M1, L5.M2 (the seeds' half is B-boards'), the roadmap row.

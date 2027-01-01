@@ -2513,10 +2513,12 @@ def commodities_page(
     return tuple((_text(c), _int(r)) for c, r in rows[:limit]), len(rows) > limit
 
 
-def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:
-    """The mirror's `is_currency` mark of each of `codes` it has a row for (ADR-0025; S2000 round 2: the commodities a
-    pad fills, read on the generation the propose pinned)."""
+def currency_marks(con: sqlite3.Connection, codes: Sequence[str] | None) -> dict[str, bool]:
+    """The mirror's `is_currency` mark of each of `codes` it has a row for, or of every one (None, S2532) (ADR-0025;
+    S2000 round 2: the commodities a pad fills, read on the generation the propose pinned)."""
     require_table(con, "m_commodities")
+    if codes is None:
+        codes = [_text(code) for (code,) in _run(con, "SELECT code FROM m_commodities", ())]
     return _is_currency(con, tuple(dict.fromkeys(codes)))
 
 
@@ -2740,6 +2742,49 @@ def open_meta(con: sqlite3.Connection, keys: Sequence[Named]) -> tuple[Mapping[s
         for found, one in zip(out, _said((meta,), keys), strict=True):
             if one is not None:
                 found[_text(name)] = one
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class DatedUnits:
+    """One posting a holding is made of, and its transaction's date."""
+
+    date: str
+    posting: AtCost
+
+
+_HELD_UNITS: Final = (
+    "SELECT transaction_date, account, currency, amount, cost_amount, cost_currency, cost_date, cost_label"
+    " FROM m_postings WHERE amount IS NOT NULL AND transaction_date <= ?"
+    " AND account IN (SELECT value FROM json_each(?)) AND currency IN (SELECT value FROM json_each(?))"
+    " ORDER BY posting_id"
+)
+
+
+def dated_units(
+    con: sqlite3.Connection, accounts: Sequence[str], codes: Sequence[str], end: str, look: Callable[[], None]
+) -> tuple[DatedUnits, ...]:
+    """Every posting of exactly `accounts` in one of `codes` dated on or before `end`, held at cost or not, in the
+    load's order (S2532; `unit_postings` is the same for one day). `look`, which may raise to end it, is called every
+    `LOOK_EVERY` rows."""
+    require_table(con, "m_postings")
+    params = (end, *(json.dumps(list(names), ensure_ascii=False) for names in (accounts, codes)))
+    out: list[DatedUnits] = []
+    for n, (date, account, code, units, cost, currency, acquired, label) in enumerate(
+        _run(con, _HELD_UNITS, params), start=1
+    ):
+        if n % LOOK_EVERY == 0:
+            look()
+        posting = AtCost(
+            _text(account),
+            _text(code),
+            _amount(units),
+            None if cost is None else _amount(cost),
+            _opt_text(currency),
+            None if acquired is None else _day(acquired),
+            _opt_text(label),
+        )
+        out.append(DatedUnits(_text(date), posting))
     return tuple(out)
 
 

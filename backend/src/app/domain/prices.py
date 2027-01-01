@@ -16,6 +16,12 @@ is the price of one `base` in `quote`:
 - **a direct price is given as written**, 0 or below too; an inverse has 28 digits, half to even, as Beancount's;
 - **no price is None**, never 0.
 
+`newest_on(base, day, is_money)` is for a reader nobody tells the currency (S2532): the prices of the newest day, on or
+before `day`, that the ledger states of `base`, each as `price_on` has it. A line that prices `base` states one, in
+whatever it is written; so does a line that prices money in `base` (`price USD 1 USDT`). One that prices another
+holding in it does not: `price SOL 0.002 BTC` says what a SOL is worth, and nobody holds BTC as 500 SOL. Two of them
+are two currencies priced on one day: which one counts is not chosen here.
+
 **Beancount's `get_price` gives the same but for three differences** (`design/specs/kernel/vectors.md` "Prices in both
 directions"; `tests/domain/test_prices.py` holds each), all in a pair written in both directions, whose two lists it
 merges into one by inverting the shorter:
@@ -29,7 +35,7 @@ from __future__ import annotations
 
 import decimal
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -78,17 +84,21 @@ type _Pairs = dict[tuple[str, str], _Series]
 class PriceIndex:
     """The prices of one generation of the ledger as of `today` (the module's docstring)."""
 
-    __slots__ = ("_direct", "_invertible")
+    __slots__ = ("_direct", "_invertible", "_others")
 
-    def __init__(self, written: Iterable[WrittenPrice], today: date) -> None:
-        """`written` in Beancount's entry order; `today`, the caller's civil day."""
+    def __init__(self, written: Iterable[WrittenPrice], today: date, look: Callable[[], None] | None = None) -> None:
+        """`written` in Beancount's entry order; `today`, the caller's civil day. `look`, which may raise to end it, is
+        called for each pair once they are read."""
         last: dict[tuple[str, str], dict[date, Decimal]] = {}
         for price in written:
             if price.day <= today:
                 last.setdefault((price.base, price.quote), {})[price.day] = price.number
         self._direct: _Pairs = {}
         self._invertible: _Pairs = {}
+        self._others: dict[str, dict[str, None]] | None = None
         for pair, by_day in last.items():
+            if look is not None:
+                look()
             days = sorted(by_day)
             series = _Series(days, [by_day[day] for day in days])
             self._direct[pair] = series
@@ -106,6 +116,32 @@ class PriceIndex:
         if inverse is not None and (direct is None or inverse[0] > direct[0]):
             return Price(_inverted(inverse[1]), inverse[0])
         return None if direct is None else Price(direct[1], direct[0])
+
+    def newest_on(self, base: str, day: date, is_money: Callable[[str], bool]) -> tuple[tuple[str, Price], ...]:
+        """The prices of `base` of the newest day on or before `day`, by currency (the module's docstring); none when
+        the ledger states none."""
+        newest: date | None = None
+        found: list[tuple[str, Price]] = []
+        for quote in self._paired().get(base, ()):
+            if _on(self._direct, (base, quote), day) is None and not is_money(quote):
+                continue
+            price = self.price_on(base, quote, day)
+            if price is None or price.price_date is None or (newest is not None and price.price_date < newest):
+                continue
+            if newest is None or price.price_date > newest:
+                newest, found = price.price_date, []
+            found.append((quote, price))
+        return tuple(sorted(found, key=lambda one: one[0]))
+
+    def _paired(self) -> Mapping[str, Iterable[str]]:
+        """For each commodity, those a price line has it in a pair with, on either side; made at the first use."""
+        if self._others is None:
+            self._others = {}
+            for base, quote in self._direct:
+                if base != quote:
+                    self._others.setdefault(base, {})[quote] = None
+                    self._others.setdefault(quote, {})[base] = None
+        return self._others
 
 
 def _on(pairs: _Pairs, pair: tuple[str, str], day: date) -> tuple[date, Decimal] | None:
