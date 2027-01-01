@@ -359,7 +359,8 @@ function opsOf(page: Page): string[] {
   const seen: string[] = []
   page.on('request', (r) => {
     const op = r.url().split('/ops/')[1]?.split('?')[0]
-    if (op === undefined || !op.startsWith('transactions.')) return
+    // fix round 5 (V5-2): `changes.*` too, so "nothing saved" (no `changes.apply`) is a real check
+    if (op === undefined || !(op.startsWith('transactions.') || op.startsWith('changes.'))) return
     if (op !== 'transactions.drafts.stage') seen.push(op)
     else {
       const body = (r.postDataJSON() ?? {}) as { append?: { action: { kind: string } }[] }
@@ -417,8 +418,9 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('2 steps')
   const first = await refused() // the transaction, never a line (the owner's "2", 2027-01-01)
-  // fix round 4: the grid's active row is the refused one, by the reference the server sends (focus in the grid)
-  // (the Save button was pressed last, so a page that leaves the focus where it was has none in the grid)
+  // fix round 5 (the owner's "2"): nothing moves on its own; the bar's "Show it" makes the refused row the active one
+  await bar.getByRole('button', { name: 'Show it' }).focus()
+  await page.keyboard.press('Enter')
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.closest('tbody')?.textContent ?? ''))
     .toContain(first.slice(11)) // its payee (or narration), after the date
@@ -439,8 +441,7 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   await expect(bar).toContainText('3 steps')
   expect(await refused()).toBe(first)
   // both fixed: the save goes on (the review asks first: the transaction is unbalanced)
-  await grid.locator('[tabindex="0"]').first().focus() // the refused row, made active (its first line) ...
-  await page.keyboard.press('ArrowDown') // ... and its second line
+  await grid.locator('[tabindex="0"]').first().focus() // the active cell: the second line
   await openPosting(page, grid, editor)
   await priceOf(page, editor, '3')
   await page.keyboard.press('Enter')
@@ -541,5 +542,89 @@ test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps t
   await expect(bar).toContainText('1 step')
   // the edit kept once: one stage, one step (a second keep of one edit would stage twice)
   expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
+  await discardDraft(page, bar)
+})
+
+test('[INV-22] [INV-33] S1074 fix round 5: a refusal that arrives while the user types elsewhere moves nothing; "Show it" goes to the exact look-alike row', async ({
+  page,
+  problems,
+}) => {
+  const ops = opsOf(page)
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  const search = page.getByRole('searchbox')
+  // the demo's first two look-alikes on screen (one date, one payee, one narration: two Riverside Books household
+  // items on one day); the second is the one refused
+  const findPair = () =>
+    page.evaluate(() => {
+      const seen = new Map<string, number>()
+      const bodies = [...document.querySelectorAll('[role="grid"] tbody')]
+      for (const [i, b] of bodies.entries()) {
+        const cells = [4, 5, 6].map((c) => b.querySelector(`tr > [aria-colindex="${String(c)}"]`)?.textContent ?? '')
+        const k = cells.join('|')
+        const first = seen.get(k)
+        if (first !== undefined && cells.every((c) => c !== '')) return { first, second: i, key: k }
+        seen.set(k, i)
+      }
+      return null
+    })
+  await expect.poll(findPair, { timeout: 15_000 }).not.toBeNull()
+  const pair = await findPair()
+  const { first: otherAt, second: refusedAt, key } = pair as { first: number; second: number; key: string }
+  const [date = '', payee = ''] = key.split('|')
+  const rowAt = (i: number) => grid.locator('tbody').nth(i)
+  const looks = grid.locator('tbody').filter({ hasText: payee }).filter({ hasText: date })
+  const activeIndex = () =>
+    page.evaluate(() => {
+      const b = document.activeElement?.closest('tbody')
+      return b ? [...document.querySelectorAll('[role="grid"] tbody')].indexOf(b) : -1
+    })
+  await rowAt(refusedAt).locator('td').first().click()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '-2')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  // the propose held until the user is typing in the search box (RT5-P1, V5-C)
+  let release: (() => void) | null = null
+  await page.route('**/ops/transactions.propose_changes', async (route) => {
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await route.fallback()
+  })
+  await bar.getByRole('button', { name: /^Save/ }).click()
+  await expect.poll(() => release !== null, { timeout: 15_000 }).toBe(true)
+  await search.focus()
+  await page.keyboard.type('Riv')
+  ;(release as unknown as () => void)()
+  await expect(bar).toContainText(`Not saved. ${date} ${payee}: `, { timeout: 30_000 })
+  // must not pass: the refusal takes the focus, or the keys typed next go anywhere but the search box
+  await expect(search).toBeFocused()
+  await page.keyboard.type('er')
+  await expect(search).toHaveValue('River')
+  await expect(bar).toContainText('1 step')
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
+  expect(ops).not.toContain('changes.apply')
+  await page.unroute('**/ops/transactions.propose_changes')
+  await search.fill('')
+  await expect(looks).not.toHaveCount(0)
+  // "Show it", by the keyboard, from the other look-alike: the refused row by its exact reference
+  await rowAt(otherAt).locator('td').first().click()
+  expect(await activeIndex()).not.toBe(refusedAt)
+  await bar.getByRole('button', { name: 'Show it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(activeIndex).toBe(refusedAt)
+  // a row the filters hide: "Show it" says so, and nothing moves
+  await search.fill('Utilities:Water')
+  await expect(looks).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect(page.getByText('That transaction is not in the rows shown.', { exact: false })).toBeVisible()
+  await search.fill('')
+  await expect(looks).not.toHaveCount(0)
+  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
+  problems.length = 0
   await discardDraft(page, bar)
 })

@@ -95,6 +95,9 @@ function sidecar(server: ListServer) {
     /** S1074 fix round 3: the next propose refused at the transaction of the draft's first step of this action kind,
      * named as the server names it (`TRANSACTION_NOT_READ {transaction}`). */
     refuseAt: null as { kind: string; noTarget?: boolean } | null,
+    /** S1074 fix round 5: the next propose waits for `releasePropose()`. */
+    holdPropose: false,
+    releasePropose: null as (() => void) | null,
   }
   const meta = () => ({
     request_id: 'invented',
@@ -197,6 +200,12 @@ function sidecar(server: ListServer) {
           s.draft = null
           return ok({ last_save: 'none' })
         case 'transactions.propose_changes': {
+          if (s.holdPropose) {
+            s.holdPropose = false
+            await new Promise<void>((resolve) => {
+              s.releasePropose = resolve
+            })
+          }
           if (d === null || d.revision !== body['expected_revision']) return refused('DRAFT_STALE')
           const at = s.refuseAt
           const bad = at === null ? undefined : d.steps.find((x) => (x['action'] as { kind: string }).kind === at.kind)
@@ -753,7 +762,7 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     expect(side.plans.size).toBe(1)
   })
 
-  it('must not pass (RT4-1): of two rows with one date and payee, the one marked is not the refused one', async () => {
+  it('must not pass (RT4-1, fix round 5): of two rows with one date and payee, "Show it" marks another, or the refusal moves the focus on its own', async () => {
     const { w, side, listed } = await page()
     const rows = (await listed()) as { id: string; date?: string; payee?: string | null; narration?: string }[]
     const seen = new Map<string, number>()
@@ -778,7 +787,15 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     await pressSave()
     await until(() => text(w).includes('Not saved.'))
     await settle()
-    // the words fit both rows; the active row is the one the server named, by its exact reference
+    // fix round 5 (the owner's "2"): nothing moves on its own
+    expect(document.activeElement?.closest('tbody')?.textContent).toContain(`Invented transaction ${String(nOf(a))}`)
+    // the words fit both rows; "Show it" makes the one the server named the active row, by its exact reference
+    const show = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (x) => x.textContent.trim() === 'Show it',
+    )
+    expect(show).toBeDefined()
+    show?.click()
+    await settle()
     const active = document.activeElement?.closest('tbody')
     expect(active?.textContent).toContain(`Invented transaction ${String(nOf(b))}`)
     expect(active?.textContent).not.toContain(`Invented transaction ${String(nOf(a))}`)
@@ -797,6 +814,27 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     expect(text(w)).not.toMatch(/Not saved\. \d{4}-\d{2}-\d{2}/)
     // the server's refusal itself on the app's error path (a toast with its words), never a crash of the window's own
     expect(sink?.notices.value.map((x) => [x.error.code, x.presentation])).toEqual([['TRANSACTION_NOT_READ', 'toast']])
+    expect(side.draft?.steps).toHaveLength(1)
+  })
+
+  it('must not pass (RT5-1): a refusal arriving while the user types in another row moves the focus or changes the draft', async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    side.holdPropose = true
+    await pressSave()
+    await until(() => side.releasePropose !== null)
+    await typeInto(12, 'Corn') // another row's payee, the editor open
+    const box = editor()
+    const staged = stages(side).length
+    side.releasePropose?.()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+    expect(document.activeElement).toBe(box)
+    expect(box?.value).toBe('Corn')
+    expect(stages(side).length).toBe(staged)
     expect(side.draft?.steps).toHaveLength(1)
   })
 

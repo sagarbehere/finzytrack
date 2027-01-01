@@ -71,6 +71,8 @@ const UNSETTLED_DRAFT =
   'changes again.'
 const SAVING = 'Saving…'
 const CHECKING = 'Checking the last save…'
+/** "Show it" on a refused transaction the grid does not hold (filtered out, searched away, not loaded; fix round 5). */
+const NOT_SHOWN = 'That transaction is not in the rows shown. Clear the search or filters to see it.'
 /** R2-T6: Discard… while a save's outcome is unknown. */
 const keptWords = (n: number): string =>
   `${formatCount(n)} ${n === 1 ? 'step is' : 'steps are'} kept until Finzytrack knows whether ${n === 1 ? 'it was' : 'they were'} saved.`
@@ -157,9 +159,10 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
-    /** S1074 fix round 4 (the owner's "2", 2027-01-01): the refused transaction's row made the active one, by the
-     * reference the server sends, when the grid holds it (the words alone otherwise). */
-    readonly reveal?: (target: { readonly id: string; readonly content_hash: string }) => void
+    /** S1074 fix round 5 (the owner's "2", 2027-01-01): the refused transaction's row made the active one, by the
+     * reference the server sends, when the user presses the bar's "Show it" (never on its own: the user may be typing
+     * elsewhere when the refusal arrives, RT5-1); false when the grid does not hold the row. */
+    readonly reveal?: (target: { readonly id: string; readonly content_hash: string }) => Promise<boolean>
   },
 ): DraftSave {
   const api = useApi()
@@ -176,9 +179,13 @@ export function useDraftSave(
   /** The plan just proposed: its `targets` pair each held row with the entry the save makes of it (the server's pairs
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
-  /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words, while the draft is
-   * unchanged. */
-  const refusedSave = shallowRef<{ text: string; draft: Draft } | null>(null)
+  /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words and the transaction's
+   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged. */
+  const refusedSave = shallowRef<{
+    text: string
+    draft: Draft
+    target: { readonly id: string; readonly content_hash: string }
+  } | null>(null)
   const refusedNow = (): string | null => {
     const r = refusedSave.value
     return r !== null && r.draft === kept.state.value.draft ? r.text : null
@@ -215,8 +222,11 @@ export function useDraftSave(
         if (!(e instanceof AppError) || e.code !== 'TRANSACTION_NOT_READ') throw e
         const named = transactionOf(e.details)
         if (named === null) throw e
-        refusedSave.value = { text: refusedSaveWords(named, e.message), draft: kept.state.value.draft }
-        page.reveal?.(named.target)
+        refusedSave.value = {
+          text: refusedSaveWords(named, e.message),
+          draft: kept.state.value.draft,
+          target: named.target,
+        }
         throw clientError('CLIENT_ABORTED')
       }
     },
@@ -378,15 +388,31 @@ export function useDraftSave(
       discardDisabled: discardDisabled.value,
       status: st?.text ?? null,
       statusTone: st?.tone ?? 'muted',
-      action:
-        st?.tone === 'warning' && st.text !== refusedNow()
-          ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
-          : null,
+      action: actionOf(st),
       showChanges: page.showChanges?.value ?? false,
       draftOnly:
         (page.hidden?.value ?? 0) > 0 || page.draftOnly?.value === true ? page.draftOnly?.value === true : undefined,
     }
   })
+
+  /** The status line's action: "Show it" on a refused save's words (fix round 5, the owner's "2": the user moves to
+   * the row, nothing moves on its own), "Open in Activity" on any other warning. */
+  function actionOf(
+    st: { readonly text: string; readonly tone: string } | null,
+  ): { readonly label: string; readonly run: () => void } | null {
+    if (st?.tone !== 'warning') return null
+    const refused = refusedSave.value
+    if (st.text !== refusedNow()) return { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
+    const reveal = page.reveal
+    if (refused === null || reveal === undefined) return null
+    return {
+      label: 'Show it',
+      run: () =>
+        void reveal(refused.target).then((shown) => {
+          if (!shown) showToast({ tone: 'info', title: NOT_SHOWN })
+        }),
+    }
+  }
 
   function save(): void {
     const why = saveDisabled.value

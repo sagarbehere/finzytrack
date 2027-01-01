@@ -6,8 +6,9 @@
 // yet", with "3 steps" a button whose popover lists the steps newest first, each with its own Undo, R2-D16), then
 // Show changes (when the page offers it), Discard…, Review… and Save with its keys ("Save 42 transactions ⌘S", the
 // label the page gives). One status line under it ("Saving…", "Checking the last save…", the unknown outcome's words,
-// R2-D21) with an optional action (Open in Activity). A control that cannot act now is disabled with its reason said
-// on screen (never hover-only, R2-D26) and named by `aria-describedby`. S1073: an optional line about the whole draft
+// R2-D21) with an optional action (Open in Activity; a refused save's "Show it", S1074 fix round 5). A control
+// that cannot act now is disabled with its reason said on screen (never hover-only, R2-D26) and named by
+// `aria-describedby`. S1073: an optional line about the whole draft
 // (`notice`, R2-D11's "cannot be saved to this ledger yet"), under the draft's line.
 import { computed, useId } from 'vue'
 

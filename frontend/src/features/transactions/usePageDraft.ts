@@ -77,9 +77,9 @@ export function usePageDraft(
     undoLast: () => {
       undoLast()
     },
-    // S1074 fix round 4: a refused save's transaction made the active row, by its exact reference (two rows may share a
-    // date and payee); one the grid does not hold keeps the words alone
-    reveal: (target) => void page.table()?.activateBlock(rowKey(target)),
+    // S1074 fix rounds 4 and 5: the bar's "Show it" makes a refused save's transaction the active row, by its exact
+    // reference (two rows may share a date and payee); false for one the grid does not hold
+    reveal: (target) => page.table()?.activateBlock(rowKey(target)) ?? Promise.resolve(false),
   })
   const draft = computed(() => draftSave.state.value.draft)
 
