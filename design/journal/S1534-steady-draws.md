@@ -47,7 +47,7 @@
   | head | 71 / 74 / 26 | 71 / 74 / 26 |
 
   Now the two columns agree in all counters compared (these, five others and the six lowest of `REACHED`). At head 24 other seeds all pass; the lowest count of any item of `REACHED` is 7 (`keep:Done`), of `mirror_stale` 11. Before `confirm` previewed by itself, one seed in 20 reached that rule once.
-- **What is lost.** One run of every property test on the base, counting the drawn values that only a local module gave:
+- **What is lost.** One run of the property tests on the base, counting the drawn values that only a local module gave (the backend's run was cut near its end, before `test_email_hostile.py`'s two: by their source, one draws from a named alphabet, the other positions, byte values and named pieces):
   - engine: 0.7 % of the model's draws (91 of 13,729), 0.6 % of the producers' property (33 of 5,957), about 1 % of the fingerprint properties' (43 of 4,873), at most 9 in any other;
   - backend: 1.8 % of the trail's guard rows (70 of 3,912), 5 % of the log tail's (22 of 444), 2.5 % of one old-XLS test's (25 of 999), 0.8 % of the rule model's (27 of 3,262), at most 18 in any other; none in the supervision, queue, undo and match walks.
   - The pool is 1,322 literals of the engine and 5,886 of the backend, so a given literal came up about never; what came was noise ("lifespan", "lawngreen", 847).
