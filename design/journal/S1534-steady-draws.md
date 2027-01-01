@@ -70,7 +70,8 @@
 ## Decisions, fix round 1
 - "The swap is still pending" is read from what the engine did, not from the fake's folder: under a missing sync the folder stays unsynced for ever, so its state would excuse the fault. A swap's next effect is its folder's sync (§6.1 step 8.3, §8.1 step 3), in the save and in recovery, so one effect later an undone swap is the engine's fault (agent, 2027-01-02).
 - "Resolved" now asks the pre bytes of an edited file too (an edit in place stops the try, §8.1), and Keep's "done" a `.kept` record: the old model caught these two faults only through gap 2 (agent, 2027-01-02).
-- `confirm` no longer confirms its own preview: with no plan it previews one and leaves it, so `rule:confirm` and `confirm:plan_held` count held plans only. Counted apart but confirmed at once, held plans came down to 1 in one seed of 24; now 31 is the lowest (agent, 2027-01-02).
+- `confirm` no longer confirms its own preview: with no plan it previews one and leaves it, so `rule:confirm` and `confirm:plan_held` count held plans only. Counted apart but confirmed at once, held plans came down to 1 in one seed of 24; now 29 is the lowest of 48 (agent, 2027-01-02).
+- **A fifth gap, found by seed 12 of this round**: the save syncs a file's data before its journal, so an unsynced edit made before the save is durable from then on; the model still held the older bytes, and after a later unsynced edit it refused the save's own pre bytes. Round 0's loose rule hid it. `Ref.unsynced` is now read again at each edit (`test_a_save_flushes_an_unsynced_edit_it_builds_on`) (agent, 2027-01-02).
 - The walk over a save's steps is in the suite: the bounded run of one set of draws caught a fault and the next missed it (`save_close_not_synced`, `save_landed_on_error`, `save_rollback_none_says_notsaved`) (agent, 2027-01-02).
 - New rule `keep_an_edited_save`: a Keep that syncs nothing was missed by one run of other draws, and `keep:Done` came down to 7 (agent, 2027-01-02).
 
@@ -102,9 +103,9 @@
 - Planted in the suite: the two missing folder syncs, the edit deleted at a temp name, resolved over an edited file, Keep's false "done" (`test_the_model_fails_...`), each beside its clean walk or Keep test.
 - Must-not-pass of F2's rule: an edit of any other bytes stays the editor's (`test_the_model_fails_a_recovery_that_resolves_over_an_edited_file`, `test_keep_on_an_edited_unfinished_save_always_settles_it`).
 - A recovery cut at each of its steps, then an edit, every power loss and a second recovery (1,744 sequences, a script of this round): the clean engine holds.
-- 24 other seeds pass on the clean engine; the lowest counts of `REACHED` are `mirror_stale` 14 and `rule:crash_loading_rebuild` 18, held plans 31, `keep:Done` above both.
+- 48 other seeds of the bounded run pass on the clean engine; the lowest counts of any item of `REACHED` are `mirror_stale` 14, `rule:crash_loading_rebuild` 18 and, for plans held, 29.
 - Limit: the model covers volumes with the swap only (BL-1580).
 
 ## Retro
-- Build ~100 min, fix ~90 min, 1 verifier round, findings 0H/3M/1L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit.
+- Build ~100 min, fix ~150 min, 1 verifier round, findings 0H/3M/1L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit.
 - For the owner: test runs now draw the same cases whatever else is loaded, so a red no longer appears because an unrelated file was added.

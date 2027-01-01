@@ -1026,7 +1026,8 @@ class WriteSequence(RuleBasedStateMachine):
             ref.unsynced.pop(path, None)
         else:
             fs.outside_write_unsynced(path, new)
-            ref.unsynced.setdefault(path, synced if synced is not None else b"")
+            # what its last sync left: an earlier unsynced edit's bytes, once a save flushed them as its pre bytes
+            ref.unsynced[path] = synced if synced is not None else b""
         ref.apply(path, new, plus, minus)
         ref.saved_post.pop(path, None)
         self._same_bytes(path)
@@ -1946,6 +1947,29 @@ def test_the_model_fails_a_keep_that_says_done_and_leaves_the_record_open(monkey
     monkeypatch.setattr(ra, "keep", keep)
     with pytest.raises(AssertionError, match="Keep said done"):
         m.keep()
+
+
+def test_a_save_flushes_an_unsynced_edit_it_builds_on() -> None:
+    """S1534 fix round 1 (a run of other draws): the save syncs the file's data before its journal (engine-jobs §6.1),
+    so an unsynced edit made before it is its durable pre bytes, which a power loss may leave in place of a later
+    unsynced edit."""
+    for pick in itertools.count():
+        m = booted()
+        m.do_outside_edit(TX, "comment", 0, SPARE, durable=False)
+        m.do_open(None)
+        m.do_preview("insert", 0, SPARE, None)
+        m.do_confirm((ONCE_JOURNAL_OPEN, False))
+        pend = m.ref.pending
+        assert pend is not None
+        m.edit_unfinished("comment", 0, SPARE, durable=False)
+        states = list(m.fs.power_loss_states())
+        assert any(s.file(TX) == pend.files[TX][0] for s in states)
+        m.power_loss(pick)
+        m.check_all()
+        m.recover(then_keep=True)
+        m.check_all()
+        if pick + 1 == len(states):
+            break
 
 
 def test_a_token_preview_passes_over_an_account_an_edit_s_tear_cut_short() -> None:
