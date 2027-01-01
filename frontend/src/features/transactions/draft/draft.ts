@@ -315,6 +315,17 @@ export function basesOn(draft: Draft, key: RowKey): readonly string[] {
   return [...out]
 }
 
+/** S1078 (BL-1201; the owner's "2", 2027-01-01): what the draft does to row `key`, as one value: each step that can
+ * change it (its hand steps and every scope step, after `drop_mine`), with the key digest it holds the row at (after
+ * `rebase`; a scope step's exclusion of the row). Equal while that row's steps are unchanged, whatever other rows'
+ * steps do; null when no step reaches the row by its reference (an added transaction). */
+export function stepsOnRow(draft: Draft, key: RowKey): string | null {
+  const parts = [...handStepsOn(draft, key), ...scopeSteps(draft)].map(
+    (e) => `${e.step.id}@${targetOn(e, key)?.key_digest ?? ''}`,
+  )
+  return parts.length === 0 ? null : parts.join(' ')
+}
+
 /** Whether the row changed elsewhere since the user's steps read it (Δ11; I2): the list brings it with another key
  * digest than a hand step's base, or than the base of its exclusion from a scope step (the save refuses both,
  * `TARGET_CHANGED`; a rebase settles both). A row with no key digest now (no file holds it any more: a plugin's) is

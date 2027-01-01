@@ -29,6 +29,7 @@ import {
   rebase,
   ROW_TWICE,
   rowKey,
+  stepsOnRow,
   undo,
   undoable,
   undoLast,
@@ -464,5 +465,36 @@ describe('undo of a step (Δ4)', () => {
     )
     d = hand(d, 's1', [block(1)], PAYEE)
     expect(undoable(d, 'a').ok).toBe(true)
+  })
+})
+
+// S1078 (BL-1201; the owner's "2", 2027-01-01): a refused save's words last while the refused row's steps are unchanged
+describe('what the draft does to one row (stepsOnRow)', () => {
+  const k1 = rowKey(block(1))
+  it('must not pass: a step on another row changes the value; one on the row, a scope step, a drop or a rebase of the row does not', () => {
+    const d = hand(EMPTY_DRAFT, 's1', [block(1)], PAYEE)
+    const at = stepsOnRow(d, k1)
+    expect(at).not.toBeNull()
+    const other = hand(d, 's2', [block(2)], NARRATION)
+    expect(stepsOnRow(other, k1)).toBe(at)
+    expect(
+      stepsOnRow(
+        ok(rebase(other, { id: 'r', label: '', ambiguous: nowhere, blocks: [changed(block(2), 'e2')] }).made),
+        k1,
+      ),
+    ).toBe(at)
+    expect(stepsOnRow(hand(d, 's3', [block(1)], NARRATION), k1)).not.toBe(at)
+    expect(stepsOnRow(ok(addScopeStep(d, { id: 's4', label: '', scope: SCOPE, action: NARRATION })), k1)).not.toBe(at)
+    expect(stepsOnRow(ok(dropMine(d, { id: 'x', label: '', rows: [held(1)] })), k1)).not.toBe(at)
+    expect(
+      stepsOnRow(ok(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e1')] }).made), k1),
+    ).not.toBe(at)
+    expect(stepsOnRow(ok(undo(hand(d, 's5', [block(1), block(2)], NARRATION), 's5')), k1)).toBe(at)
+    expect(stepsOnRow(ok(undo(d, 's1')), k1)).toBeNull()
+  })
+
+  it('a row no step names by its reference and no scope step: null (the page then reads the whole draft)', () => {
+    expect(stepsOnRow(hand(EMPTY_DRAFT, 's1', [block(2)], PAYEE), k1)).toBeNull()
+    expect(stepsOnRow(EMPTY_DRAFT, k1)).toBeNull()
   })
 })

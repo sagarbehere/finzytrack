@@ -135,7 +135,6 @@ const CLEAR = { text: keysText(KEYS.table.clear, port.apple), aria: ariaKeys(KEY
 const bar = useTemplateRef<{ focusText(): void }>('bar')
 const table = useTemplateRef<
   TableFocus & {
-    activeCell(): HTMLElement | null
     selectAll(): void
     clearSelection(): void
     copy(): Promise<void>
@@ -397,6 +396,7 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
       @save="draftSave.save"
       @review="draftSave.review"
       @discard="() => void draftSave.discard()"
+      @focus-lost="() => void draftSave.focusLost()"
       @undo="draftSave.undoStep"
       @toggle-changes="showChanges = !showChanges"
       @toggle-draft-only="draftOnly = !draftOnly"

@@ -21,9 +21,13 @@ const H = vi.hoisted(() => ({
   flows: [] as unknown[],
   settle: [] as (string | { last_save: string })[],
   discardCode: null as string | null,
+  /** S1078: the discard's answer waits for this, when set. */
+  discardGate: null as Promise<void> | null,
   noDraft: false,
   damaged: false,
   asked: [] as { body?: string }[],
+  /** S1078: the last question's focus return. */
+  returnFocus: null as (() => HTMLElement | null) | null,
   toasts: [] as string[],
   /** S1074 fix round 5: the propose's answer (a refusal), or none (it never answers). */
   propose: null as AppError | null,
@@ -74,6 +78,10 @@ vi.mock('../../../../../src/api/client', () => ({
         if (typeof a === 'string') return Promise.reject(refusal(a))
         return Promise.resolve({ data: { last_save: a.last_save, revision: a.last_save === 'saved' ? null : H.rev } })
       }
+      if (op.endsWith('discard') && H.discardGate !== null) {
+        const gate = H.discardGate
+        return gate.then(() => ({ data: { last_save: 'none' } }))
+      }
       if (op.endsWith('discard'))
         return H.discardCode === null
           ? Promise.resolve({ data: { last_save: 'unknown' } })
@@ -92,8 +100,9 @@ vi.mock('../../../../../src/components/app/useToasts', () => ({
   showToast: (t: { title: string }) => H.toasts.push(t.title),
 }))
 vi.mock('../../../../../src/components/app/useConfirm', () => ({
-  useConfirm: () => (o: { body?: string }) => {
+  useConfirm: () => (o: { body?: string }, ask?: { returnFocus?: () => HTMLElement | null }) => {
     H.asked.push(o)
+    H.returnFocus = ask?.returnFocus ?? null
     return Promise.resolve(true)
   },
 }))
@@ -144,6 +153,7 @@ const settles = () => H.calls.filter((c) => c.op.endsWith('settle')).length
 beforeEach(() => {
   H.settle = []
   H.discardCode = null
+  H.discardGate = null
   H.noDraft = false
   H.damaged = false
   H.toasts = []
@@ -193,6 +203,82 @@ describe('[CAP-TXN-SAVE] Discard… words per state (round 1, V5, RT-F)', () => 
     const a = await page('ws-held-discard')
     await expect(a.ds().discard()).resolves.toBeUndefined()
     expect(H.toasts).toContain('A save is running. Wait for it to finish.')
+  })
+})
+
+describe('[CAP-TXN-SAVE] [INV-22] S1078 (BL-1199; EP-33): one request at a time while a discard waits', () => {
+  it('must not pass: Save, Review… or Discard… can act while the discard waits (each disabled with its reason)', async () => {
+    const { DISCARDING } = await import('../../../../../src/features/transactions/draft/keptStore')
+    let open = (): void => undefined
+    H.discardGate = new Promise<void>((r) => {
+      open = r
+    })
+    const a = await page('ws-discarding')
+    const asked = H.asked.length
+    const sent = H.calls.filter((c) => c.op.endsWith('discard')).length
+    const done = a.ds().discard()
+    await flushPromises()
+    expect(a.ds().saveDisabled.value).toBe(DISCARDING)
+    expect(a.ds().reviewDisabled.value).toBe(DISCARDING)
+    expect(a.ds().discardDisabled.value).toBe(DISCARDING)
+    expect(a.ds().bar.value?.saveDisabled).toBe(DISCARDING)
+    await a.ds().discard() // a second press asks nothing and sends nothing
+    expect(H.asked.length).toBe(asked + 1)
+    expect(H.calls.filter((c) => c.op.endsWith('discard')).length).toBe(sent + 1)
+    open()
+    await done
+    await flushPromises()
+    expect(a.ds().bar.value).toBeNull()
+    expect(a.ds().discardDisabled.value).toBeNull()
+  })
+})
+
+describe('[CAP-TXN-SAVE] [INV-33] S1078 (BL-1202): the focus when the bar goes', () => {
+  function home() {
+    const cell = document.createElement('td')
+    const moved: string[] = []
+    return {
+      cell,
+      moved,
+      home: {
+        cell: () => cell,
+        focus: () => {
+          moved.push('home')
+          return Promise.resolve()
+        },
+      },
+    }
+  }
+
+  it('must not pass: the bar gone from under the focus moves a focus something else took meanwhile', async () => {
+    const h1 = home()
+    const a = await page('ws-focus-taken', { home: h1.home })
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus() // e.g. a dialog the same change opened
+    await a.ds().focusLost()
+    expect(h1.moved).toEqual([])
+    input.remove()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await a.ds().focusLost() // the focus on nothing: to the grid's active cell
+    expect(h1.moved).toEqual(['home'])
+  })
+
+  it('must not pass: "Discard the draft?" closing after the draft ended returns the focus to a button gone', async () => {
+    const h1 = home()
+    let open = (): void => undefined
+    H.discardGate = new Promise<void>((r) => {
+      open = r
+    })
+    const a = await page('ws-discard-return', { home: h1.home })
+    const done = a.ds().discard()
+    await flushPromises()
+    expect(H.returnFocus?.()).toBeNull() // the bar is still there: back to Discard… as usual
+    open()
+    await done
+    await flushPromises()
+    expect(a.ds().bar.value).toBeNull()
+    expect(H.returnFocus?.()).toBe(h1.cell) // the bar gone first: the grid's active cell
   })
 })
 

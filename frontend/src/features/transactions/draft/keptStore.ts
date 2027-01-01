@@ -18,6 +18,13 @@
 //   good: Discard… is the way out (the owner's accepted cost).
 // - **Read back on open** (`load`): every page of the kept draft, each step decoded whole (`decodeStep`), then the
 //   settle before any step unlocks or leaves ("the held outcome read first").
+// - **Discard… waits its turn** (S1078, BL-1199; EP-33: one request at a time per draft, the server asked again, never
+//   inferred): while it runs no call starts and a step, an Undo or a save is refused (`DISCARDING`); it waits for the
+//   stage (or settle) in flight, then ends the draft the server holds. With no draft id after that (the first stage's
+//   answer lost), the first stage is sent again with its own request id: the server answers a repeat with its first
+//   answer, the draft's id, in the creation turn behind a create still under way (a read of the draft takes no turn,
+//   so it could run before that create). `DRAFTS_FULL` says the create is in no open draft: nothing to end. Any other
+//   failure refuses the discard and keeps the draft here.
 // One store per workspace for the window's life (`keptDraftFor`), so a save's settle and the steps made during it
 // outlive the page (leaving never asks, J-D2). Memory: the steps and the calls not yet answered (INV-10).
 import { shallowRef, type ShallowRef } from 'vue'
@@ -55,6 +62,7 @@ export const SETTLED_ELSEWHERE =
   'Your draft was settled in another window, so Finzytrack cannot tell here whether the steps it sent were saved. ' +
   'Check Activity.'
 export const UNREADABLE = 'Your kept draft cannot be read by this version of Finzytrack. Discard it to start again.'
+export const DISCARDING = 'Finzytrack is discarding your draft.'
 const NOTHING_TO_SAVE = 'The draft has no changes to save.'
 
 type KeptPhase = 'loading' | 'checking' | 'ready' | 'unsettled' | 'unreadable'
@@ -71,6 +79,8 @@ export interface KeptState {
   /** Calls not yet answered (steps made and Undos), each a change the disk does not hold yet. */
   readonly unkept: number
   readonly problem: string | null
+  /** A discard waits for its turn or its answer (S1078): nothing else changes the draft meanwhile. */
+  readonly discarding: boolean
 }
 
 type Call =
@@ -93,7 +103,8 @@ export interface KeptDraft {
   settle(): Promise<void>
   /** A page opened, or a save's flow ended while its page was gone: settle when steps are locked (round 1, V1). */
   ensureSettled(): void
-  /** Discard… : the draft ended on the server and here; its answer's `last_save`. */
+  /** Discard… : after the call in flight, the draft the server holds ended there and here; its answer's `last_save`.
+   * A second call while one runs is that one. Throws when the server could not be reached (the draft stays). */
   discard(): Promise<DraftDiscarded['last_save']>
   /** Discard… while a save's outcome is unknown (R2-T6): only the steps not sent leave; how many. */
   dropUnsent(): number
@@ -111,6 +122,7 @@ const EMPTY: KeptState = {
   unstaged: [],
   unkept: 0,
   problem: null,
+  discarding: false,
 }
 
 const without = (d: Draft, ids: ReadonlySet<string>): Draft => ({
@@ -137,18 +149,27 @@ export function createKeptDraft(
   const state = shallowRef<KeptState>(EMPTY)
   let calls: Call[] = []
   let inFlight: Call | null = null
+  /** The request ids of the stages sent whose answer never came (a lost connection, not a refusal): each may be on the
+   * server, so it is sent again, never dropped here alone (S1078). */
+  const unsure = new Set<string>()
   let flushing: Promise<void> | null = null
   let settling: Promise<void> | null = null
   let settleRid: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  let ending: Promise<DraftDiscarded['last_save']> | null = null
 
   const set = (patch: Partial<KeptState>): void => {
-    const unstaged = calls.flatMap((c) => (c.kind === 'append' ? [c.step.id] : []))
-    state.value = { ...state.value, ...patch, unstaged, unkept: calls.length }
+    const next = { ...state.value, ...patch }
+    const inDraft = new Set(next.draft.steps.map((x) => x.id))
+    // a step undone whose stage is sent again before its removal (S1078) is not a step of the draft
+    const unstaged = calls.flatMap((c) => (c.kind === 'append' && inDraft.has(c.step.id) ? [c.step.id] : []))
+    state.value = { ...next, unstaged, unkept: calls.length }
     setUnkeptEdits(flagKey, calls.length > 0) // an Undo not kept counts too (round 1, RT-A)
+    const live = new Set(calls.map((c) => c.rid))
+    for (const rid of unsure) if (!live.has(rid)) unsure.delete(rid) // INV-10: only the calls still held
   }
-  const locked = (): boolean => state.value.sent.size > 0 || state.value.phase !== 'ready'
+  const locked = (): boolean => state.value.sent.size > 0 || state.value.phase !== 'ready' || ending !== null
 
   async function send(call: Call): Promise<void> {
     const s = state.value
@@ -184,6 +205,8 @@ export function createKeptDraft(
           void settle()
           return
         }
+        // no answer (not the server's refusal, nor one refused before it was sent): it may have been applied
+        if (!(e instanceof SaveRefused) && !(e instanceof AppError && isServerCode(e.code))) unsure.add(call.rid)
         set({ problem: NOT_KEPT })
         return
       } finally {
@@ -350,6 +373,39 @@ export function createKeptDraft(
     await flush()
   }
 
+  /** The discard's turn (the module's comment): what is in flight answered first, then the server's draft ended. */
+  async function end(): Promise<DraftDiscarded['last_save']> {
+    set({ discarding: true })
+    // one request at a time: no call starts now (`locked`), so this waits only for those already sent
+    while (flushing !== null || settling !== null)
+      await (flushing ?? settling)?.then(
+        () => undefined,
+        () => undefined, // a failed read after a stale stage: the discard still asks the server below
+      )
+    const draftId = state.value.draftId ?? (await firstDraft())
+    let last: DraftDiscarded['last_save'] = 'none'
+    if (draftId !== null) last = (await io.discard({ request_id: newId(), draft_id: draftId })).last_save
+    calls = []
+    clearTimeout(timer)
+    set({ ...EMPTY })
+    return last
+  }
+
+  /** The draft the window's first stage made, by that stage's repeat (its own request id), or null when it made
+   * none: never sent (it does not encode), or `DRAFTS_FULL` (the create is in no open draft of the window). */
+  async function firstDraft(): Promise<string | null> {
+    const first = calls.find((c): c is Extract<Call, { kind: 'append' }> => c.kind === 'append')
+    if (first === undefined) return null
+    const encoded = encodeStep(first.step)
+    if (!encoded.ok) return null
+    try {
+      return (await io.stage({ request_id: first.rid, append: [encoded.input], remove: [] })).draft_id
+    } catch (e) {
+      if (codeOf(e) === 'DRAFTS_FULL') return null
+      throw e
+    }
+  }
+
   function settle(): Promise<void> {
     settling ??= ask().finally(() => {
       settling = null
@@ -367,6 +423,7 @@ export function createKeptDraft(
       if (state.value.sent.size > 0 && (phase === 'ready' || phase === 'checking')) void settle()
     },
     make(build) {
+      if (ending !== null) return DISCARDING
       if (state.value.phase === 'loading' || state.value.phase === 'unreadable') return state.value.problem ?? LOCKED
       const id = `${newId()}.0`
       const made = build(state.value.draft, id)
@@ -377,19 +434,25 @@ export function createKeptDraft(
       return null
     },
     undoStep(id) {
+      if (ending !== null) return DISCARDING
       if (state.value.sent.has(id)) return LOCKED
       const made = undo(state.value.draft, id)
       if (!made.ok) return made.why
       const pending = calls.find((c) => c.kind === 'append' && c.step.id === id)
-      if (pending !== undefined && pending !== inFlight) calls = calls.filter((c) => c !== pending)
+      // S1078: a stage sent whose answer never came may be on the server: it is sent again (a repeat answered once),
+      // then removed, as one in flight is; only a stage never sent is dropped here alone
+      if (pending !== undefined && pending !== inFlight && !unsure.has(pending.rid))
+        calls = calls.filter((c) => c !== pending)
       else calls = [...calls, { kind: 'remove', stepId: id, rid: newId() }]
       set({ draft: made.draft })
       if (!locked()) void flush()
       return null
     },
     async beginSave() {
+      if (state.value.discarding) throw new SaveRefused(DISCARDING)
       await flush()
       const s = state.value
+      if (s.discarding) throw new SaveRefused(DISCARDING) // a discard began while the flush waited
       if (locked()) throw new SaveRefused(LOCKED)
       if (calls.length > 0) throw new SaveRefused(s.problem ?? NOT_KEPT)
       if (s.draftId === null || s.revision === null || s.draft.steps.length === 0)
@@ -397,14 +460,13 @@ export function createKeptDraft(
       set({ sent: new Set(s.draft.steps.map((x) => x.id)) })
       return { draft_id: s.draftId, expected_revision: s.revision }
     },
-    async discard() {
-      const draftId = state.value.draftId
-      let last: DraftDiscarded['last_save'] = 'none'
-      if (draftId !== null) last = (await io.discard({ request_id: newId(), draft_id: draftId })).last_save
-      calls = []
-      clearTimeout(timer)
-      set({ ...EMPTY })
-      return last
+    discard() {
+      ending ??= end().finally(() => {
+        ending = null
+        if (state.value.discarding) set({ discarding: false })
+        if (!locked()) void flush() // refused: the calls kept here go on
+      })
+      return ending
     },
     dropUnsent() {
       const drop = calls.filter((c): c is Extract<Call, { kind: 'append' }> => c.kind === 'append' && c !== inFlight)

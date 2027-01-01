@@ -167,8 +167,8 @@ describe('[CAP-TXN-SAVE] the kept draft: staged as made (J-D2)', () => {
     expect(f.stages()).toHaveLength(2)
   })
 
-  it('an undo of a staged step stages its removal; of an unstaged one only drops it here', async () => {
-    const f = fake()
+  it('an undo of a staged step stages its removal; of one never sent only drops it here; of one whose answer was lost sends it again, then its removal (S1078)', async () => {
+    const f = fake(() => ({ last_save: 'not_saved' }))
     const k = kept(f)
     k.make(add('one'))
     await k.flush()
@@ -176,6 +176,7 @@ describe('[CAP-TXN-SAVE] the kept draft: staged as made (J-D2)', () => {
     expect(k.undoStep(first?.id ?? '')).toBeNull()
     await k.flush()
     expect(f.stages().at(-1)?.body['remove']).toEqual([first?.id])
+    // S1078: a stage with no answer may be on the server: sent again (a repeat is answered once), then removed
     f.failNextStage()
     k.make(add('two'))
     await k.flush()
@@ -183,8 +184,22 @@ describe('[CAP-TXN-SAVE] the kept draft: staged as made (J-D2)', () => {
     const before = f.stages().length
     expect(k.undoStep(second?.id ?? '')).toBeNull()
     await k.flush()
-    expect(f.stages()).toHaveLength(before)
+    expect(f.stages()).toHaveLength(before + 2)
+    expect(f.stages().at(-2)?.body['request_id']).toBe(f.stages().at(-3)?.body['request_id'])
+    expect(f.stages().at(-1)?.body['remove']).toEqual([second?.id])
     expect(k.state.value.draft.steps).toEqual([])
+    // never sent (made while a save's plan holds the draft): dropped here alone
+    k.make(add('three'))
+    await k.flush()
+    await k.beginSave()
+    k.make(add('four'))
+    const four = k.state.value.draft.steps.at(-1)
+    const sent = f.stages().length
+    expect(k.undoStep(four?.id ?? '')).toBeNull()
+    await k.settle()
+    await k.flush()
+    expect(f.stages()).toHaveLength(sent)
+    expect(k.state.value.draft.steps.map((x) => x.label)).toEqual(['three'])
   })
 })
 
