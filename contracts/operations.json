@@ -18156,6 +18156,350 @@
       "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.\nUse for: answer a question no other tool answers, with one read-only SQL query.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances); total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
+      "name": "reconcile.check_draft",
+      "mcp_name": "reconcile_check_draft",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/reconcile.check_draft",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "CheckAmount": {
+            "additionalProperties": false,
+            "description": "What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:\nnever read from the account's kind): `{number: \"-1212.65\", commodity: \"EUR\"}` for a card that owes 1,212.65.",
+            "properties": {
+              "number": {
+                "maxLength": 128,
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "title": "Number",
+                "type": "string"
+              },
+              "commodity": {
+                "maxLength": 200,
+                "minLength": 1,
+                "title": "Commodity",
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "commodity"
+            ],
+            "title": "CheckAmount",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A balance check being typed. Example: Checking at the end of 2026-11-30, the bank says 6,895.00 EUR:\n`{account: \"Assets:Bank:Checking\", day_end: \"2026-11-30\", amounts: [{number: \"6895.00\", commodity: \"EUR\"}]}`.",
+        "properties": {
+          "account": {
+            "description": "The account the check is for.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "day_end": {
+            "description": "The day whose end the check states (YYYY-MM-DD); the check is written dated the next day.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Day End",
+            "type": "string"
+          },
+          "amounts": {
+            "description": "Optional: the amounts typed so far, one per commodity, signed as the ledger stores them.",
+            "items": {
+              "$ref": "#/$defs/CheckAmount"
+            },
+            "maxItems": 100,
+            "title": "Amounts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "day_end"
+        ],
+        "title": "CheckDraftInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "DraftField": {
+            "description": "One commodity the check is offered in (the module's docstring, step 3).",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "units": {
+                "description": "True for a security (its field reads 'Units'), false for money.",
+                "title": "Units",
+                "type": "boolean"
+              },
+              "ledger": {
+                "description": "The account's balance with its sub-accounts at the end of the day.",
+                "title": "Ledger",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "scale": {
+                "description": "The least number of decimals a check of this commodity is written with.",
+                "title": "Scale",
+                "type": "integer"
+              },
+              "typed": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TypedCheck"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PreviousCheck"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pending": {
+                "items": {
+                  "$ref": "#/$defs/PendingLine"
+                },
+                "title": "Pending",
+                "type": "array"
+              },
+              "pending_count": {
+                "title": "Pending Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "commodity",
+              "units",
+              "ledger",
+              "scale",
+              "typed",
+              "previous",
+              "pending",
+              "pending_count"
+            ],
+            "title": "DraftField",
+            "type": "object"
+          },
+          "PadOffer": {
+            "description": "Whether Pad is offered on this check, and why not: `has_accounts_under_it` (check and pad the sub-account),\n`holds_security` (the account or one under it holds or allows a security), `checks_security` (the check names\none).",
+            "properties": {
+              "offered": {
+                "title": "Offered",
+                "type": "boolean"
+              },
+              "why": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "has_accounts_under_it",
+                      "holds_security",
+                      "checks_security"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Why"
+              }
+            },
+            "required": [
+              "offered",
+              "why"
+            ],
+            "title": "PadOffer",
+            "type": "object"
+          },
+          "PendingLine": {
+            "description": "A pending transaction the ledger's figure counts, with its net amount on the account.",
+            "properties": {
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "date",
+              "payee",
+              "narration",
+              "amount"
+            ],
+            "title": "PendingLine",
+            "type": "object"
+          },
+          "PreviousCheck": {
+            "description": "The account's newest check in the commodity before this one: the day whose end it states, its amount as\nwritten, Beancount's verdict, what the ledger needs to agree with it (null: the mirror holds no difference), and\nthe account a pad filled it from (null: not padded).",
+            "properties": {
+              "day_end": {
+                "title": "Day End",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "passes": {
+                "title": "Passes",
+                "type": "boolean"
+              },
+              "needs": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Needs"
+              },
+              "padded_from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Padded From"
+              }
+            },
+            "required": [
+              "day_end",
+              "amount",
+              "passes",
+              "needs",
+              "padded_from"
+            ],
+            "title": "PreviousCheck",
+            "type": "object"
+          },
+          "TypedCheck": {
+            "description": "A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and the change the ledger\nneeds to agree with it: the check less the ledger (\"+60.00\": the ledger is 60.00 short).",
+            "properties": {
+              "written": {
+                "title": "Written",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "needs": {
+                "title": "Needs",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "written",
+              "needs"
+            ],
+            "title": "TypedCheck",
+            "type": "object"
+          }
+        },
+        "description": "What Add balance check shows before saving (the module's docstring); `check_date` is the date the check is\nwritten with, the day after `day_end`.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "day_end": {
+            "title": "Day End",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "check_date": {
+            "title": "Check Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/$defs/DraftField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "pad": {
+            "$ref": "#/$defs/PadOffer"
+          }
+        },
+        "required": [
+          "account",
+          "day_end",
+          "check_date",
+          "fields",
+          "pad"
+        ],
+        "title": "CheckDraft",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "What a balance check would say before it is recorded: per commodity, the account's balance (with its sub-accounts, pending lines counted) at the end of a day, a typed amount as it would be written and the change the ledger needs to agree with it (the check less the ledger), the account's previous check, the pending lines, and whether a pad is offered. Writes nothing and keeps no plan; reconcile_propose_check records the check.\nUse for: see what a balance check would say before recording it: the account's balance at the end of a day, what the ledger needs to agree with a statement's figure, the previous check, pending lines, whether a pad is offered.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+    },
+    {
       "name": "reconcile.propose_check",
       "mcp_name": "reconcile_propose_check",
       "version": 1,

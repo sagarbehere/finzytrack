@@ -953,6 +953,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/reconcile.check_draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a balance check would say before it is recorded: per commodity, the account's balance (with its sub-accounts, pending lines counted) at the end of a day, a typed amount as it would be written and the change the ledger needs to agree with it (the check less the ledger), the account's previous check, the pending lines, and whether a pad is offered. Writes nothing and keeps no plan; reconcile_propose_check records the check. */
+        post: operations["reconcile_check_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/reconcile.propose_check": {
         parameters: {
             query?: never;
@@ -4306,6 +4323,50 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * CheckDraft
+         * @description What Add balance check shows before saving (the module's docstring); `check_date` is the date the check is
+         *     written with, the day after `day_end`.
+         */
+        CheckDraft: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Check Date */
+            check_date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Day End */
+            day_end: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Fields */
+            fields: components["schemas"]["DraftField"][];
+            pad: components["schemas"]["PadOffer"];
+        };
+        /**
+         * CheckDraftInput
+         * @description A balance check being typed. Example: Checking at the end of 2026-11-30, the bank says 6,895.00 EUR:
+         *     `{account: "Assets:Bank:Checking", day_end: "2026-11-30", amounts: [{number: "6895.00", commodity: "EUR"}]}`.
+         */
+        CheckDraftInput: {
+            /**
+             * Account
+             * @description The account the check is for.
+             */
+            account: string;
+            /**
+             * Amounts
+             * @description Optional: the amounts typed so far, one per commodity, signed as the ledger stores them.
+             */
+            amounts?: components["schemas"]["CheckAmount"][];
+            /**
+             * Day End
+             * @description The day whose end the check states (YYYY-MM-DD); the check is written dated the next day.
+             */
+            day_end: string;
+        };
+        /**
          * CheckTargetInput
          * @description A balance check, as `accounts_get` gives it in a check's `target`.
          */
@@ -5104,6 +5165,37 @@ export interface components {
             set?: components["schemas"]["LineSet"] | null;
             /** @description Tags to add and to remove, the others kept. */
             tags?: components["schemas"]["NameEdit"] | null;
+        };
+        /**
+         * DraftField
+         * @description One commodity the check is offered in (the module's docstring, step 3).
+         */
+        DraftField: {
+            /** Commodity */
+            commodity: string;
+            /**
+             * Ledger
+             * @description The account's balance with its sub-accounts at the end of the day.
+             */
+            ledger: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Pending */
+            pending: components["schemas"]["PendingLine"][];
+            /** Pending Count */
+            pending_count: number;
+            previous: components["schemas"]["PreviousCheck"] | null;
+            /**
+             * Scale
+             * @description The least number of decimals a check of this commodity is written with.
+             */
+            scale: number;
+            typed: components["schemas"]["TypedCheck"] | null;
+            /**
+             * Units
+             * @description True for a security (its field reads 'Units'), false for money.
+             */
+            units: boolean;
         };
         /**
          * DraftFieldReadOnlyDetails
@@ -6108,6 +6200,11 @@ export interface components {
         /** Envelope[ChangedAgentKey] */
         Envelope_ChangedAgentKey_: {
             data: components["schemas"]["ChangedAgentKey"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[CheckDraft] */
+        Envelope_CheckDraft_: {
+            data: components["schemas"]["CheckDraft"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[CreatedAgentKey] */
@@ -8841,6 +8938,18 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * PadOffer
+         * @description Whether Pad is offered on this check, and why not: `has_accounts_under_it` (check and pad the sub-account),
+         *     `holds_security` (the account or one under it holds or allows a security), `checks_security` (the check names
+         *     one).
+         */
+        PadOffer: {
+            /** Offered */
+            offered: boolean;
+            /** Why */
+            why: ("has_accounts_under_it" | "holds_security" | "checks_security") | null;
+        };
+        /**
          * PadSource
          * @description The account the check's pad fills any difference from.
          */
@@ -9031,6 +9140,28 @@ export interface components {
         };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
+        /**
+         * PendingLine
+         * @description A pending transaction the ledger's figure counts, with its net amount on the account.
+         */
+        PendingLine: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Narration */
+            narration: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
         PerHour: number;
         /** PivotCell */
         PivotCell: {
@@ -9458,6 +9589,32 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * PreviousCheck
+         * @description The account's newest check in the commodity before this one: the day whose end it states, its amount as
+         *     written, Beancount's verdict, what the ledger needs to agree with it (null: the mirror holds no difference), and
+         *     the account a pad filled it from (null: not padded).
+         */
+        PreviousCheck: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Day End */
+            day_end: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Needs */
+            needs: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Padded From */
+            padded_from: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Passes */
+            passes: boolean;
         };
         /** PriceItem */
         PriceItem: {
@@ -12633,6 +12790,21 @@ export interface components {
             unbalanced: number;
         };
         /**
+         * TypedCheck
+         * @description A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and the change the ledger
+         *     needs to agree with it: the check less the ledger ("+60.00": the ledger is 60.00 short).
+         */
+        TypedCheck: {
+            /** Needs */
+            needs: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Written */
+            written: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
          * Unbalanced
          * @description One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are
          *     larger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, "off by
@@ -15330,6 +15502,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_check_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckDraftInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CheckDraft_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

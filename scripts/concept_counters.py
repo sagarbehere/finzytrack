@@ -318,6 +318,12 @@ REVIEWED: dict[Site, str] = {
         "ledger text, so Beancount's lexer is not its home; the reader's own amounts go through `app.domain.parse`"
     ),
     Site(
+        "app.domain.agreement", "pending_lines", "balance-check", "posting amounts summed and compared with zero"
+    ): (
+        "nets one pending transaction's postings on an account in one commodity and leaves out a zero net (a transfer "
+        "between two of its sub-accounts changes no figure; S2009, MR3-6); it judges no transaction or assertion"
+    ),
+    Site(
         "app.importing.core.sheet_rows", "_within_a_double", "balance-check", "a value compared with a fixed tolerance"
     ): (
         "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "

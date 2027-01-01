@@ -143,7 +143,9 @@ backend/src/app/
                  balances.py (S2521, S2522): the exact figures of `accounts.balances`, `per_commodity`,
                  each account's own figure (`own_figures`), for the measures too,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
-                 checked, impossible dates refused)
+                 checked, impossible dates refused),
+                 agreement.py (S2009): a check not yet in the ledger as it is written and what the ledger
+                 needs to agree with it, the commodities a check is offered in, the pending lines a figure counts
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
                  Llm, SecretResolver, Locks, ProcessInfo, EnginePort), the registry base
                  (self-describing catalogs), observability (log context, @timed), the PlanStore,
@@ -302,6 +304,8 @@ backend/src/app/
   accounts/      SLICE. Ledger Profile, account catalog, period balances (ADR-0049, L3-06),
                  open/close/update, move_postings/rename/merge/delete (ADR-0049), booking-method field;
                  reconcile.py: `reconcile.status` (S0328, A-accounts RC1), here until it moves to importing/ (BL-0600)
+                 check_draft.py: `reconcile.check_draft` (S2009, A-accounts UI2b's read), its figures from
+                 domain/agreement.py; here until it moves with reconcile.py (BL-0600)
   transactions/  SLICE. Filter/list (exact account or subtree); add.py: `transactions.add`, the first propose
                  (S0236: the accounts checked against the mirror, INV-15; the `Proposal`); single-entry edit/delete (write stage 4,
                  @@, typed metadata merge), bulk edit, account statement with running balances, undo

@@ -75,6 +75,11 @@ JOBS: Final = (
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
+    GuideJob(
+        "reconcile.check_draft",
+        "see what a balance check would say before recording it: the account's balance at the end of a day, what the"
+        " ledger needs to agree with a statement's figure, the previous check, pending lines, whether a pad is offered",
+    ),
     GuideJob("reconcile.check_edit", "change a balance check's day, amount or pad"),
     GuideJob("reconcile.check_delete", "delete a balance check, with or without its pad"),
     GuideJob(

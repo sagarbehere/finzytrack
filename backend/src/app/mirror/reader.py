@@ -198,6 +198,11 @@ class Reader:
         S2000), read on one connection to this one file."""
         return self._read(lambda m: listing.check_facts(m.con, account, codes, date))
 
+    def draft_rows(self, account: str, day_end: str, check_date: str) -> listing.DraftRows | MirrorUnavailable:
+        """What Add balance check's read shows for `account` at the end of `day_end` (`listing.draft_rows`; S2009),
+        read on one connection to this one file."""
+        return self._read(lambda m: listing.draft_rows(m.con, account, day_end, check_date))
+
     def commodities_page(
         self, after: tuple[str, int] | None, limit: int
     ) -> tuple[tuple[tuple[str, int], ...], bool] | MirrorUnavailable:

@@ -65,6 +65,7 @@ from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.accounts import KINDS
+from app.domain.agreement import PendingPosting
 from app.domain.balances import HeldAt, PostingAmount, Sums
 from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
@@ -2540,6 +2541,85 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# -- Add balance check's read (reconcile.check_draft, S2009) -----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousCheck:
+    """The newest `balance` of the account itself in one commodity dated before a new check's date: its date, amount
+    as written, Beancount's verdict and difference (ledger minus check; None when the mirror holds none), and the
+    account its padding came from (None: not padded)."""
+
+    date: str
+    amount: str
+    passed: bool
+    off_by: str | None
+    pad_source: UntrustedText | None
+
+
+@dataclass(frozen=True, slots=True)
+class DraftRows:
+    """What `reconcile.check_draft` reads for a check of `account` at the end of a day, on one connection to one
+    generation (S2009; A-accounts §2 "Add balance check…", MR3-4, MR3-6):
+    - `declared`: the commodities the account's own `open` names (none: any, or no `open`);
+    - `held`: each commodity the account or an account under it holds at the end of the day (TS32's running sums
+      after the last posting dated on or before it: `accounts.balances`' `units`, pending counted; a zero kept), with
+      that figure;
+    - `previous`: per commodity, the account's newest check dated before the new check's date;
+    - `pending`: every posting of a pending (`!`) transaction dated on or before the day on the account or under it."""
+
+    declared: tuple[str, ...]
+    held: tuple[tuple[str, str], ...]
+    previous: dict[str, PreviousCheck]
+    pending: tuple[PendingPosting, ...]
+
+
+_END_CUT: Final = (
+    "SELECT MAX(CASE WHEN date <= ? THEN posting_id END), MIN(CASE WHEN date > ? THEN posting_id END)"
+    " FROM m_running_balances"
+)
+_PREVIOUS: Final = (
+    "SELECT amount_currency, date, amount_number, passed, diff_number, pad_source_account FROM m_balance_assertions"
+    " WHERE account = ? AND date < ? ORDER BY date, id"
+)
+
+
+def draft_rows(con: sqlite3.Connection, account: str, day_end: str, check_date: str) -> DraftRows:
+    """`DraftRows` of a check of `account` stating the end of `day_end`, dated `check_date` (the module's subtree test,
+    `_under`). The day's cut is found as `balance_page` finds its end cut, in one scan that also checks the date order
+    it relies on (a mirror out of order is `NotAMirrorError`, never a figure cut at the wrong posting); then one step of
+    the running sums' index per commodity, one scan of the account's checks and one of the postings."""
+    for table in ("m_accounts", "m_postings", "m_running_balances", "m_balance_assertions"):
+        require_table(con, table)
+    ((end_at, past_end),) = _run(con, _END_CUT, (day_end, day_end))
+    cut = 0 if end_at is None else _int(end_at)
+    if past_end is not None and _int(past_end) <= cut:
+        msg = "the running balances are not in date order: no day cut can be read"
+        raise NotAMirrorError(msg)
+    opens = _run(con, "SELECT currencies_json FROM m_accounts WHERE name = ?", (account,))
+    declared = tuple(dict.fromkeys(c for (value,) in opens for c in _currencies(value) or ()))
+    held = tuple((h.commodity, h.end.units) for h in _held(con, account, cut, None))
+    previous: dict[str, PreviousCheck] = {}
+    for code, date, number, passed, diff, source in _run(con, _PREVIOUS, (account, check_date)):  # oldest first
+        previous[_text(code)] = PreviousCheck(
+            _text(date),
+            _amount(number),
+            _int(passed) == 1,
+            None if diff is None else _amount(diff),
+            _opt_untrusted(source),
+        )
+    sql = (
+        "SELECT transaction_ordinal, transaction_date, transaction_payee, transaction_narration, currency, amount"  # noqa: S608 (fixed fragments, every value bound)
+        f" FROM m_postings WHERE transaction_flag = '!' AND transaction_date <= ? AND {_under('account')}"
+        " AND amount IS NOT NULL AND currency IS NOT NULL ORDER BY posting_id"
+    )
+    pending = tuple(
+        PendingPosting(_int(o), _text(d), _opt_text(p), _opt_text(n), _text(c), _amount(a))
+        for o, d, p, n, c, a in _run(con, sql, (day_end, account, account, account))
+    )
+    return DraftRows(declared, held, previous, pending)
 
 
 # -- the dashboards' `ledger` step (S2522, BC12a): kept apart from the reads above --------------------------------
