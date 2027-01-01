@@ -51,15 +51,14 @@ published and the stamp each carries; the journals recover-all left blocking.
 **Run sizes:** the bounded profile (`BOUNDED`, derandomized, no example database) runs at every push; the long
 profile (`FT_WRITE_MODEL=long`) is for T2 and the owner's long runs (random, Hypothesis's database in the ignored
 `.hypothesis/`). The bounded run asserts at its end that every rule fired, and that a crash during each job kind and a
-power loss happened (`test_the_sequence_model_holds_and_reaches_every_rule`). **Derandomized is not reproducible across
-processes** (S0236 round 2, verifier R2-3; BL-0404): Hypothesis harvests constants from every local module already in
-`sys.modules` (`hypothesis.internal.conjecture.providers._get_local_constants`) and draws from them, so the same seed
-gives another run when the process imported another set of local modules (another test order, another xdist
-worker). The reach of the rare rules therefore never rests on the draws: `crash_prepared_preview`, `crash_recover`,
-`crash_loading_open` and `crash_loading_rebuild` land inside their job at every step they can draw, and
-`confirm_beside_unfinished` cuts its save once the journal is `.open`, whatever the step (S1014: S1010's new modules
-moved Windows' draws off the drawn cut's window, so the run reached the case 0 times in 481; `crash:open` and
-`crash:rebuild` then came down to 1 and 0 in two module sets).
+power loss happened (`test_the_sequence_model_holds_and_reaches_every_rule`). **The bounded run is the same in every
+process**: `tests/steady_draws.py` keeps the literals of the imported modules out of the draws (S1534,
+BL-1028; before it, another test order, worker or module gave another run). An edit of this class, another version of
+Hypothesis or Python, or a job of the product that answers otherwise still gives another run. The reach of the rare
+rules therefore never rests on the draws: `crash_prepared_preview`, `crash_recover`, `crash_loading_open` and
+`crash_loading_rebuild` land inside their job at every step they can draw, and `confirm_beside_unfinished` cuts its
+save once the journal is `.open`, whatever the step (BL-0404, S1014). `mirror_stale`, `ledger_changed` and `keep:Done`
+are also reached by self-tests that draw nothing (S1534).
 
 **What the bounded run does not catch** (seeded mutants, S0121 journal; each killed by the per-effect suites):
 - recovery skipping its flush of a file found at pre (`restore-skips-the-flush`): it needs an unsynced outside edit, a
@@ -581,7 +580,10 @@ class WriteSequence(RuleBasedStateMachine):
             elif kind == "delete":
                 edit = {"kind": "delete", **where}
             else:
-                posting: Posting = entry.postings[pick % len(entry.postings)]
+                known: list[Posting] = [p for p in entry.postings if p.account in SWAP]
+                if not known:  # an edit a power loss tore may end inside an account's name ("Assets:Ba")
+                    return
+                posting = known[pick % len(known)]
                 new = SWAP[posting.account]
                 renamed = entry._replace(
                     postings=[p._replace(account=new) if p is posting else p for p in entry.postings]
@@ -889,9 +891,15 @@ class WriteSequence(RuleBasedStateMachine):
             self.do_outside_edit(path, "comment", 0, text, durable=True)
         self.do_confirm(None)
 
-    @precondition(lambda self: self._ready() and self.ref.plan is not None)
+    @precondition(lambda self: self._ready())
     @rule()
     def confirm(self) -> None:
+        """The plan in hand, or an insert's when there is none (S1534: with the plan as its precondition, a run of other
+        draws reached this rule once)."""
+        if self.ref.plan is None:
+            self.do_preview("insert", 0, SPARE, None)
+        if self.ref.plan is None:
+            return
         TALLY["rule:confirm"] += 1
         self.do_confirm(None)
 
@@ -1110,25 +1118,46 @@ class WriteSequence(RuleBasedStateMachine):
             if i >= pick:
                 break
         assert chosen is not None
+        pend = ref.pending
+        unfinished = pend is not None and record_state(old, pend.name) is State.OPEN
         for p in FILES:
             now = chosen.file(p)
             ok = allowed(ref, p)
+            if pend is not None and unfinished and p in pend.displaced:
+                ok = ok | {pend.files[p][0]}  # edited after a swap whose folder is not synced: the loss undoes the swap
             if p in ref.unsynced:
                 ok = ok | {ref.unsynced[p], *tears(ref.files[p])}
             assert now is not None, f"a power loss removed {p}"
             assert now in ok, f"a power loss left {p} at bytes no state allows: {now!r}"
             if now not in allowed(ref, p):  # the editor's unsynced save lost: the reference takes what the disk kept
                 TALLY["power_loss:editor_lost"] += 1
-                if ref.pending is not None and p in ref.pending.files:
-                    ref.pending.displaced.add(p)
-                ref.apply(p, now, keys_of({p: now}), keys_of({p: ref.files[p]}))
-                ref.saved_post.pop(p, None)
+                self._editor_lost(p, now)
         ref.unsynced = {}
         self.fs = chosen
         if ref.pending is not None and record_state(chosen, ref.pending.name) is State.OPEN:
             ref.pending.edited_after.clear()  # the rename was lost: a later promise covers the edit again (S1014)
         ref.lost_power = True
         self._restart()
+
+    def _editor_lost(self, path: str, now: bytes) -> None:
+        """A power loss left `now` at `path` in place of an outside edit. Where that is the unfinished save's own pre or
+        post bytes, no edit is there any more, so the save's rules hold for the file again: recovery puts it back to
+        its pre bytes (S1534)."""
+        ref, pend = self.ref, self.ref.pending
+        ref.apply(path, now, keys_of({path: now}), keys_of({path: ref.files[path]}))
+        ref.saved_post.pop(path, None)
+        if pend is None or path not in pend.files:
+            return
+        pre, post = pend.files[path]
+        if now != pre and not (now == post and pend.post_allowed):
+            pend.displaced.add(path)
+            return
+        pend.displaced.discard(path)
+        pend.edited_after.discard(path)
+        ref.apply(path, pre, keys_of({path: pre}), keys_of({path: now}))
+        live = [p for p in pend.files if p not in pend.displaced]
+        pres, posts = ({p: pend.files[p][i] for p in live} for i in (0, 1))
+        pend.keys_post = +(ref.keys + keys_of(posts) - keys_of(pres))
 
     def _restart(self) -> None:
         self.ref.plan = None
@@ -1497,19 +1526,21 @@ def _recovered(m: WriteSequence) -> None:
     m.restart_and_recover(False)
 
 
+SETUPS: Final[tuple[Callable[[WriteSequence], None], ...]] = (
+    _nothing,
+    _saved_and_rebuilt,
+    _saved_twice,
+    _saved_and_reopened,
+    _recovered,
+)
+
+
 def test_confirm_beside_unfinished_always_reaches_its_case() -> None:
     """S1014: B's save is cut once its journal is `.open`, before any file swap, from a fresh ledger and from the states
     after landed saves (the journal folder exists, so a save reaches its `.open` record sooner), after an open and after
     recover-all, so `confirm_beside_unfinished:reached` and `unfinished_save` do not rest on the draws (BL-0404; the
     Windows CI runs after S1010 reached the case 0 times in 481)."""
-    setups: tuple[Callable[[WriteSequence], None], ...] = (
-        _nothing,
-        _saved_and_rebuilt,
-        _saved_twice,
-        _saved_and_reopened,
-        _recovered,
-    )
-    for setup in setups:
+    for setup in SETUPS:
         TALLY.clear()
         m = booted()
         setup(m)
@@ -1524,6 +1555,50 @@ def test_confirm_beside_unfinished_always_reaches_its_case() -> None:
         assert {p: m.fs.file(p) for p in FILES} == pre, setup.__name__  # every ledger file still at pre
         assert TALLY["confirm_beside_unfinished:reached"] == 1, (setup.__name__, sorted(TALLY.items()))
         assert TALLY["confirm:Refused:unfinished_save"] == 1, (setup.__name__, sorted(TALLY.items()))
+        m.check_all()
+
+
+def test_confirm_on_a_newer_generation_always_reaches_both_refusals() -> None:
+    """S1534: from each state where a preview prepares, `mirror_stale` with the file put back and `ledger_changed`
+    without, whatever is drawn (no reach of the run alone holds them)."""
+    for setup in SETUPS:
+        for put_back, reason in ((True, "mirror_stale"), (False, "ledger_changed")):
+            m = booted()
+            setup(m)
+            TALLY.clear()
+            m.confirm_on_a_newer_generation(SPARE, put_back, TX)
+            assert TALLY[f"confirm:Refused:{reason}"] == 1, (setup.__name__, sorted(TALLY.items()))
+            m.check_all()
+
+
+def _cut_past_its_swap(setup: Callable[[WriteSequence], None], *, synced: bool = False) -> WriteSequence:
+    """The model after `setup` and a save cut at its first step past its file's swap, its journal still `.open`; with
+    `synced`, past the sync of the file's folder too, so no power loss undoes the swap."""
+    for k in range(LENGTH["confirm"]):
+        m = booted()
+        setup(m)
+        m.do_preview("insert", 0, SPARE, None)
+        m.do_confirm((k, False))
+        pend = m.ref.pending
+        if pend is None or not open_journals(m.fs) or not at_post(m.fs, m.ref):
+            continue
+        if not synced or all(
+            state.file(p) == post for state in m.fs.power_loss_states() for p, (_, post) in pend.files.items()
+        ):
+            return m
+    raise AssertionError(setup.__name__)
+
+
+def test_keep_on_an_edited_unfinished_save_always_settles_it() -> None:
+    """S1534: `keep:Done` whatever is drawn: a save cut past its swap, its file then edited by the user, a restart,
+    recover-all (which meets the edit and leaves the journal blocking) and Keep."""
+    for setup in SETUPS:
+        m = _cut_past_its_swap(setup)
+        m.edit_unfinished("add", 0, SPARE, durable=True)
+        TALLY.clear()
+        m.restart_and_recover(True)
+        assert TALLY["keep:Done"] == 1, (setup.__name__, sorted(TALLY.items()))
+        assert m.ref.pending is None, setup.__name__
         m.check_all()
 
 
@@ -1619,6 +1694,56 @@ def test_a_power_loss_that_undoes_the_resolve_puts_the_edit_back_under_the_recor
     assert record_state(m.fs, pend.name) is State.OPEN
     assert m.ref.pending is pend
     assert pend.edited_after == set()
+
+
+@pytest.mark.parametrize("durable", [False, True])
+def test_a_power_loss_may_undo_the_swap_under_an_outside_edit(durable: bool) -> None:
+    """S1534 (a run of other draws): the user edits the file after the swap and before its folder is synced, and the
+    power loss puts the old file back under the name. The save is unfinished, so its pre bytes are right; recover-all
+    then ends with them, and a synced edit, left under the save's temp name, is in the kept copy."""
+    m = _cut_past_its_swap(_nothing)
+    pend = m.ref.pending
+    assert pend is not None
+    ((path, (pre, post)),) = pend.files.items()
+    m.edit_unfinished("comment", 0, SPARE, durable=durable)
+    edited = m.fs.file(path)
+    pick = next(i for i, state in enumerate(m.fs.power_loss_states()) if state.file(path) == pre)
+    m.power_loss(pick)
+    assert m.fs.file(path) == pre != post
+    m.check_all()
+    m.recover(then_keep=True)
+    m.check_all()
+    assert m.fs.file(path) == pre
+    if durable:
+        folder = os.path.dirname(path)
+        assert edited in [m.fs.file(f"{folder}/{n}") for n in m.fs.names_in(folder)]
+
+
+def test_recovery_undoes_a_save_whose_outside_edit_a_power_loss_lost() -> None:
+    """S1534 (a run of other draws): the edit was never synced and the power loss keeps the save's post bytes, so the
+    file is the unfinished save's again and recover-all puts its pre bytes back."""
+    m = _cut_past_its_swap(_nothing, synced=True)
+    pend = m.ref.pending
+    assert pend is not None
+    ((path, (pre, post)),) = pend.files.items()
+    m.edit_unfinished("comment", 0, SPARE, durable=False)
+    pick = next(i for i, state in enumerate(m.fs.power_loss_states()) if state.file(path) == post)
+    m.power_loss(pick)
+    m.check_all()
+    m.recover(then_keep=False)
+    m.check_all()
+    assert m.fs.file(path) == pre
+
+
+def test_a_token_preview_passes_over_an_account_an_edit_s_tear_cut_short() -> None:
+    """S1534 (a run of other draws): half an unsynced edit can end inside "Assets:Bank"."""
+    m = booted()
+    torn = INITIAL[TX] + b'\n2026-07-01 * "Shop"\n  Assets:Ba\n'
+    m.do_outside_put(TX, torn)
+    count = len(transactions(m.fs))
+    for pick in range(count):
+        m.preview_token(pick)
+        m.check_all()
 
 
 def test_each_job_s_steps_fit_its_crash_range() -> None:

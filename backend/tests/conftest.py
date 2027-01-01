@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import node_id_guard, process_control, served_loop, temp_guard
+from tests import node_id_guard, process_control, served_loop, steady_draws, temp_guard
 from tests.integrity.planned import PlannedMissing
 
 # S1063: the helpers test modules share live in `*_support.py` modules beside them (a test module never imports
@@ -32,6 +32,9 @@ pytest_unconfigure = temp_guard.pytest_unconfigure
 # S1511: a test id over 1,000 characters fails the run at collection (Windows caps `PYTEST_CURRENT_TEST`;
 # `tests/node_id_guard.py`); `pytest_collection_modifyitems` below calls its check.
 pytest_xdist_node_collection_finished = node_id_guard.pytest_xdist_node_collection_finished
+
+# S1534 (BL-1028): a property test's draws do not change with the modules the run imported (`tests/steady_draws.py`).
+steady_draws.install()
 
 # INV-07 (ADR-0023 Consequences): the suite runs in a time zone west of UTC, set before any test and inherited by
 # every process a test starts, so a UTC "today" taken for the local one fails instead of passing by coincidence.
