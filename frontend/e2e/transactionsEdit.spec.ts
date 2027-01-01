@@ -545,7 +545,7 @@ test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps t
   await discardDraft(page, bar)
 })
 
-test('[INV-22] [INV-33] S1074 fix round 5: a refusal that arrives while the user types elsewhere moves nothing; "Show it" goes to the exact look-alike row', async ({
+test('[INV-22] [INV-33] S1074 fix rounds 5 and 6: a refusal that arrives while the user types elsewhere moves nothing; "Show it" goes to the exact look-alike row, says why it cannot, and lands when pressed from an open cell', async ({
   page,
   problems,
 }) => {
@@ -624,6 +624,33 @@ test('[INV-22] [INV-33] S1074 fix round 5: a refusal that arrives while the user
   await expect(bar).toContainText('That transaction is not in the rows shown. Clear the search or filters to see it.')
   await search.fill('')
   await expect(looks).not.toHaveCount(0)
+  // fix round 6 (RT6-1): the sentence goes once the grid holds the row again (no sentence of any cause)
+  await expect(bar).not.toContainText('That transaction')
+  // fix round 6 (V6-F2): sorted so the refused row is not loaded, with no search or filter to clear: the words say so
+  await grid.getByRole('columnheader', { name: /^Date/ }).first().click()
+  await expect(page).toHaveURL(/dir=asc/)
+  await expect(looks).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect(bar).toContainText('That transaction is not loaded yet. Scroll the list to load more rows.')
+  await expect(bar).not.toContainText('Clear the search')
+  await page.goBack() // the sort's Back step (R2-D31)
+  await expect(page).not.toHaveURL(/dir=asc/)
+  await expect(looks).not.toHaveCount(0)
+  await expect(bar).not.toContainText('That transaction')
+  // fix round 6 (RT6-3, V6-F3): "Show it" pressed while a cell of another row is being edited: the press keeps that
+  // edit first (the editor's own rule), which changes the draft and so takes the refusal's words away, and still
+  // shows the refused row, the focus on it (never on nothing)
+  await expect.poll(findPair).not.toBeNull()
+  const again = (await findPair()) as { first: number; second: number }
+  await rowAt(again.first).locator('td').first().click()
+  await toColumn(page, grid, 'Payee')
+  await page.keyboard.type('Zed')
+  await expect(page.locator('[role="grid"] input:focus')).toHaveCount(1)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect.poll(activeIndex).toBe(again.second)
+  await expect(bar).toContainText('2 steps')
+  await expect(bar).not.toContainText('Not saved.')
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting', 'stage:set'])
   expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
   problems.length = 0
   await discardDraft(page, bar)

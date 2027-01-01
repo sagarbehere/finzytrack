@@ -838,6 +838,63 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     expect(side.draft?.steps).toHaveLength(1)
   })
 
+  // fix round 6 (RT6-2, RT6-3, V6-F3): "Show it" pressed while an editor is open in another row
+  const showIt = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent.trim() === 'Show it') ?? null
+  const focusedRow = () => document.activeElement?.closest('tbody')?.textContent ?? ''
+  async function refusedAt5(w: VueWrapper, side: ReturnType<typeof sidecar>['s']): Promise<void> {
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+  }
+
+  it('must not pass (RT6-3, V6-F3): "Show it" pressed with a cell open in another row shows nothing or drops the focus', async () => {
+    const { w, side } = await page()
+    await refusedAt5(w, side)
+    await typeInto(12, 'Corn')
+    const staged = stages(side).length
+    showIt()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    editor()?.blur() // the press takes the focus: the cell keeps its edit (the editor's own rule), the draft changes
+    await settle()
+    expect(stages(side).length).toBe(staged + 1)
+    const pressed = showIt() // the press lands on what was pressed
+    expect(pressed).not.toBeNull()
+    pressed?.click()
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await settle()
+    expect(focusedRow()).toContain('Invented transaction 5')
+    expect(text(w)).not.toContain('Not saved.') // the draft changed: the refusal's words went with the press
+    expect(side.draft?.steps).toHaveLength(2)
+  })
+
+  it('must not pass (RT6-2): "Show it" pressed while the posting editor stays open moves the grid under it', async () => {
+    const { w, side } = await page()
+    await refusedAt5(w, side)
+    await postingEdit(12, 'abc') // a box that does not read: a press outside keeps the editor open
+    showIt()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    showIt()?.click()
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await settle()
+    expect(dialog()).not.toBeNull()
+    expect(dialog()?.contains(document.activeElement)).toBe(true) // the focus back in the editor, at its reason
+    expect(text(w)).toContain('Change it and save again.')
+    expect(text(w)).not.toContain('not in the rows shown')
+    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    if (box === null) throw new Error('no posting editor')
+    box.value = '-7'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    key(box, { key: 'Enter' })
+    await settle()
+    expect(dialog()).toBeNull()
+    // Enter moves on from the edited row, never from the refused one "Show it" would have aimed the grid at
+    expect(focusedRow()).toContain('Invented transaction 12')
+  })
+
   it("must not pass (F2): the same draft saved again with another answer keeps the last refusal's words", async () => {
     const { w, side } = await page()
     await postingEdit(5, '0')

@@ -71,8 +71,6 @@ const UNSETTLED_DRAFT =
   'changes again.'
 const SAVING = 'Saving…'
 const CHECKING = 'Checking the last save…'
-/** "Show it" on a refused transaction the grid does not hold (filtered out, searched away, not loaded; fix round 5). */
-const NOT_SHOWN = 'That transaction is not in the rows shown. Clear the search or filters to see it.'
 /** R2-T6: Discard… while a save's outcome is unknown. */
 const keptWords = (n: number): string =>
   `${formatCount(n)} ${n === 1 ? 'step is' : 'steps are'} kept until Finzytrack knows whether ${n === 1 ? 'it was' : 'they were'} saved.`
@@ -159,10 +157,16 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
-    /** S1074 fix round 5 (the owner's "2", 2027-01-01): the refused transaction's row made the active one, by the
-     * reference the server sends, when the user presses the bar's "Show it" (never on its own: the user may be typing
-     * elsewhere when the refusal arrives, RT5-1); false when the grid does not hold the row. */
-    readonly reveal?: (target: { readonly id: string; readonly content_hash: string }) => Promise<boolean>
+    /** S1074 fix round 5 (the owner's "2", 2027-01-01): `show` makes the refused transaction's row the active one, by
+     * the reference the server sends, when the user presses the bar's "Show it" (never on its own: the user may be
+     * typing elsewhere when the refusal arrives, RT5-1): true when shown, false when the grid does not hold the row,
+     * null when it did nothing because a cell's editor stays open (fix round 6, RT6-2: the grid never moves under an
+     * open editor). `hidden`: why the grid does not hold the row now, or null when it does (fix round 6, RT6-1,
+     * V6-F2: read as the rows, search and filters change, so the words are never the last press's answer kept). */
+    readonly reveal?: {
+      readonly show: (target: { readonly id: string; readonly content_hash: string }) => Promise<boolean | null>
+      readonly hidden: (target: { readonly id: string; readonly content_hash: string }) => string | null
+    }
   },
 ): DraftSave {
   const api = useApi()
@@ -180,18 +184,20 @@ export function useDraftSave(
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
   /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words and the transaction's
-   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged; `notShown`: the last "Show it" found
-   * no row on screen, said in the same line (a toast would cover the bar, as fix round 2 found for Save). */
+   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged; `missed`: the last "Show it" found
+   * no row on screen, so the line also says why the grid does not hold it, for as long as it does not (fix round 6,
+   * RT6-1: read now, never kept), in the same line (a toast would cover the bar, as fix round 2 found for Save). */
   const refusedSave = shallowRef<{
     readonly text: string
     readonly draft: Draft
     readonly target: { readonly id: string; readonly content_hash: string }
-    readonly notShown?: boolean
+    readonly missed?: boolean
   } | null>(null)
   const refusedNow = (): string | null => {
     const r = refusedSave.value
     if (r === null || r.draft !== kept.state.value.draft) return null
-    return r.notShown === true ? `${r.text} ${NOT_SHOWN}` : r.text
+    const why = r.missed === true ? (page.reveal?.hidden(r.target) ?? null) : null
+    return why === null ? r.text : `${r.text} ${why}`
   }
   const flow = useProposal(ws, {
     propose: async () => {
@@ -411,9 +417,11 @@ export function useDraftSave(
     return {
       label: 'Show it',
       run: () =>
-        void reveal(refused.target).then((shown) => {
-          // the same refusal still shown (a new save's answer replaces it)
-          if (refusedSave.value?.target === refused.target) refusedSave.value = { ...refused, notShown: !shown }
+        void reveal.show(refused.target).then((shown) => {
+          // the same refusal still shown (a new save's answer replaces it); a press the grid did not act on (an editor
+          // stays open, fix round 6: RT6-2) changes nothing
+          const now = refusedSave.value
+          if (shown !== null && now?.target === refused.target) refusedSave.value = { ...now, missed: !shown }
         }),
     }
   }

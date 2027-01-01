@@ -83,6 +83,112 @@ describe('[CAP-TXN-SAVE] SaveBar', () => {
   })
 })
 
+// S1074 fix round 6 (RT6-3, V6-F3): a press on "Show it" while a cell is being edited keeps that edit first (the
+// editor's press-outside rule), which changes the draft and so takes the refusal's words and the action away before
+// the click lands; the press must still land on what was pressed, and the focus is never left on nothing (INV-33)
+describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 fix round 6)", () => {
+  const REFUSED =
+    'Not saved. 2026-03-31 Riverside Books: Beancount would not read this transaction. Change it and save again.'
+  const later = () => new Promise((r) => setTimeout(r, 0))
+  const actionButton = () =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === 'Show it')
+  const saveButton = () =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent.trim().startsWith('Save 3'),
+    )
+
+  it('must not pass (RT6-3): the words the press itself took away take the pressed action with them', async () => {
+    const runs: string[] = []
+    const w = bar({
+      status: REFUSED,
+      statusTone: 'warning',
+      action: { label: 'Show it', run: () => runs.push('show') },
+    })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    // the press outside the open cell kept its edit: the draft changed, the refusal's words went
+    await w.setProps({ status: null, action: null })
+    await flushPromises()
+    const pressed = actionButton()
+    expect(pressed).toBeDefined() // the line holds still while pressed
+    expect(w.text()).toContain(REFUSED)
+    pressed?.click()
+    expect(runs).toEqual(['show'])
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await later()
+    await flushPromises()
+    expect(actionButton()).toBeUndefined() // the press over: the line as the page says it now
+    expect(w.text()).not.toContain(REFUSED)
+  })
+
+  it('must not pass (V6-F3): the action taken away leaves the focus on nothing; the focus goes to Save', async () => {
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.focus()
+    expect(document.activeElement).toBe(actionButton())
+    await w.setProps({ status: null, action: null }) // e.g. ⌘Z with the focus on "Show it"
+    await flushPromises()
+    expect(document.activeElement).toBe(saveButton())
+  })
+
+  it('a press that ends with the focus on nothing after its action went: the focus goes to Save', async () => {
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await w.setProps({ status: null, action: null })
+    actionButton()?.click()
+    ;(document.activeElement as HTMLElement | null)?.blur() // the press took the focus off the closed editor
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await later()
+    await flushPromises()
+    expect(document.activeElement).toBe(saveButton())
+  })
+
+  it('must not pass: a focus something else took as the action went (a dialog the same change opened) goes to Save', async () => {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.focus()
+    await w.setProps({ status: null, action: null }) // the bar's change is drawn; the focus move waits a tick
+    elsewhere.focus()
+    await flushPromises()
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('must not pass: a press whose action stays (the row not found, the draft unchanged) moves the focus to Save', async () => {
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    actionButton()?.click()
+    ;(document.activeElement as HTMLElement | null)?.blur() // WebKit gives a pressed button no focus
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await later()
+    await flushPromises()
+    expect(actionButton()).toBeDefined()
+    expect(document.activeElement).not.toBe(saveButton())
+    expect(w.text()).toContain(REFUSED)
+  })
+
+  it('must not pass: the action that moved the focus (the refused row) loses it to Save when the words go', async () => {
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    const w = bar({
+      status: REFUSED,
+      statusTone: 'warning',
+      action: {
+        label: 'Show it',
+        run: () => {
+          elsewhere.focus()
+        },
+      },
+    })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    actionButton()?.focus()
+    await w.setProps({ status: null, action: null })
+    actionButton()?.click()
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await later()
+    await flushPromises()
+    expect(document.activeElement).toBe(elsewhere)
+  })
+})
+
 describe('[CAP-TXN-SAVE] the sidebar dot’s port (J-D2)', () => {
   it('unknown until said, then per workspace', () => {
     expect(draftDotOf('ws-dot')).toBeUndefined()

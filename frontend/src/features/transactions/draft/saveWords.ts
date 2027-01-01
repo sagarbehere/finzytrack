@@ -144,3 +144,23 @@ export function refusedSaveWords(
   const who = transaction.payee !== null && transaction.payee !== '' ? transaction.payee : transaction.narration
   return `Not saved. ${transaction.date} ${who}: ${message} Change it and save again.`
 }
+
+/** Why a refused save's "Show it" found no row in the grid (S1074 fix round 6, V6-F2: the words fit the cause), from
+ * what the server states (`transactions.of_targets`: whether these filters, the search included, select it): they do
+ * not, so clearing them shows it; they do, so it is in the list but not loaded yet; no answer for it yet, the fact
+ * alone. */
+export function notShownWords(
+  target: { readonly id: string; readonly content_hash: string },
+  answer:
+    | readonly {
+        readonly transaction: { readonly id: string; readonly content_hash: string }
+        readonly selected: boolean
+      }[]
+    | undefined,
+): string {
+  const k = rowKey(target)
+  const mine = (answer ?? []).filter((i) => rowKey(i.transaction) === k)
+  if (mine.length === 0) return 'That transaction is not in the rows shown.'
+  if (mine.some((i) => i.selected)) return 'That transaction is not loaded yet. Scroll the list to load more rows.'
+  return 'That transaction is not in the rows shown. Clear the search or filters to see it.'
+}
