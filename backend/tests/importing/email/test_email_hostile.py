@@ -2,19 +2,11 @@
 F-E18: one bad email never loses another, and its failure is its own reason; IMP-0146: resource bounds under the
 caps are a Light row, held here by ratio, never by seconds).
 
-Every email is answered, an `EmailDoc` or `Unreadable`, never an exception; four times an input costs about four times
-the time: a ratio of CPU times against a linear reference pass, each shape in a process of its own, as
-`tests/importing/test_ofx_hostile.py` measures it, that process keeping the memory it frees, so the allocator's own
-steps are not taken for the reader's (S1513; `tests/importing/email/linear_time.py`). The cost of the worst shapes at
-the cap is measured in the journal (S1512, Hand-off), not asserted."""
+Every email is answered, an `EmailDoc` or `Unreadable`, never an exception; four times an input takes about four times
+the steps, counted, never timed (S1533; `tests/importing/email/linear_time.py`). The time of the worst shapes at the
+cap is measured in the journal (S1512, Hand-off), not asserted."""
 
 from __future__ import annotations
-
-import json
-import subprocess
-import sys
-from pathlib import Path
-from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -22,6 +14,8 @@ from hypothesis import strategies as st
 
 from app.importing.email.core.html_text import html_to_text
 from app.importing.email.core.mime import MAX_EMAIL_BYTES, EmailDoc, Unreadable, Why, read_email
+from tests.counted_steps import SIZES, plain
+from tests.importing.email import linear_time
 from tests.importing.email.linear_time import SHAPES, html, part_bomb, size
 from tests.importing.email.messages import (
     CRLF,
@@ -32,10 +26,9 @@ from tests.importing.email.messages import (
     multipart,
     with_entity,
 )
+from tests.importing.linear_time import LOOK_BACK, look_back
 
 pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
-
-BACKEND = Path(__file__).resolve().parents[3]
 
 
 def answered(data: bytes) -> EmailDoc | Unreadable:
@@ -129,45 +122,88 @@ def test_any_html_is_read_as_text(text: str) -> None:
     assert out == out.strip()
 
 
-# --- linear time (Light row, IMP-0146) -------------------------------------------------------------------------------
-
-
-def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
-    """`tests.importing.email.linear_time`'s rule for `shape`, timed in a process of its own, never in this one: its
-    allocator is set for the timing, and what an allocator does depends on what its process did before."""
-    done = subprocess.run(  # noqa: S603 (this interpreter, our own module, a shape from SHAPES)
-        [sys.executable, "-m", "tests.importing.email.linear_time", shape, "--reader", reader],
-        cwd=BACKEND,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+# --- linear time, by counted steps (Light row, IMP-0146; S1533, `linear_time`'s docstring) --------------------------
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_every_shape_costs_linear_time(shape: str) -> None:
-    out = _measured(shape)
-    if not out["linear"]:
-        pytest.fail(
-            f"size {out['size']}: four times the input cost more than the bound on every try "
-            f"(ratio, the reference's ratio, bound): {out['seen']}"
-        )
+    growth = linear_time.grows(shape)
+    assert growth.verdict == "linear", growth
 
 
-def test_the_linear_time_guard_fails_a_quadratic_reader() -> None:
-    """The must-not-pass (S1513, V-1), on the shape V-1 failed: a pass that looks back over the whole input
-    is failed by the rule in at least two of up to three processes (the odds and the owner's answer:
-    `test_ofx_hostile.py::test_the_linear_time_guard_fails_a_quadratic_pass`)."""
-    outs: list[dict[str, Any]] = []
-    while len(outs) < 3 and sum(not out["linear"] for out in outs) < 2:
-        outs.append(_measured("html-attributes", "quadratic"))
-    assert sum(not out["linear"] for out in outs) >= 2, json.dumps(outs)
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_the_counted_copy_reads_as_the_reader_does(shape: str) -> None:
+    data = SHAPES[shape](size(shape))
+    _, read = linear_time.reader()
+    assert plain(read(data)) == plain(read_email(data))
 
 
-def test_each_shapes_size_is_the_stated_one() -> None:
-    """The rule's growth and bound are pinned by `test_ofx_hostile.py`, the sizes here: a size too small times what a
-    call costs whatever its input, and passes a quadratic reader."""
-    larger = {shape: size(shape) for shape in SHAPES if size(shape) != 20_000}
-    assert larger == {"mixed-parts": 400_000}
+def test_the_larger_inputs_stay_under_the_size_cap() -> None:
+    """Past it the reader refuses an email unread, and nothing would be counted."""
+    assert all(len(SHAPES[shape](max(SIZES) * size(shape))) <= MAX_EMAIL_BYTES for shape in SHAPES)
+
+
+@pytest.mark.parametrize("kind", sorted(LOOK_BACK))
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_the_linear_time_guard_fails_a_quadratic_reader(shape: str, kind: str) -> None:
+    """The must-not-pass (S1513, V-1), for every shape at its size: the reader with a pass that looks back over the
+    input before it reads it, in Python and inside C."""
+    edits = [
+        look_back(kind, len(SHAPES[shape](size(shape))), "def read_email("),
+        ("        message = _parse(data)\n", "        _look_back(data)\n        message = _parse(data)\n"),
+    ]
+    assert linear_time.grows(shape, {linear_time.MIME: edits}).verdict == "steeper"
+
+
+HTML = "app.importing.email.core.html_text"
+PLANTED = {
+    # in Python
+    "a search of the open elements": (
+        "html-open-then-close",
+        HTML,
+        ("not self.open[-1].get(tag)", "not [e for e in self.stack if e.tag == tag]"),
+    ),
+    "a walk of every header at each header": (
+        "header-bomb",
+        linear_time.MIME,
+        ("if key in wanted:", 'if message.get("none") or key in wanted:'),
+    ),
+    # inside C
+    "a pattern that backtracks": (
+        "html-style-display-spaces",
+        HTML,
+        (r'r"display[ \t\n\r\f]*:"', 'r"display.*:"'),
+    ),
+    "a copy of the rest of a script": (
+        "html-script-escapes",
+        HTML,
+        ("state.search(raw, at)", "state.search(raw[at:]) and state.search(raw, at)"),
+    ),
+    "a copy of the rest at each attribute, in the library": (
+        "html-styles",
+        "html.parser",
+        ("m = attrfind_tolerant.match(rawdata, k)", "m = rawdata[k:] and attrfind_tolerant.match(rawdata, k)"),
+    ),
+    "a text grown by joining": (
+        "html-cells",
+        HTML,
+        ("            self.out.append(data)\n", "            self.out[:] = [''.join(self.out) + data]\n"),
+    ),
+    "a list filled from its front": (
+        "html-table-rows",
+        HTML,
+        ("self.stack.append(element)", "self.out.insert(0, '')\n        self.stack.append(element)"),
+    ),
+    "a paragraph joined at each of its lines": (
+        "flowed-lines",
+        linear_time.MIME,
+        ("if paragraph and quotes != depth:", 'if "".join(paragraph) and quotes != depth:'),
+    ),
+}
+"""Quadratic changes of each kind, where the shape's own steps lie."""
+
+
+@pytest.mark.parametrize("change", sorted(PLANTED))
+def test_a_quadratic_change_where_a_shapes_steps_lie_fails_the_guard(change: str) -> None:
+    shape, module, edit = PLANTED[change]
+    assert linear_time.grows(shape, {module: [edit]}).verdict == "steeper"

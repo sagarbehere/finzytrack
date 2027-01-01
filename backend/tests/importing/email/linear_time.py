@@ -1,42 +1,20 @@
-"""The email reader's linear-time guard, measured in a process of its own (S1512; S1513's verifier, V-1).
-
-`python -m tests.importing.email.linear_time <shape> [--reader read|quadratic]` (cwd `backend/`) times one hostile
-shape and prints one JSON line: `{"shape", "size", "linear": bool, "seen": [[ratio, its reference's, bound], ...]}`,
-`seen` being every try. The test (`test_email_hostile.py::test_every_shape_costs_linear_time`) starts one such process
-per shape.
-
-The rule, its growth and its bound are the OFX reader's (`tests.importing.linear_time.compare`): four times the input
-costs under eight times the CPU time, the bound widened only by as much as `_reference` grew past four.
-
-**On glibc the process keeps the memory it frees (`keep_freed_memory`; V-1).** glibc gives a large block back to the
-system when it is freed, and the next call then pays the kernel for the same pages again. Which blocks are large moves
-with what the process freed before, up to 32 MiB, so a small input can be spared a cost that a large one pays at every
-call, and the ratio measures the allocator. Measured on kernel 6.8, CPython 3.13: `html-attributes` costs 200-230 ns
-an attribute up to 65,000 and 740-890 from 70,000 to 320,000 (the regular expression's own block passes 32 MiB there:
-0.29 page faults an attribute against 0.01), 16 times for four times the input; `html-style-sheet` about 10 times
-(4,900 page faults a call against 0-5). With the memory kept, both cost the same per unit at every size: the reader is
-linear. Every other libc is left as it is (neither shape has failed there).
-
-`--reader quadratic` is the guard's own must-not-pass: a pass whose cost grows with the square of the input's length
-(`_quadratic`), which the rule must fail. As for the OFX reader (that module's docstring), one try under the bound is
-enough to call a shape linear, so the guard catches a quadratic pass in most runs, not in every run."""
+"""The email reader's linear-time guard, by counted steps (S1533, EP-33): `tests.importing.linear_time`'s way, for
+`read_email`. What the allocator and the kernel do with memory given back (S1513's V-1, which the clock took for the
+reader's) is not counted: it is the machine's."""
 
 from __future__ import annotations
 
-import argparse
-import ctypes
-import json
-import platform
-import re
-import sys
-import zlib
 from collections.abc import Callable
-from functools import partial
+from functools import cache
+from typing import Any
 
-from app.importing.email.core.mime import MAX_EMAIL_BYTES, read_email
-from tests import cpu_time
+from tests.counted_steps import CountedCode, Growth
 from tests.importing.email.messages import message
-from tests.importing.linear_time import GROWTH, compare
+from tests.importing.linear_time import Edits
+
+MIME = "app.importing.email.core.mime"
+ROOTS = ("app.domain", "app.importing", "_markupbase", "base64", "email", "html", "quopri")
+"""Every module in Python the reader runs; one it runs outside them fails the guard (`Uncounted`)."""
 
 
 def header_bomb(n: int) -> bytes:
@@ -135,72 +113,30 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
     ),
     "split-words": lambda n: message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-8?b?4oK5?= " * n)], b"x"),
 }
-"""Each shape by its size `n`, the number of its repeated units; `size` is the `n` it is timed at."""
+"""Each shape by its size `n`, the number of its repeated units; `size` is the smaller `n` it is read at."""
 
-_SIZE = 20_000
+_SIZE = 2_000
 _SIZES = {
-    "mixed-parts": 400_000,  # its 99 parts' own cost, the same at every size, hides the bytes' cost below this
+    "mixed-parts": 20_000,  # each of its 99 parts is n / 99 long
+    "part-bomb": 20_000,  # refused at its 101st part, so the parser reads a part of the input only past some size
 }
 
 
 def size(shape: str) -> int:
-    """The `n` of the shape's small input; the large one is `GROWTH` times it."""
+    """The `n` of the shape's smaller input; the larger one is at most four times it."""
     return _SIZES.get(shape, _SIZE)
 
 
-_LINES = re.compile(rb"[^\r\n]*")
+def reader(edits: Edits | None = None) -> tuple[CountedCode, Callable[[bytes], Any]]:
+    """A counted copy of the reader, and its `read_email`."""
+    counted = CountedCode(*ROOTS, edits=edits)
+    return counted, counted.module(MIME).read_email
 
 
-def _reference(data: bytes) -> None:
-    """A pass linear by construction that shares no code with the reader: every line and every byte value counted."""
-    [(m.start(), m.group().count(b"<")) for m in _LINES.finditer(data)]
-    data.decode("latin-1").split()
+_as_it_is = cache(reader)
 
 
-def _quadratic(step: int, data: bytes) -> None:
-    """The must-not-pass reader: at every `step`th byte, a look back over everything before it."""
-    view = memoryview(data)
-    for at in range(0, len(data), step):
-        zlib.crc32(view[:at])
-
-
-READERS = ("read", "quadratic")
-
-_M_TRIM_THRESHOLD, _M_MMAP_MAX = -1, -4  # <malloc.h>
-
-
-def keep_freed_memory() -> None:
-    """On glibc, for the rest of this process: no block is mapped on its own and no freed memory goes back to the system
-    (module docstring). A change of this process, so only `main` calls it, never a test process."""
-    if platform.libc_ver()[0] != "glibc":
-        return
-    libc = ctypes.CDLL(None)
-    for option, value in ((_M_MMAP_MAX, 0), (_M_TRIM_THRESHOLD, 2**31 - 1)):
-        if libc.mallopt(option, value) != 1:
-            msg = f"mallopt({option}, {value}) was refused"
-            raise RuntimeError(msg)
-
-
-def measure(shape: str, reader: str = "read") -> dict[str, object]:
-    """The rule (module docstring) for `shape`, judged by `reader`."""
-    n = size(shape)
-    small, large = SHAPES[shape](n), SHAPES[shape](GROWTH * n)
-    assert len(large) <= MAX_EMAIL_BYTES
-    # the quadratic's step is one for both sizes: 64 looks back over the small input, four times as many over the large
-    read: Callable[[bytes], object] = read_email if reader == "read" else partial(_quadratic, len(small) // 64)
-    linear, seen = compare(read, _reference, small, large, cpu_time.window(cpu_time.tick()))
-    return {"shape": shape, "size": n, "linear": linear, "seen": seen}
-
-
-def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="time one hostile email shape in this process (S1513)")
-    ap.add_argument("shape", choices=sorted(SHAPES))
-    ap.add_argument("--reader", choices=READERS, default="read")
-    args = ap.parse_args(argv)
-    keep_freed_memory()
-    sys.stdout.write(json.dumps(measure(args.shape, args.reader)) + "\n")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+def grows(shape: str, edits: Edits | None = None) -> Growth:
+    """The rule's reading of `shape` (`tests.counted_steps.Growth`)."""
+    counted, read = reader(edits) if edits else _as_it_is()
+    return counted.growth(read, SHAPES[shape], size(shape))

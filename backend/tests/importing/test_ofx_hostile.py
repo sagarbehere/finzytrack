@@ -9,20 +9,18 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 from __future__ import annotations
 
 import io
-import json
 import re
-import subprocess
-import sys
 from collections.abc import Callable
-from pathlib import Path
-from typing import Any, override
+from typing import override
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from app.importing.adapters.ofx import HEAD, NOT_OFX, check_head, read_ofx
+from app.importing.adapters.ofxtools_parts import header_classes
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
+from tests.counted_steps import CountedCode, plain
 from tests.importing import linear_time
 from tests.importing.linear_time import SHAPES
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
@@ -30,7 +28,6 @@ from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, 
 pytestmark = [pytest.mark.cap("CAP-IMP-OFX")]
 
 MARK = "ZQXMARK"
-BACKEND = Path(__file__).resolve().parents[2]
 
 
 def refused(data: bytes) -> str:
@@ -135,67 +132,86 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
     refused(v1(bank(trn(name=name))))
 
 
-def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
-    """`tests.importing.linear_time`'s rule for `shape`, timed in a process of its own (S1031, BL-0521): never in
-    this test process, which a long suite has grown (that module's docstring)."""
-    done = subprocess.run(  # noqa: S603 (this interpreter, our own module, a shape from SHAPES)
-        [sys.executable, "-m", "tests.importing.linear_time", shape, "--reader", reader],
-        cwd=BACKEND,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+# --- linear time, by counted steps (S1533; `linear_time`'s docstring) ------------------------------------------------
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_every_pass_costs_linear_time(shape: str) -> None:
-    out = _measured(shape)
-    if not out["linear"]:
-        pytest.fail(
-            f"size {out['size']}: four times the input cost more than the bound on every try (ratio, bound): "
-            f"{out['tries']}; every try (size, ratio, the reference's ratio, bound): {out['seen']}"
-        )
+    growth = linear_time.grows(shape)
+    assert growth.verdict == "linear", growth
 
 
-def test_the_linear_time_guard_fails_a_quadratic_pass() -> None:
-    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in up to three
-    processes of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The
-    guard is probabilistic per run (`linear_time`'s docstring, with the odds S1043 measured; owner, 2026-12-26: "Test
-    states odds (Rec.)"): one try among six under the bound passes a quadratic, so one run of three may. It stops at
-    the second run caught."""
-    outs: list[dict[str, Any]] = []
-    while len(outs) < 3 and sum(not out["linear"] for out in outs) < 2:
-        outs.append(_measured("unclosed-aggregates", "quadratic"))
-    caught = [out for out in outs if not out["linear"]]
-    assert len(caught) >= 2, json.dumps(outs)
-    for out in caught:
-        assert all(ratio >= bound for ratio, bound in out["tries"]), json.dumps(out)
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_the_counted_copy_reads_as_the_reader_does(shape: str) -> None:
+    make, size = SHAPES[shape]
+    _, read = linear_time.reader()
+    try:
+        real: object = read_ofx(io.BytesIO(make(size)))
+    except UnreadableFile as error:
+        real = error.message
+    assert plain(read(make(size))) == plain(real)
 
 
-def test_the_linear_time_rules_sizes_and_bounds_are_the_specified_ones() -> None:
-    """The rule's growth (four times the input) and bound (under eight times the time, widened only by the reference)
-    are S0304's, and each shape's sizes are S0304's and S1031's. The must-not-pass above guards only a bound below
-    the quadratic's own ratio (about 13), so a bound loosened to 12 is caught here, not there (S1037's verifier, F2,
-    on the engine's twin)."""
-    assert (linear_time.GROWTH, linear_time.BOUND) == (4, 8)
-    assert {shape: sizes for shape, (_, sizes) in SHAPES.items()} == {
-        "xml-declaration-spaces": (100, 1_000_000),
-        "leading-tabs": (20_000, 1_000_000),
-        "v1-header-spaces": (10_000, 1_000_000),
-        "lt-spaces": (20_000, 1_000_000),
-        "xml-attribute-spaces": (200, 1_000_000),
-        "ofx-declaration-spaces": (200, 1_000_000),
-        "cdata-openers": (20_000,),
-        "cdata-closed": (2_000,),
-        "plain-statement-v1": (2_000,),
-        "plain-statement-v2": (2_000,),
-        "many-statements": (500,),
-        "rejected-rows": (2_000,),
-        "deep-nesting": (20_000,),
-        "unclosed-aggregates": (20_000,),
-    }
+@pytest.mark.parametrize("kind", sorted(linear_time.LOOK_BACK))
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_the_linear_time_guard_fails_a_quadratic_pass(shape: str, kind: str) -> None:
+    """The must-not-pass (BL-0521), for every shape at its size: the reader with a pass that looks back over the input
+    before it reads it, in Python and inside C."""
+    make, size = SHAPES[shape]
+    edits = [
+        linear_time.look_back(kind, len(make(size)), "def read_ofx("),
+        ("    data = file.read()\n", "    data = file.read()\n    _look_back(data)\n"),
+    ]
+    assert linear_time.grows(shape, {linear_time.OFX: edits}).verdict == "steeper"
+
+
+PLANTED = {
+    # the header
+    "leading-tabs": ('data[pos] in b" ', 'data[pos:][0] in b" '),
+    "xml-declaration-spaces": (r"{0,3}\s*\?>", r"{0,3}\s*\s*\?>"),
+    "xml-attribute-spaces": (r"{0,3}\s*\?>", r"{0,3}\s*\s*\?>"),
+    "ofx-declaration-spaces": (r"{0,8})\s*\?>", r"{0,8})(?:\s*\s*!)?\s*\?>"),
+    "v1-header-spaces": (r"(?P<ofxheader>[0-9]{1,3})\s*", r"(?P<ofxheader>[0-9]{1,3})\s*\s*"),
+    # the tokenizer
+    "cdata-openers": (
+        "if close == -1:\n            raise UnreadableFile(NOT_OFX)",
+        "if close == -1:\n            pos = message.find(_CDATA_OPEN, pos + 1)\n            continue",
+    ),
+    "cdata-closed": (
+        "        if following != -1:",
+        "        if message.count(_CDATA_OPEN, 0, pos) < 0 or following != -1:",
+    ),
+    "unclosed-aggregates": (
+        "token = _TOKEN.match(message, pos)",
+        "token = _TOKEN.match(message[pos:]) and _TOKEN.match(message, pos)",
+    ),
+    "deep-nesting": ("open_tags[-1] != tag[1:]", "[t for t in open_tags][-1] != tag[1:]"),
+    # the walk
+    "plain-statement-v1": ("_transaction(len(outcomes) + 1,", "_transaction(sum(1 for _ in outcomes) + 1,"),
+    "plain-statement-v2": (
+        '_offset(_value(t.find("DTPOSTED")))',
+        '_offset(tranlist.find("X") or _value(t.find("DTPOSTED")))',
+    ),
+    "rejected-rows": ("outcomes.append(_transaction(", "outcomes.insert(0, _transaction("),
+    "many-statements": ("for card, part in parts)", "for card, part in parts if root.findall('*/*'))"),
+}
+"""For each shape a quadratic change where its own steps lie. Not `lt-spaces`: the reader refuses it at its second
+character, so it takes no steps but the read's."""
+
+
+@pytest.mark.parametrize("shape", sorted(PLANTED))
+def test_a_quadratic_change_where_a_shapes_steps_lie_fails_the_guard(shape: str) -> None:
+    assert linear_time.grows(shape, {linear_time.OFX: [PLANTED[shape]]}).verdict == "steeper"
+
+
+@pytest.mark.parametrize("shape", ["xml-attribute-spaces", "xml-declaration-spaces"])
+def test_ofxtools_own_header_pattern_fails_the_guard(shape: str) -> None:
+    """The defect the guard was made for (S0304, verifier F1, red team F1 and F2), in the library as it ships."""
+    header_classes()  # enters ofxtools without its package's own body, which loads its network client
+    counted = CountedCode("ofxtools")
+    xml = counted.module("ofxtools.header").XML_REGEX
+    read = counted.written("def read(pattern, text): pattern.match(text)").read
+    assert counted.growth(lambda data: read(xml, data.decode()), SHAPES[shape][0], 12).verdict == "steeper"
 
 
 # --- the head: a file that is not OFX is refused from its first bytes (S1500 security red team RS-1) ---------------
