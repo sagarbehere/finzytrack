@@ -61,7 +61,8 @@ a series included; S0330 round 2, V2-1).
 - **Beancount reads the new text back as exactly the asked change** (INV-02): the entry's text parsed alone after
   the splice is the entry parsed alone before it with exactly the asked fields changed (date, flag, payee, narration,
   tags, links, the metadata by type and scale, every posting unchanged), with no parser error; a value Beancount reads
-  otherwise is refused `bad_request`;
+  otherwise is refused `bad_request`; before it, a posting shape Beancount would not read as asked is refused with
+  its own reason (`postings.shape_refusal`, S1079, BL-1195: `negative_price`, `units_left_out`, `zero_under_total`);
 - an edit that changes nothing in any entry is refused `nothing_to_change` (a date written `2024/01/05` asked as
   2024-01-05 is no change, nor a flag `txn` asked as `*`).
 
@@ -905,11 +906,13 @@ def produce(
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the transaction's text: {e}")
         if made.new == t.old:
             continue
+        if made.expects is not None and (shape := pe.shape_refusal(made.expects)) is not None:
+            return se.Refusal(shape.reason, target.path, shape.detail)  # S1079: its reason, before the read-back
         reading = reads_back(made.new, t.path, made)
         if reading is None:
             return _bad("Beancount does not read the text as the requested edit")
-        read, read_forms = reading
-        if made.expects is not None and (why := pe.booking_refusal(read, read_forms, made.expects)) is not None:
+        read = reading[0]
+        if made.expects is not None and (why := pe.booking_refusal(read)) is not None:
             return se.Refusal(se.Reason.BAD_REQUEST, target.path, why)
         expected_file = made.expected_file
         if made.expects is not None:  # the postings as Beancount read them, each held to the asked one above

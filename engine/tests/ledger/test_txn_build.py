@@ -350,7 +350,9 @@ def test_identity_keys_are_written_only_by_a_producer_that_may() -> None:
 def test_a_request_that_is_not_one_transaction_beancount_reads_as_asked_is_refused(value: object) -> None:
     out = txn_build.build(value, PATH)
     assert isinstance(out, se.Refusal), out
-    assert out.reason in (se.Reason.BAD_REQUEST, se.Reason.IDENTITY_KEY), out
+    # S1079: a posting shape is refused with its own reason (each pinned in `test_refusal_reasons.py`)
+    shapes = (se.Reason.NEGATIVE_PRICE, se.Reason.UNITS_LEFT_OUT, se.Reason.ZERO_UNDER_TOTAL)
+    assert out.reason in (se.Reason.BAD_REQUEST, se.Reason.IDENTITY_KEY, *shapes), out
 
 
 @pytest.mark.parametrize("key", sorted(meta_values.IDENTITY_KEYS))
@@ -458,7 +460,8 @@ def test_units_left_out_under_a_cost_are_refused() -> None:
         {"form": "{{}}", "total": "300.00", "currency": "USD"},
     ):
         leg = {"account": "Assets:Broker", "commodity": "VTI", "cost": cost}
-        out = refused(txn(postings=[leg, {"account": "Assets:Cash", "units": "-300.00", "commodity": "USD"}]))
+        legs = [leg, {"account": "Assets:Cash", "units": "-300.00", "commodity": "USD"}]
+        out = refused(txn(postings=legs), se.Reason.UNITS_LEFT_OUT)  # S1079: its own reason
         assert out.detail == postings.UNITS_UNDER_COST, cost
 
 

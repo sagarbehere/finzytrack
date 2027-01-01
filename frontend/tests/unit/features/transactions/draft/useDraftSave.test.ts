@@ -254,14 +254,14 @@ describe('[CAP-TXN-SAVE] a draft that cannot be read (round 2, V2-3)', () => {
 
 describe('[CAP-TXN-SAVE] [INV-33] a refused save\'s "Show it" (S1074 fix round 5, the owner\'s "2")', () => {
   const TARGET = { id: 'a', content_hash: 'h' }
-  const notRead = () =>
+  const notRead = (issues: { path: string; message: string }[] = []) =>
     new AppError({
       code: 'TRANSACTION_NOT_READ',
       errorClass: 'invalid',
       message: 'Beancount would not read this transaction as the change asked for.',
       dataSafe: true,
       nextStep: '',
-      issues: [],
+      issues,
       retryable: false,
       retryAfterMs: null,
       details: { target: TARGET, date: '2026-03-31', payee: 'Riverside Books', narration: 'Household items' },
@@ -290,6 +290,19 @@ describe('[CAP-TXN-SAVE] [INV-33] a refused save\'s "Show it" (S1074 fix round 5
     await flushPromises()
     return { a, asked }
   }
+
+  it('must not pass (S1079): the reason the server states is not the bar’s words, exactly as sent', async () => {
+    const a = await page('ws-stated', { reveal: { show: () => Promise.resolve(true), hidden: () => null } })
+    H.propose = notRead([{ path: '', message: 'A total price or cost cannot be spread over zero units.' }])
+    await a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    expect(a.ds().bar.value?.status).toBe(
+      'Not saved. 2026-03-31 Riverside Books: A total price or cost cannot be spread over zero units. Change it and save again.',
+    )
+  })
 
   it('must not pass: the refusal moves to the row on its own; "Show it" asks for the exact reference only when pressed', async () => {
     const { a, asked } = await refused('ws-show', true)

@@ -293,7 +293,7 @@ def test_an_amount_left_out_that_beancount_cannot_read_as_asked_is_refused(
     tmp_path: Path, who: str, op: dict[str, Any]
 ) -> None:
     lg = make(tmp_path)
-    refusal(lg.produce(edit(lg, who, postings=[op])), se.Reason.BAD_REQUEST)
+    refusal(lg.produce(edit(lg, who, postings=[op])), se.Reason.UNITS_LEFT_OUT)  # S1079: its own reason
 
 
 # ---- add and remove -----------------------------------------------------------------------------------------------
@@ -496,7 +496,7 @@ BAD: list[tuple[str, Any]] = [
     ("a price of another form", [{"index": 0, "price": {"form": "@@@", "number": "1", "currency": "USD"}}]),
     ("a price with no number", [{"index": 0, "price": {"form": "@", "currency": "USD"}}]),
     ("a price with no currency", [{"index": 0, "price": {"form": "@", "number": "1"}}]),
-    ("a negative price", [{"index": 0, "price": {"form": "@", "number": "-1", "currency": "USD"}}]),
+    # a negative price: refused with its own reason since S1079 (`test_refusal_reasons.py`)
     ("an index past the last posting", [{"index": 2, "account": "Assets:Cash"}]),
     ("a remove past the last posting", [{"remove": 5}]),
     ("a posting removed twice", [{"remove": 0}, {"remove": 0}]),
@@ -1000,7 +1000,7 @@ def test_zero_units_under_a_total_are_refused(tmp_path: Path, who: str, op: dict
     """F6 (S1010 round 1): a total (`@@`, a cost's `# total` or `{{}}`) cannot be spread over zero units; Beancount
     reads such a `@@` as a price of 0 and raises under a total cost, so the producer refuses it with its reason."""
     lg = make(tmp_path)
-    refused = refusal(lg.produce(edit(lg, who, postings=[op])), se.Reason.BAD_REQUEST)
+    refused = refusal(lg.produce(edit(lg, who, postings=[op])), se.Reason.ZERO_UNDER_TOTAL)  # S1079: its reason
     assert refused.detail == postings.ZERO_UNDER_TOTAL
 
 

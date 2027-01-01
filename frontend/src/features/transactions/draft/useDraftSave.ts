@@ -51,6 +51,7 @@ import {
   heldKeys,
   lastSaveLine,
   mustSettle,
+  refusedReason,
   refusedSaveWords,
   remapKey,
   type BarWords,
@@ -232,7 +233,7 @@ export function useDraftSave(
         const named = transactionOf(e.details)
         if (named === null) throw e
         refusedSave.value = {
-          text: refusedSaveWords(named, e.message),
+          text: refusedSaveWords(named, refusedReason(e.message, e.issues)),
           draft: kept.state.value.draft,
           target: named.target,
         }

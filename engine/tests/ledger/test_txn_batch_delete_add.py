@@ -636,13 +636,13 @@ def test_beancount_cannot_load_a_dateless_lot_before_a_fifo_sale(tmp_path: Path)
 def test_an_add_leaving_units_out_under_a_cost_is_refused(tmp_path: Path, method: str) -> None:
     lg = make(tmp_path, {"main.beancount": fragment(method, 1)})
     made = run(lg, adds=[DATELESS_BUY])
-    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    assert refusal(made, se.Reason.UNITS_LEFT_OUT).detail == postings.UNITS_UNDER_COST  # S1079
     written = {**DATELESS_BUY, "postings": [{**DATELESS_BUY["postings"][0], "units": "3"}, DATELESS_BUY["postings"][1]]}
     assert prepared(lg, adds=[written]).new_errors == ()  # the near miss: the units written
 
 
 def test_an_edit_leaving_units_out_under_a_cost_is_refused(tmp_path: Path) -> None:
-    """The shared rule (`postings.booking_refusal`): TS3's posting edit passes through it too."""
+    """The shared rule (`postings.shape_refusal` since S1079): TS3's posting edit passes through it too."""
     lg = make(tmp_path, {"main.beancount": fragment("FIFO", 1)})
     t = target(lg, "buy a")
     made = run(
@@ -654,7 +654,7 @@ def test_an_edit_leaving_units_out_under_a_cost_is_refused(tmp_path: Path) -> No
             }
         ],
     )
-    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    assert refusal(made, se.Reason.UNITS_LEFT_OUT).detail == postings.UNITS_UNDER_COST  # S1079
     near = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": "9"}]}])
     assert isinstance(near, sd.Produced), near
 
@@ -677,6 +677,6 @@ def test_an_edit_leaving_units_out_under_a_dateless_per_unit_cost_is_refused(tmp
     lg = make(tmp_path, {"main.beancount": text})
     t = target(lg, "buy")
     made = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": None}]}])
-    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    assert refusal(made, se.Reason.UNITS_LEFT_OUT).detail == postings.UNITS_UNDER_COST  # S1079
     near = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": "4"}, {"index": 1, "units": "-400.00"}]}])
     assert isinstance(near, sd.Produced), near
