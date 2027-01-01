@@ -25,8 +25,9 @@ from decimal import Decimal
 from typing import Final, cast
 
 from app.domain.dates import is_date
+from app.domain.money import is_amount
 from app.recipes.core.fields import BadArg, Key, NotAdditive, comparable, field_of, key_of
-from app.recipes.core.frames import NUMERIC, Cell, Column, Frame, is_amount
+from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.pivots import pivot
 from app.recipes.core.sums import append_total, group_by, running_sum
@@ -114,6 +115,8 @@ def _as_cell(column: Column, value: object, key: Parts) -> Key:
     """An argument as a cell of `column`; an argument that is none of its type's values is refused."""
     if value is None:
         return False, ""
+    if column.type is None:  # `comparable`: nobody stated it and no row has a value, so nothing equals this one
+        return True, str(value)
     if column.type in NUMERIC:
         # a text is a number only as an amount is written: `Decimal` also reads `1_000` and other scripts' digits
         if is_amount(value) if isinstance(value, str) else type(value) is int or _finite(value):

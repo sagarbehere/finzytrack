@@ -343,10 +343,11 @@ class Reader:
         end: str,
         only: listing.TxnFilter | None = None,
         facts: listing.Facts | None = None,
+        look: Callable[[], None] | None = None,
     ) -> tuple[listing.DatedAmount, ...] | MirrorUnavailable:
         """The postings of exactly `accounts` from `start` to `end` that `only` takes, with their `facts`
         (`listing.dated_amounts`; S2522, S2533)."""
-        return self._read(lambda m: listing.dated_amounts(m.con, accounts, start, end, only, facts))
+        return self._read(lambda m: listing.dated_amounts(m.con, accounts, start, end, only, facts, look))
 
     def dated_counts(
         self, accounts: Sequence[str], start: str, end: str, only: listing.TxnFilter | None = None

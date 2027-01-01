@@ -39,6 +39,7 @@ from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.dates import is_date
+from app.domain.money import is_amount
 from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 
 __all__ = [
@@ -54,7 +55,6 @@ __all__ = [
     "PivotLine",
     "Stated",
     "column_type",
-    "is_amount",
     "typed",
 ]
 
@@ -68,8 +68,6 @@ NUMERIC: Final = ("money", "units", "number", "percent")
 """The types whose cells compare as decimals."""
 _AMOUNT_OF: Final = re.compile(r"(money|units):(.+)", re.DOTALL)
 """An amount's type, and the column that names its currency or commodity."""
-MAX_AMOUNT: Final = 128
-"""The characters of an amount: twice the 64 digits an amount a user writes may have, for a sum of them."""
 PLAIN: Final = ("number", "percent", "text", "date", "bool", "account")
 _DAY_OF: Final = re.compile(r"day:(.+)", re.DOTALL)
 """The column with the day of a balance."""
@@ -154,15 +152,6 @@ def column_type(stated: Stated) -> tuple[ColumnType, str | None, str | None] | N
     if (amount := _AMOUNT_OF.fullmatch(text)) is not None:
         return cast("ColumnType", amount.group(1)), amount.group(2), day
     return (cast("ColumnType", text), None, None) if text in PLAIN and day is None else None
-
-
-def is_amount(text: str) -> bool:
-    """Whether `text` is a number in the wire's plain notation (`app.domain.money`), as the ledger's amounts are. Judged
-    on the text: a number made of `1E+1000000000` would be written out as a billion digits (S2514 RT-H1)."""
-    if len(text) > MAX_AMOUNT:
-        return False
-    whole, point, part = text.removeprefix("-").partition(".")
-    return all(digits.isascii() and digits.isdigit() for digits in ((whole, part) if point else (whole,)))
 
 
 class _Shape(Exception):

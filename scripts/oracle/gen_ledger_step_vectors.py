@@ -47,15 +47,11 @@ HEADER = (
 
 
 def opened(ledger: str) -> Any:
-    entries, errors, options = loader.load_file(
-        str(VECTORS / "balances" / ledger / "main.beancount")
-    )
+    entries, errors, options = loader.load_file(str(VECTORS / "balances" / ledger / "main.beancount"))
     if errors:
         msg = f"{ledger}: the corpus ledger must load cleanly: {[str(e.message) for e in errors]}"
         raise SystemExit(msg)
-    return beanquery.connect(
-        "beancount:", entries=entries, errors=errors, options=options
-    )
+    return beanquery.connect("beancount:", entries=entries, errors=errors, options=options)
 
 
 def cell(value: object) -> str | int:
@@ -77,13 +73,13 @@ STEPS = 200
 FIRST = datetime.date(2026, 1, 1)
 ACCOUNTS = {
     "Assets:Bank": {"city": '"Pune"'},
-    "Assets:Bank:Deposit": {"maturity-date": "2026-09-30", "account-type": '"cd"'},
+    "Assets:Bank:Deposit": {"interest-rate": "9.0", "maturity-date": "2026-09-30", "account-type": '"cd"'},
     "Assets:Bank:Later": {
         "maturity-date": "2027-03-31",
         "account-type": '"cd"',
         "city": '"Goa"',
     },
-    "Assets:Cash": {},
+    "Assets:Cash": {"interest-rate": "9"},
     "Liabilities:Card": {"city": '"Agra"'},
     "Income:Salary": {},
     "Expenses:Food": {"city": '"Goa"', "settled": "TRUE"},
@@ -106,6 +102,7 @@ VALUES = {
     "city": ('"Goa"', '"Pune"', '"goa"', ""),
     "settled": ("TRUE", "FALSE"),
     "fee": ("1.50 USD", "2 EUR"),
+    "interest-rate": ("9", "9.0", "10.0", "5.25", "-0.50"),
     "maturity-date": ("2026-09-30", "2026-12-01", "2027-03-31"),
 }
 KEY = "getitem(meta, '{0}', getitem(entry.meta, '{0}', open_meta(account, '{0}')))"
@@ -128,9 +125,7 @@ def facts_ledger(rng: random.Random) -> str:
     for _ in range(ENTRIES):
         day = FIRST + datetime.timedelta(days=rng.randint(0, 364))
         payee, one, other = rng.choice(PAYEES), *rng.sample(sorted(ACCOUNTS), 2)
-        marks = [f"#{tag}" for tag in TAGS if rng.random() < 0.35] + [
-            f"^{x}" for x in LINKS if rng.random() < 0.2
-        ]
+        marks = [f"#{tag}" for tag in TAGS if rng.random() < 0.35] + [f"^{x}" for x in LINKS if rng.random() < 0.2]
         texts = [*([] if payee is None else [payee]), f'"{rng.choice(NARRATIONS)}"']
         size, currency = (
             Decimal(rng.randint(-2000, 9000)).scaleb(-2),
@@ -146,22 +141,14 @@ def facts_ledger(rng: random.Random) -> str:
     return "\n".join(lines)
 
 
-def meta_asked(
-    rng: random.Random, value: str, as_of: datetime.date
-) -> tuple[str, Any, str]:
+def meta_asked(rng: random.Random, value: str, as_of: datetime.date) -> tuple[str, Any, str]:
     """A key, what the step asks of it, and the same in bean-query, `value` being how the query reads the key."""
     key = rng.choice(("city", "city", "account-type", "fee", "maturity-date"))
     at = value.format(key)
     if key == "maturity-date":
         bounds = rng.sample(sorted(COMPARED), rng.choice((1, 1, 2)))
-        days = {
-            how: rng.choice(("as_of", "2026-09-30", "2027-03-31", "2026-11-15"))
-            for how in bounds
-        }
-        said = [
-            f"date({at}) {COMPARED[how]} {as_of if day == 'as_of' else day}"
-            for how, day in days.items()
-        ]
+        days = {how: rng.choice(("as_of", "2026-09-30", "2027-03-31", "2026-11-15")) for how in bounds}
+        said = [f"date({at}) {COMPARED[how]} {as_of if day == 'as_of' else day}" for how, day in days.items()]
         return key, days, " AND ".join(said)
     values = {
         "city": ["Goa", "Pune", "goa", "Oslo"],
@@ -176,9 +163,7 @@ def meta_asked(
     )
 
 
-def where_asked(
-    rng: random.Random, as_of: datetime.date, *, tag: bool
-) -> tuple[dict[str, Any], list[str]]:
+def where_asked(rng: random.Random, as_of: datetime.date, *, tag: bool) -> tuple[dict[str, Any], list[str]]:
     """The step's `where` of one or two filters, and each in bean-query, whose `~` takes any case."""
     made: dict[str, Any] = {}
     said: list[str] = []
@@ -199,11 +184,7 @@ def where_asked(
             made[name] = rng.choice(TAGS if name == "tag" else LINKS)
             query = f"'{made[name]}' IN {name}s"
         else:
-            made[name] = rng.choice(
-                ("cafe", "SOL", "%", "_")
-                if name == "payee_contains"
-                else ("DINNER", "t", "%")
-            )
+            made[name] = rng.choice(("cafe", "SOL", "%", "_") if name == "payee_contains" else ("DINNER", "t", "%"))
             query = f"{name.removesuffix('_contains')} ~ '{made[name]}'"
         said.append(query)
         if rng.random() < 0.6:
@@ -216,20 +197,12 @@ def random_step(rng: random.Random, connection: Any) -> dict[str, Any]:
     as_of = FIRST + datetime.timedelta(days=rng.randint(60, 364))
     keys = [
         f"meta.{key}"
-        for key in rng.sample(
-            ("city", "settled", "fee", "maturity-date"), rng.randint(0, 2)
-        )
+        for key in rng.sample(("city", "settled", "fee", "interest-rate", "maturity-date"), rng.randint(0, 2))
     ]
-    by = [
-        name
-        for name in ("account", *(("payee", "tag") if measure == "flow" else ()))
-        if rng.random() < 0.4
-    ] + keys
+    by = [name for name in ("account", *(("payee", "tag") if measure == "flow" else ())) if rng.random() < 0.4] + keys
     spec: dict[str, Any] = {"measure": measure, "by": by, "as_of": str(as_of)}
     said = [f"date <= {as_of}"]
-    kinds = sorted(
-        rng.sample(("Assets", "Liabilities", "Income", "Expenses"), rng.randint(1, 4))
-    )
+    kinds = sorted(rng.sample(("Assets", "Liabilities", "Income", "Expenses"), rng.randint(1, 4)))
     accounts: dict[str, Any] = {"kind": kinds}
     said.append(f"account ~ '^({'|'.join(kinds)}):'")
     if rng.random() < 0.4:
@@ -246,30 +219,21 @@ def random_step(rng: random.Random, connection: Any) -> dict[str, Any]:
             said += more
     read = {"account": "account", "payee": "payee", "tag": "NULL"}
     columns = [
-        read.get(name)
-        or (KEY if measure == "flow" else "open_meta(account, '{0}')").format(name[5:])
-        for name in by
+        read.get(name) or (KEY if measure == "flow" else "open_meta(account, '{0}')").format(name[5:]) for name in by
     ]
     ordinals = ", ".join(str(n) for n in range(1, len(by) + 2))
     rows: list[list[Any]] = []
     # bean-query has no row for each tag: it is asked once for each, and once for the postings with none
     for tag in (*TAGS, None) if "tag" in by else (None,):
-        more = (
-            []
-            if "tag" not in by
-            else ["findfirst('.', tags) IS NULL" if tag is None else f"'{tag}' IN tags"]
-        )
-        shown = [
-            f"'{tag}'" if name == "tag" and tag is not None else c
-            for name, c in zip(by, columns, strict=True)
-        ]
-        text = f"SELECT {', '.join([*shown, 'currency'])}, sum(number) WHERE {' AND '.join([*said, *more])} GROUP BY {ordinals}"
+        more = [] if "tag" not in by else ["findfirst('.', tags) IS NULL" if tag is None else f"'{tag}' IN tags"]
+        shown = [f"'{tag}'" if name == "tag" and tag is not None else c for name, c in zip(by, columns, strict=True)]
+        text = f"SELECT {', '.join([*shown, 'currency'])}, sum(number) WHERE {' AND '.join([*said, *more])}"
+        text += f" GROUP BY {ordinals}"
         rows += [list(row) for row in connection.execute(text).fetchall()]
     summed: dict[tuple[Any, ...], Decimal] = {}
     for *head, total in rows:  # an empty payee is no payee
         at = tuple(
-            None if name == "payee" and one == "" else as_text(one)
-            for name, one in zip([*by, ""], head, strict=True)
+            None if name == "payee" and one == "" else as_text(one) for name, one in zip([*by, ""], head, strict=True)
         )
         summed[at] = summed.get(at, Decimal(0)) + total
     found = [[*head, cell(total)] for head, total in summed.items() if total != 0]
@@ -280,12 +244,12 @@ def random_step(rng: random.Random, connection: Any) -> dict[str, Any]:
 
 
 def as_text(value: object) -> str | None:
-    """A metadata value as the ledger writes it."""
+    """A metadata value as the ledger writes it, a number (each is a rate) without the zeros at its end."""
     if value is None:
         return None
-    return (
-        {True: "TRUE", False: "FALSE"}[value] if isinstance(value, bool) else str(value)
-    )
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")
+    return {True: "TRUE", False: "FALSE"}[value] if isinstance(value, bool) else str(value)
 
 
 def facts(text: str, rng: random.Random) -> list[dict[str, Any]]:
@@ -293,9 +257,7 @@ def facts(text: str, rng: random.Random) -> list[dict[str, Any]]:
     if errors:
         msg = f"the facts' ledger must load cleanly: {[str(e.message) for e in errors]}"
         raise SystemExit(msg)
-    connection = beanquery.connect(
-        "beancount:", entries=entries, errors=errors, options=options
-    )
+    connection = beanquery.connect("beancount:", entries=entries, errors=errors, options=options)
     return [random_step(rng, connection) for _ in range(STEPS)]
 
 
@@ -304,20 +266,12 @@ def vectors(rng: random.Random, ledger: str) -> dict[str, Any]:
     for case in tomllib.loads(CASES.read_text(encoding="utf-8"))["case"]:
         found = opened(case["ledger"]).execute(case["bql"]).fetchall()
         amounts = [[v for v in row if isinstance(v, Decimal)] for row in found]
-        rows = [
-            [cell(v) for v in row]
-            for row, sums in zip(found, amounts, strict=True)
-            if any(v != 0 for v in sums)
-        ]
+        rows = [[cell(v) for v in row] for row, sums in zip(found, amounts, strict=True) if any(v != 0 for v in sums)]
         if not rows or any(len(row) != len(case["columns"]) for row in rows):
             msg = f"{case['id']}: the query gives no row, or not the columns the case names"
             raise SystemExit(msg)
-        rows.sort(
-            key=lambda row: [str(v).zfill(4) if isinstance(v, int) else v for v in row]
-        )
-        result[case["id"]] = {k: case[k] for k in ("ledger", "spec", "columns")} | {
-            "rows": rows
-        }
+        rows.sort(key=lambda row: [str(v).zfill(4) if isinstance(v, int) else v for v in row])
+        result[case["id"]] = {k: case[k] for k in ("ledger", "spec", "columns")} | {"rows": rows}
     return {
         "$comment": HEADER,
         "beancount": beancount.__version__,

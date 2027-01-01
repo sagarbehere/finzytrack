@@ -49,12 +49,16 @@ MAX_META: Final = 20
 """The metadata keys of one place: each is looked for in every posting read."""
 MAX_TEXT: Final = 500
 """The characters of a text to look for, as on the Transactions page."""
-_KEY: Final = re.compile(r"[a-z][a-zA-Z0-9_-]{1,199}")
-"""Beancount's lexer's metadata key (two characters or more), at most 200 long."""
+MAX_KEY: Final = 200
+_KEY: Final = re.compile(r"[a-z][a-zA-Z0-9_-]+")
+"""Beancount's lexer's metadata key: two characters or more."""
 
 
 def meta_key(key: str) -> str:
     """`key`, refused when no ledger can have it or when it is Beancount's own (a file's place on this computer)."""
+    if len(key) > MAX_KEY:
+        msg = f"a metadata key has at most {MAX_KEY} characters here"
+        raise ValueError(msg)
     if _KEY.fullmatch(key) is None:
         msg = "a metadata key starts with a-z, then has a-z, A-Z, 0-9, - or _, two characters at least"
         raise ValueError(msg)
@@ -114,9 +118,20 @@ def _fits(meta: dict[str, Condition]) -> dict[str, Condition]:
 
 
 Meta = Annotated[
-    dict[Annotated[str, AfterValidator(meta_key)], Condition], Field(max_length=MAX_META), AfterValidator(_fits)
+    dict[Annotated[str, AfterValidator(meta_key)], Condition],
+    Field(min_length=1, max_length=MAX_META),
+    AfterValidator(_fits),
 ]
-Sought = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT)]
+
+
+def _no_nul(text: str) -> str:
+    if "\0" in text:
+        msg = "a text to look for has no NUL character, which would end it there"
+        raise ValueError(msg)
+    return text
+
+
+Sought = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TEXT), AfterValidator(_no_nul)]
 
 
 class Where(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -202,6 +217,9 @@ class LedgerSpec(BaseModel, extra="forbid", strict=True, frozen=True):
     @field_validator("by")
     @classmethod
     def _names_keys(cls, value: list[str] | None) -> list[str] | None:
+        if "meta" in (value or []):
+            msg = 'a metadata dimension names its key: "meta.<key>", such as "meta.maturity-date"'
+            raise ValueError(msg)
         keys = [name for name in meta_keys(value or []) if name]  # a "meta." alone is no dimension: stage 4 says so
         if len([meta_key(key) for key in keys]) > MAX_META:
             msg = f"it names at most {MAX_META} metadata keys"

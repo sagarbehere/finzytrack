@@ -472,7 +472,11 @@ def _dimensions() -> tuple[Entry, ...]:
             ("account_kind", "The kind of account (assets, income and so on), whatever name its root has."),
             ("currency", "The currency or commodity; always there."),
             ("period", "The periods `every` makes, with their dates."),
-            ("payee", "The transaction's payee; a row with an empty cell for the postings with none. Of a flow."),
+            (
+                "payee",
+                "The transaction's payee; a row with an empty cell for the postings with none. Of a flow. Name the"
+                " accounts too (such as `kind` Expenses): over all of them each transaction comes to zero.",
+            ),
             (
                 "tag",
                 "The transaction's tags. A posting with two tags counts whole under each, so these rows are never added"
@@ -483,7 +487,8 @@ def _dimensions() -> tuple[Entry, ...]:
                 "meta",
                 "A metadata key's values, written `meta.<key>`, which is the column's name: what the posting says, else"
                 " its transaction, else its account's `open` (of a balance, the account's `open` alone); a row with an"
-                " empty cell where none does.",
+                " empty cell where none does. A date, a number or an account when the vocabulary says so and every"
+                " value is one; yes or no when all are; else text.",
             ),
         )
     )

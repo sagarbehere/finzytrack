@@ -2,7 +2,7 @@
 `meta.<key>`, the filters `where` and `accounts.meta`.
 
 Spec: `design/specs/verticals/B-dashboards-core.md` B.4; BL-2527 with its must-not-pass tests. Every figure is worked
-out by hand from `TRIP` or `DEPOSITS`; today is 2026-12-14. Beancount's own figures are `test_facts_oracle`'s."""
+out by hand from `TRIP` or `DEPOSITS`; today is 2026-12-14. Beancount's own figures are `test_ledger_oracle`'s."""
 
 from __future__ import annotations
 
@@ -114,6 +114,14 @@ def test_the_columns_stand_in_one_order_whatever_the_step_writes(r: Rig) -> None
     got = r.card(step(measure="flow", by=by, **SPENT))
     names = [one["name"] for one in got["frame"]["columns"]]
     assert names == ["account", "payee", "tag", "meta.zone", "meta.city", "currency", "flow"]
+
+
+def test_rows_sorted_in_parts_come_in_one_order(r: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec: dict[str, Any] = {"by": ["account", "payee", "tag"], "every": "month", "start": "2026-01-01", "zeros": "keep"}
+    whole = flow(r, "period", "account", "payee", "tag", "flow", **spec)
+    monkeypatch.setattr("app.measures.ledger.SORTED_AT_ONCE", 2)
+    assert flow(r, "period", "account", "payee", "tag", "flow", **spec) == whole
+    assert len(whole) > 100
 
 
 def test_zeros_kept_give_each_payee_a_row_in_every_period(r: Rig) -> None:
@@ -251,7 +259,8 @@ def test_a_value_is_of_the_kind_the_ledger_has(tmp_path: Path) -> None:
         return next(c["type"] for c in got["frame"]["columns"] if c["name"] == "meta.kind"), table(got, "meta.kind")
 
     assert kind(accounts={"under": ["Expenses:A1", "Expenses:A3"]}) == ("bool", [(False,), (True,)])
-    assert kind(**SPENT) == ("text", [("10.50 USD",), ("5.00",), ("FALSE",), ("TRUE",), ("TRUE",)])
+    assert kind(accounts={"under": ["Expenses:A2", "Expenses:A5"]}) == ("text", [("5.00",), ("TRUE",)])
+    assert kind(**SPENT) == ("text", [("10.50 USD",), ("5.00",), ("FALSE",), ("TRUE",)])
 
 
 DEPOSITS = Book(
@@ -380,6 +389,167 @@ def test_a_known_date_key_is_one_that_is_written_on_an_open_or_a_transaction() -
     assert {one.key for one in KEYS if one.kind == "date"} == {"maturity-date", "starting-holdings"}
 
 
+def test_a_column_of_numbers_goes_by_their_value_and_never_adds_up(tmp_path: Path) -> None:
+    """The red team's: 10.0 is above 9.0, 9 and 9.0 are one rate; one value that is no number makes the column text."""
+    rates = {"A": "5.25", "B": "10.0", "C": "9", "D": "9.0", "E": None, "F": "4.50%"}
+    held = {f"Assets:CD:{name}": {"interest-rate": rate} for name, rate in rates.items() if rate is not None}
+    book = Book(
+        txns=tuple(
+            txn("2026-01-10", (f"Assets:CD:{name}", str(100 * 2**n), "USD"), (CARD, f"-{100 * 2**n}", "USD"))
+            for n, name in enumerate(rates)
+        ),
+        closed={},
+        opens=held,
+    )
+    r = rig(tmp_path, book)
+    numbers: dict[str, Any] = {"under": ["Assets:CD"], "not_under": ["Assets:CD:F"]}
+    main = step(measure="balance", by=["meta.interest-rate"], accounts=numbers)
+    got = r.card(main)
+    assert table(got, "meta.interest-rate", "balance") == [
+        ("5.25", "100"),
+        ("9", "1200"),
+        ("10", "200"),
+        (None, "1600"),
+    ]
+    (rate, *_) = got["frame"]["columns"]
+    assert (rate["type"], rate["additive"]) == ("percent", False)
+    top = r.card(
+        main, fn("s", "sortBy", "main", field="meta.interest-rate", order="desc"), fn("f", "limit", "s", count=1)
+    )
+    assert table(top, "meta.interest-rate") == [("10",)]
+    assert codes(r.card(main, fn("f", "groupBy", "main", key="currency", sum=["meta.interest-rate"]))) == [
+        "NOT_ADDITIVE"
+    ]
+    mixed = r.card(step(measure="balance", by=["meta.interest-rate"], accounts={"under": ["Assets:CD"]}))
+    assert mixed["frame"]["columns"][0]["type"] == "text"
+    assert [row[0] for row in mixed["frame"]["rows"]] == ["10.0", "4.50%", "5.25", "9", "9.0", None]
+
+
+def test_a_rate_of_zero_has_no_sign_and_one_row(tmp_path: Path) -> None:
+    pays = [
+        txn("2026-03-01", ("Expenses:A", "1", "USD"), (CARD, "-1", "USD"), meta={"interest-rate": rate})
+        for rate in ("-0.00", "0", "100", "-0.50")
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={}))
+    got = flow(r, "meta.interest-rate", "flow", by=["meta.interest-rate"], **SPENT)
+    assert got == [("-0.5", "1"), ("0", "2"), ("100", "1")]
+
+
+def test_an_account_with_no_row_does_not_settle_the_type(tmp_path: Path) -> None:
+    """One closed and left out, one posted to only after the day, each with a rate that is no number."""
+    txns = (
+        txn("2026-01-10", ("Assets:A", "1", "USD"), ("Assets:Old", "2", "USD"), ("Equity:O", "-3", "USD")),
+        txn("2026-12-20", ("Assets:Later", "4", "USD"), ("Equity:O", "-4", "USD")),
+    )
+    opens = {
+        "Assets:A": {"interest-rate": "9.0"},
+        "Assets:Old": {"interest-rate": "x"},
+        "Assets:Later": {"interest-rate": "y"},
+    }
+    r = rig(tmp_path, Book(txns=txns, closed={"Assets:Old": "2026-02-01"}, opens=opens))
+    by = ["account", "meta.interest-rate"]
+    accounts = {"kind": ["Assets"], "include_closed": False}
+    for measure in ("balance", "flow"):
+        got = r.card(step(measure=measure, by=by, accounts=accounts))
+        assert table(got, "account", "meta.interest-rate", measure) == [("Assets:A", "9", "1")]
+        assert (got["frame"]["columns"][1]["type"], codes(got)) == ("percent", ["CLOSED_LEFT_OUT"])
+
+
+def test_rows_that_read_the_same_are_one_row_of_both(tmp_path: Path) -> None:
+    """A yes and the text "TRUE", an amount and its text; also when the two cancel out, and for a closed account."""
+    values: list[Any] = [True, "TRUE", ["1.50", "USD"], "1.50 USD"]
+    pays = [
+        txn("2026-03-01", ("Expenses:A", str(n), "USD", {"kind": one}), (CARD, str(-n), "USD"))
+        for n, one in zip((1, 2, 4, -4), values, strict=True)
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={"Expenses:A": "2026-04-01"}))
+    assert flow(r, "meta.kind", "flow", by=["meta.kind"], **SPENT) == [("TRUE", "3")]
+    hidden = {"under": ["Expenses:A"], "include_closed": False}
+    only = {"meta": {"kind": ["1.50 USD"]}}
+    assert codes(r.card(step(measure="flow", by=["account", "meta.kind"], accounts=hidden, where=only))) == []
+
+
+def test_a_filter_of_a_key_nobody_has_is_an_empty_frame(tmp_path: Path) -> None:
+    """The card says "nothing", not an error, until a posting has the key; a column of both kinds stays an error."""
+    pays = [
+        txn(f"2026-03-0{n}", ("Expenses:A", "1", "USD"), (CARD, "-1", "USD"), meta=meta)
+        for n, meta in enumerate(({}, {"settled": True}, {"settled": "x"}), start=1)
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={}))
+
+    def where(end: str, **asked: Any) -> dict[str, Any]:
+        main = step(measure="flow", by=["meta.settled"], end=end, **SPENT)
+        return r.card(main, fn("f", "where", "main", field="meta.settled", **asked))
+
+    none = where("2026-03-01", equals=True)
+    assert (none["status"], codes(none), none["frame"]["columns"][0]["type"]) == ("empty", [], None)
+    assert len(where("2026-03-01", notEquals=True)["frame"]["rows"]) == 1
+    assert where("2026-03-01", **{"in": ["a", 5]})["status"] == "empty"
+    assert table(where("2026-03-02", equals=True), "flow") == [("1",)]
+    assert codes(where("2026-03-03", equals=True)) == ["BAD_ARG"]
+
+
+def test_of_two_spellings_the_one_asked_for_is_read_first(tmp_path: Path) -> None:
+    both = {"maturity-date": "2027-01-01", "maturity_date": "2028-01-01"}
+    r = rig(tmp_path, Book(txns=DEPOSITS.txns, closed={}, opens={"Assets:CD:One": both}))
+    one = {"under": ["Assets:CD:One"]}
+    got = r.card(step(measure="balance", by=["meta.maturity_date", "meta.maturity-date"], accounts=one))
+    assert table(got, "meta.maturity_date", "meta.maturity-date") == [("2028-01-01", "2027-01-01")]
+
+
+def test_a_key_is_as_long_as_the_limit_says_and_told_so_past_it(r: Rig) -> None:
+    assert codes(r.card(step(measure="flow", by=["meta.a" + "b" * 199], **SPENT))) == []
+    [one] = r.card(step(measure="flow", by=["meta.a" + "b" * 200], **SPENT))["issues"]
+    assert one["args"]["rule"] == "a metadata key has at most 200 characters here"
+
+
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.parametrize(
+    ("spec", "kind", "path"),
+    [
+        ({"where": {"payee_contains": "{{params.x}}"}}, "number", "/where/payee_contains"),
+        ({"where": {"tag": "{{ params.x }}"}}, "boolean", "/where/tag"),
+        ({"where": {"meta": {"city": "{{params.x}}"}}}, "number", "/where/meta/city"),
+        ({"accounts": {"meta": {"city": ["a", "{{params.x}}"]}}}, "number", "/accounts/meta/city/1"),
+    ],
+)
+def test_the_checker_says_that_a_number_parameter_is_no_text(
+    r: Rig, spec: dict[str, Any], kind: str, path: str, own: bool
+) -> None:
+    """B.1: a whole-value token keeps its parameter's type. A card's own parameter hides the dashboard's."""
+    param: dict[str, Any] = {"name": "x", "type": kind, "default": 5 if kind == "number" else True}
+    other = {"name": "x", "type": "select", "options": [{"value": "a", "label": "A"}], "default": "a"}
+
+    def said(mine: dict[str, Any], shared: dict[str, Any]) -> list[Any]:
+        doc = board(card("card", step(**{"measure": "flow", **spec}), params=[mine]), params=[shared])
+        checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+        [ran] = r.run(doc)["widgets"]
+        errors = [
+            [(one["code"], one["path"]) for one in found if one["severity"] == "error"]
+            for found in (checked, ran["issues"])
+        ]
+        assert errors[0] == errors[1]
+        return errors[0]
+
+    if own:
+        assert said(param, other) == [("BAD_VALUE", f"/widgets/0/steps/0/ledger{path}")]
+    else:
+        assert said(other, param) == []
+        doc = board(card("card", step(**{"measure": "flow", **spec})), params=[param])
+        checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+        [one] = [one for one in checked if one["severity"] == "error"]
+        assert one["path"] == f"/widgets/0/steps/0/ledger{path}"
+
+
+def test_a_yes_or_no_parameter_and_text_around_a_number_may_stand_in_a_filter(tmp_path: Path) -> None:
+    pays = [txn("2026-03-01", ("Expenses:A", "1", "USD", {"ok-flag": True}), (CARD, "-1", "USD"), payee="Shop 5")]
+    r = rig(tmp_path, Book(txns=pays, closed={}))
+    params = [{"name": "yes", "type": "boolean", "default": True}, {"name": "n", "type": "number", "default": 5}]
+    where = {"payee_contains": "shop {{params.n}}", "meta": {"ok-flag": "{{params.yes}}"}}
+    [got] = r.run(board(card("card", step(measure="flow", where=where, **SPENT)), params=params))["widgets"]
+    assert table(got, "flow") == [("1",)]
+
+
 # -- the reads ---------------------------------------------------------------------------------------------------------
 
 
@@ -431,7 +601,14 @@ def test_facts_the_build_never_writes_are_no_mirror(tmp_path: Path, column: str,
         ({"measure": ["flow", "balance"], "where": {}}, ""),
         ({"measure": ["flow", "balance"], "by": ["meta.city"]}, ""),
         ({"by": ["tag"], "where": {"tag": "trip"}}, ""),
+        ({"by": ["meta"]}, "/by"),
+        ({"by": ["account", "meta"]}, "/by"),
+        ({"measure": "balance", "by": ["meta"]}, "/by"),
         ({"by": ["meta.c"]}, "/by"),
+        ({"accounts": {"meta": {}}}, "/accounts/meta"),
+        ({"where": {"meta": {"": "a"}}}, "/where/meta/"),
+        ({"where": {"payee_contains": "a\0z"}}, "/where/payee_contains"),
+        ({"where": {"narration_contains": "\0"}}, "/where/narration_contains"),
         ({"by": ["meta.City"]}, "/by"),
         ({"by": ['meta.city"b']}, "/by"),
         ({"by": ["meta.city[0]"]}, "/by"),

@@ -16,6 +16,7 @@ from typing import Any, override
 import pytest
 
 from app.domain.balances import HeldAt
+from app.measures.facts import MetaIs, Where
 from app.measures.ledger import Ask, Measure, MeasuredRows, measured
 from app.measures.periods import Every, Period, split
 from app.mirror.files import MirrorUnavailable
@@ -701,3 +702,45 @@ def test_a_thousand_periods_and_no_more(r: Rig) -> None:
     assert r.card(step(**spec, start="2024-03-20", end="2026-12-14"))["status"] == "ok"  # 1,000 days
     over = r.card(step(**spec, start="2024-03-19", end="2026-12-14"))
     assert (over["status"], codes(over)) == ("error", ["BAD_ARG"])
+
+
+def test_a_flow_looks_at_the_stop_while_it_reads_groups_and_sorts(tmp_path: Path) -> None:
+    """S2533 V3. Counted, never timed: 30,000 postings of 5 tags, each payee its own, are read in 3 looks, grouped,
+    typed, added and sorted in many more; a stop at any look ends it there."""
+    pays = [
+        txn("2026-01-01", ("Expenses:A", "1", "USD"), payee=f"P{n:05}", tags=("a", "b", "c", "d", "e"))
+        for n in range(30_000)
+    ]
+    Book(txns=pays, closed={}).build(tmp_path / GEN1)
+    day = date(2026, 1, 1)
+    looks: list[int] = []
+    asked(tmp_path / GEN1, lambda: looks.append(1), ["flow"], as_of=day, end=day, by=("payee", "tag"), keys=("city",))
+    # read 3, grouped 30, typed 150 (twice), put together, added and sorted 150 each, and the 10,000 rows with room
+    assert len(looks) >= 3 + 30 + 2 * 150 + 3 * 150 + 10
+
+    looks.clear()
+    reader = Reader(str(tmp_path / GEN1))
+    found = reader.dated_amounts(["Expenses:A"], "2026-01-01", "2026-01-01", look=lambda: looks.append(1))
+    assert not isinstance(found, MirrorUnavailable)
+    assert (len(found), len(looks)) == (30_000, 30_000 // LOOK_EVERY)
+
+    looks.clear()
+    where = Where(meta=(MetaIs("city", values=("x",)),))
+    later = date(2026, 12, 31)
+    pays = [txn("2026-12-20", ("Expenses:A", "1", "USD")) for _ in range(5_000)]
+    Book(txns=pays, closed={}).build(tmp_path / "gen-2.db")
+    asked(tmp_path / "gen-2.db", lambda: looks.append(1), ["flow"], as_of=later, end=later, exclude=True, where=where)
+    assert len(looks) == 5 + 1  # those left out are counted, and the one period
+
+    class Stopped(Exception):
+        pass
+
+    for at in (1, 3, 20, 100, 250, 400, 550, 700, len(looks)):
+        left = iter(range(at - 1))
+
+        def stop(left: Iterator[int] = left) -> None:
+            if next(left, None) is None:
+                raise Stopped
+
+        with pytest.raises(Stopped):
+            asked(tmp_path / GEN1, stop, ["flow"], as_of=day, end=day, by=("payee", "tag"), keys=("city",))

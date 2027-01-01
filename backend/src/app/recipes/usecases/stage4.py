@@ -9,7 +9,9 @@ located, each unknown one with its near-miss) and its `inputs` are as many as it
 page's query keys (the `transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a
 `transactions` link's `account` takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). A
 `ledger` step's spec is read with its model (`app.recipes.catalog.ledger`), and each measure and dimension it names is
-the catalog's (S2522, BC12a). Each type in an `sql` or `bql` step's `columns` is one of the run's
+the catalog's (S2522, BC12a); where it looks for a text, a whole-value token names no parameter that is a number (or a
+yes/no, but for metadata), since such a token keeps its type (S2533 V6). Each type in an `sql` or `bql` step's
+`columns` is one of the run's
 (`app.recipes.core.frames.column_type`, S2514). A chart's first series, when it states a series type ECharts has, is
 the type its `chartType` draws (B.1: "the first series may not contradict `chartType`";
 `app.recipes.format.options.series_type`; S2503, BC5); later series and a first series with no `type` are not judged.
@@ -23,7 +25,7 @@ each issue goes to `add`.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from typing import Final, cast, get_args
 
@@ -37,6 +39,7 @@ from app.recipes.core.issues import Code, Each, Issue, Parts, Words, issue, plai
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.plan import dimension, ledger_names
+from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.format.options import SeriesType, series_type
 from app.recipes.format.viz import ChartType
 from app.recipes.usecases.shape import Reader
@@ -51,10 +54,11 @@ def stage4(doc: Mapping[str, object], add: Add, cat: Catalog, each: Each = plain
     check = _Stage4(add, cat)
     for i, param in _dicts(doc.get("params")):
         each(("params", i), partial(check.param, param, ("params", i)))
+    types = _types(doc)
     for i, step in _dicts(doc.get("steps")):
-        each(("steps", i), partial(check.step, step, ("steps", i)))
+        each(("steps", i), partial(check.step, step, ("steps", i), types))
     for i, widget in _dicts(doc.get("widgets")):
-        each(("widgets", i), partial(check.widget, widget, ("widgets", i)))
+        each(("widgets", i), partial(check.widget, widget, ("widgets", i), types))
 
 
 def _dicts(value: object) -> list[tuple[int, dict[str, object]]]:
@@ -63,26 +67,32 @@ def _dicts(value: object) -> list[tuple[int, dict[str, object]]]:
     return [(i, cast("dict[str, object]", v)) for i, v in enumerate(cast("list[object]", value)) if isinstance(v, dict)]
 
 
+def _types(holder: Mapping[str, object]) -> dict[object, object]:
+    """The stated type of each parameter of a dashboard or a card, by its name."""
+    return {str(param["name"]): param.get("type") for _, param in _dicts(holder.get("params")) if "name" in param}
+
+
 class _Stage4:
     def __init__(self, add: Add, cat: Catalog) -> None:
         self.add = add
         self.cat = cat
         self.reader = Reader(add)
 
-    def widget(self, widget: dict[str, object], at: Parts) -> None:
+    def widget(self, widget: dict[str, object], at: Parts, types: Mapping[object, object]) -> None:
+        own = {**types, **_types(widget)}
         for i, param in _dicts(widget.get("params")):
             self.param(param, (*at, "params", i))
         for i, step in _dicts(widget.get("steps")):
-            self.step(step, (*at, "steps", i))
+            self.step(step, (*at, "steps", i), own)
         self.links(widget.get("visualization"), (*at, "visualization"))
         self.first_series(widget.get("visualization"), (*at, "visualization"))
 
-    def step(self, step: dict[str, object], at: Parts) -> None:
+    def step(self, step: dict[str, object], at: Parts, types: Mapping[object, object]) -> None:
         name = step.get("fn")
         if step.get("kind") == "fn" and isinstance(name, str):
             self.function(name, step, at)
         if step.get("kind") == "ledger" and isinstance(step.get("ledger"), dict):
-            self.ledger(cast("dict[str, object]", step["ledger"]), (*at, "ledger"))
+            self.ledger(cast("dict[str, object]", step["ledger"]), (*at, "ledger"), types)
         columns = step.get("columns")
         if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
             for key, said in cast("dict[str, object]", columns).items():
@@ -117,8 +127,14 @@ class _Stage4:
                 reads = "no input; it reads the ledger" if wanted == 0 else f"{wanted} input{'s' if wanted > 1 else ''}"
                 self.add(issue(Code.BAD_VALUE, (*at, "inputs"), rule=f'"{name}" reads {reads}'))
 
-    def ledger(self, spec: dict[str, object], at: Parts) -> None:
+    def ledger(self, spec: dict[str, object], at: Parts, types: Mapping[object, object]) -> None:
         self.reader.read(LedgerSpec, spec, at)
+        for where, text, takes_yes in _filter_texts(spec):
+            name = param_name(inner(text)) if TOKEN.fullmatch(text) else None
+            gives = types.get(name) if name is not None else None
+            if gives == "number" or (gives == "boolean" and not takes_yes):
+                rule = f"it should be text, and the parameter it names is a {gives}: a whole {{{{…}}}} keeps its type"
+                self.add(issue(Code.BAD_VALUE, (*at, *where), rule=Words(rule)))
         for where, section, name in ledger_names(spec):
             if name and self.cat.entry(section, dimension(name) if section == "dimensions" else name) is None:
                 known = [e.name for e in self.cat.section(section)]
@@ -196,6 +212,23 @@ KIND_KEY: Final = ("transactions", "account")
 """The one query key that takes `{"$kind": …}` (B.1 "Templates"; B-boards B.8 item 19 (a): the link builder writes the
 kind's root as the Transactions URL's `account`, or `accountType` when it has several)."""
 KIND_RULE: Final = '{"$kind": …} stands only for a "transactions" link\'s "account"'
+
+
+def _filter_texts(spec: Mapping[str, object]) -> Iterator[tuple[Parts, str, bool]]:
+    """The texts a `ledger` spec looks for, each with its place, and whether a yes or no may stand there."""
+    for holder in ("where", "accounts"):
+        held = spec.get(holder)
+        for key, value in cast("dict[str, object]", held).items() if isinstance(held, dict) else ():
+            if holder == "where" and isinstance(value, str):
+                yield (holder, key), value, False
+            for name, asked in (
+                cast("dict[str, object]", value).items() if key == "meta" and isinstance(value, dict) else ()
+            ):
+                if isinstance(asked, str):
+                    yield (holder, key, name), asked, True
+                for i, one in enumerate(cast("list[object]", asked)) if isinstance(asked, list) else ():
+                    if isinstance(one, str):
+                        yield (holder, key, name, i), one, True
 
 
 def _takes(model: type[BaseModel], key: str) -> bool:

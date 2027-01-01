@@ -68,3 +68,42 @@
 - Moved: `is_date` to `app.domain.dates` (the measures may not import the recipes).
 - **Stated limits**: a text is compared exactly, so `cd` does not find `CD` or ` cd `; a date the vocabulary does not know takes no `after`; a number written as metadata is a text; a `flow` series with no `from` starts at the first posting of its accounts, not at the first one the filter takes (with `zeros: "keep"` it has empty periods before it).
 - Not run: CI, any test on Windows or macOS (pyright covers their types), an acceptance flow (no screen), a real AI app.
+
+## Verifier
+- Round 1 (Full), head 6aa9da01: the verifier (V) and the finance red team (F), each PASS WITH FINDINGS, 0 High, no wrong sum.
+- Attacks: V, 40 hostile specs and parameters, 20 mutants, books of 50,000 to 100,000 transactions; F, a model of its own over random ledgers with plugins, pads and closes (149,032 rows of one seed equal), bean-query on the same, and deposits, rates and pies by hand.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | `by: ["meta"]` was accepted and passed over. Refused at its place with the form to write, as is an empty `meta: {}` in a filter: `test_what_cannot_be_answered_is_one_located_mistake`. |
+| V2 | Low | b | A NUL ends the pattern of SQLite's `LIKE`. Refused in the step's own texts (the same test); the filter shared with Transactions is BL-2542. |
+| V3 | Low | e | Neither stop nor deadline was asked while a flow was read, grouped and sorted. Asked in each loop, and sorted in parts: `test_a_flow_looks_at_the_stop_while_it_reads_groups_and_sorts`. |
+| V4 | Low | c | Two gaps: `test_of_two_spellings_the_one_asked_for_is_read_first`, `test_a_key_is_as_long_as_the_limit_says_and_told_so_past_it`. |
+| V5 | Low | d | A key too long was told about its letters. It is told the length (the same test). |
+| V6 | Low | d | The checker let a number parameter stand for a text that every run refused. The checker says it: `test_the_checker_says_that_a_number_parameter_is_no_text`. |
+| F1 | Medium | b | A rate was text, so 10.0 came below 9.0. The column has the vocabulary's kind: `test_a_column_of_numbers_goes_by_their_value_and_never_adds_up`. |
+| F2 | Low | b | A yes and the text "TRUE" were two rows that read alike. One row with both: `test_rows_that_read_the_same_are_one_row_of_both`. |
+| F3 | Low | e | `where equals: true` failed until a posting had the key. An empty frame: `test_a_filter_of_a_key_nobody_has_is_an_empty_frame`. |
+| Docs | Low | d | A docstring named a test that does not exist. Corrected. |
+
+- The red team's questions, settled by the orchestrator: Q1 BL-2543, Q2 BL-2544, Q3 a stated limit (B.4), Q4 a sentence in the catalog's `payee`.
+
+## Decisions, fix round 1
+- **V6 is the checker's to say** (agent): B.1 has "a whole-value token keeps the parameter's type", so a number stays one, and a filter that took it as text would make `5` meet a ledger's `5` and never its `5.00`, the conversion the Brief rules out (item 5). Only a stated type is judged: a `select` whose options are numbers is known by the run alone.
+- **A rate is a `percent` column** (agent): the registry's kind of `interest-rate`; `7.10` is 7.1 per cent, as B-boards' `ratio` gives 52.9 for 52.9%. `4.50%` is no number, so one such value makes the column text, as "soon" does a date's: a rate shown as written, never left out. A number is shown without the zeros at its end, so the cell does not hang on which of `9` and `9.0` came first.
+- **What settles a column's type** (agent) is every posting or account the step counts in a row, not only the rows that are left after zeros and the cap: a type that hung on the cap would change with it. An account with no row (closed and left out, or first posted to later) has no say.
+- **One row for what reads the same**: no line of the spec said otherwise; this slice's own test did, and is changed. `CLOSED_LEFT_OUT` counts by the same rows.
+- **A key with no value anywhere has no type** (agent), only when the vocabulary does not know it either: then nothing equals what is asked, whatever its kind. It holds for an SQL column with nothing in it too, where a text was taken before and a yes or a number refused.
+- **Sorting in parts of 20,000** (agent), merged as far as rows are wanted: one sort of a million groups looked at nothing for 4.6 s.
+- **`is_amount` is `app.domain.money`'s** (agent), moved from the recipes' frames, so the measures and the functions have one meaning of "a number written plainly".
+
+## Hand-off, fix round 1
+- Tests first, on 6aa9da01's code (`app.__file__` in that tree): 21 of the 180 cases of `test_ledger_facts.py` and `test_ledger_edges.py` failed, at least one for each finding but V4, whose two tests hold what was right (the length's words are V5's). Written after: the mutants' tests.
+- One old expectation changed: `test_a_value_is_of_the_kind_the_ledger_has` had two rows "TRUE"; by F2 it has one.
+- Oracle: the facts' ledger has rates now (`9`, `9.0`, `10.0`, `5.25`, `-0.50`) and the 200 steps go by them too; bean-query, which takes 9 and 9.0 for one number, agrees on every row.
+- The red team's scripts, the two new rules (F1, F2) stated in a copy of its model: `diff.py` seeds 21, 22 and 23, 1,000 steps each, 308,105 rows; `bq.py` seeds 21, 22 and 23, 300 steps each: 21,215 rows, none different. One step of `diff.py`'s seed 21 differs, with and without this round: a balance of three closed accounts that cancel out, whose row the model keeps for its count of accounts and B.4 leaves out ("a row whose amounts are all zero").
+- V3 measured with the verifier's `perf.py` (50,000 transactions of 20 tags, by tag and payee): the longest time without a look 0.4 s (13.7 s before), the step 15 s as before. The 0.4 s is the one fetch of the postings, which grows with the ledger.
+- Self-mutation, on the changed lines, the unmutated code first: 36 mutants, 29 killed at first. Six of the seven survivors got a test and are killed (a rate of `-0.00`, a rate of 100, a text column of an unknown key, the parts' order, the looks while reading and while counting). One is equivalent: a rate's column marked as adding up, which `percent` alone already never does; the mark stays for a `number` key, of which the registry has none on an `open` or a transaction today.
+- New regexes: none (`_KEY` lost its bound; the length is asked first). Contracts: the catalog's words and `minProperties` of a filter's `meta`. Rows filed: BL-2542, BL-2543, BL-2544.
+- By `tag` with the filter `tag` stays refused: the owner is asked.
+- Not run: CI, any test on Windows or macOS, an acceptance flow, a real AI app, the backend suites outside those named in the report.

@@ -2648,9 +2648,11 @@ def dated_amounts(
     end: str,
     only: TxnFilter | None = None,
     facts: Facts | None = None,
+    look: Callable[[], None] | None = None,
 ) -> tuple[DatedAmount, ...]:
     """Every posting of exactly `accounts` dated from `start` to `end`, both included, whose transaction meets `only`
-    (the Transactions page's filters, by the one `_selection`), in the load's order, with `facts`."""
+    (the Transactions page's filters, by the one `_selection`), in the load's order, with `facts`. `look`, which may
+    raise to end it, is called every `LOOK_EVERY` rows once they are fetched."""
     require_table(con, "m_postings")
     params: list[object] = [start, end, json.dumps(list(accounts), ensure_ascii=False)]
     where = _selection(only or TxnFilter(), params)
@@ -2663,21 +2665,24 @@ def dated_amounts(
         held = " OR ".join(f"instr({column}, ?)" for _ in sought)
         columns += f", CASE WHEN {held} THEN {column} END" if sought else ", NULL"
     sql = f"SELECT {columns}{_DATED}{where} ORDER BY p.posting_id"
-    return tuple(
-        DatedAmount(
-            _text(account),
-            _text(date),
-            _text(commodity),
-            _amount(amount),
-            _int(transaction),
-            _opt_text(payee) or None,
-            () if tags in (None, "[]") else tuple(_tags(tags)),
-            _said((posting, whole), facts.keys),
+    out: list[DatedAmount] = []
+    for n, row in enumerate(_run(con, sql, (*sought, *sought, *params)), start=1):
+        if look is not None and n % LOOK_EVERY == 0:
+            look()
+        account, date, commodity, amount, transaction, payee, tags, posting, whole = row
+        out.append(
+            DatedAmount(
+                _text(account),
+                _text(date),
+                _text(commodity),
+                _amount(amount),
+                _int(transaction),
+                _opt_text(payee) or None,
+                () if tags in (None, "[]") else tuple(_tags(tags)),
+                _said((posting, whole), facts.keys),
+            )
         )
-        for account, date, commodity, amount, transaction, payee, tags, posting, whole in _run(
-            con, sql, (*sought, *sought, *params)
-        )
-    )
+    return tuple(out)
 
 
 def _json(value: object) -> object:

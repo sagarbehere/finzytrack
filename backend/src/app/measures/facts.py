@@ -8,26 +8,45 @@ value there says nothing, and no farther place is asked. An account's own fact i
 **A value is what the mirror holds** (`MetaValue`): a text (also a number, a date, an account, a tag or a currency: the
 mirror writes each as its text), a yes or no, or something else as the ledger writes it (`10.50 USD`). The type comes
 from the vocabulary for a key it knows (`app.domain.account_keys.read_as`, with every spelling of it), never from how
-a value looks. Nothing is converted: a text never equals a yes, and a day compares only with a value that is a day.
+a value looks. Nothing is converted to meet a filter: a text never equals a yes, and a day compares only with a value
+that is a day. In a column (`shown`) two values that read the same are one.
 Pure.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from typing import Final, Literal
 
 from app.domain.account_keys import read_as
 from app.domain.dates import is_date
+from app.domain.money import is_amount
 from app.mirror.listing import MetaValue, Named
 
-__all__ = ["BOUNDS", "Bound", "Fact", "FactType", "MetaIs", "Where", "cells", "fact_of", "meets", "named", "nearest"]
+__all__ = [
+    "BOUNDS",
+    "Bound",
+    "Fact",
+    "FactType",
+    "MetaIs",
+    "Shown",
+    "Where",
+    "fact_of",
+    "meets",
+    "named",
+    "nearest",
+    "shown",
+    "type_of",
+]
 
 type Fact = tuple[str, str] | None
 """What a row is of: a kind of value and its text, or nothing for a posting that does not say."""
-type FactType = Literal["date", "account", "bool", "text"]
+type FactType = Literal["date", "account", "bool", "number", "percent", "text"]
+type Shown = str | bool | Decimal | None
+"""A fact as its column shows it."""
 type Bound = Literal["after", "on_or_after", "before", "on_or_before"]
 BOUNDS: Final[tuple[Bound, ...]] = ("after", "on_or_after", "before", "on_or_before")
 
@@ -91,14 +110,46 @@ def _within(how: Bound, text: str, day: date) -> bool:
             return text <= limit
 
 
-def cells(key: str, facts: Sequence[Fact]) -> tuple[FactType, list[str | bool | None]]:
-    """The type of the column of `key`, and its cells. A known key's own type, when every value there is of it; all yes
-    or no, `bool`; else text, each value as the ledger writes it."""
-    known, said = read_as(key)[1], [one for one in facts if one is not None]
-    texts = all(kind == "text" for kind, _ in said)
-    if said and all(kind == "yes_no" for kind, _ in said):
-        return "bool", [None if one is None else one[1] == "TRUE" for one in facts]
-    plain: list[str | bool | None] = [None if one is None else one[1] for one in facts]
-    if known == "date" and texts and all(is_date(text) for _, text in said):
-        return "date", plain
-    return ("account" if known == "account" and texts else "text"), plain
+def type_of(key: str, facts: Iterable[Fact]) -> FactType | None:
+    """The type of the column of `key`, whose rows are of `facts`: the vocabulary's for a day, an account, a number or a
+    percentage when every value is one; all yes or no, `bool`; else text. A key the vocabulary does not know, of which
+    nothing is said, has none: nobody stated it."""
+    known = read_as(key)[1]
+    kinds: set[str] = set()
+    days = numbers = True
+    for fact in facts:
+        if fact is not None:
+            kinds.add(fact[0])
+            days = days and is_date(fact[1])
+            numbers = numbers and is_amount(fact[1])
+    if kinds == {"yes_no"}:
+        return "bool"
+    if kinds <= {"text"}:
+        match known:
+            case "date" if days:
+                return "date"
+            case "number" | "percent" if numbers:
+                return known
+            case "account":
+                return "account"
+            case None if not kinds:
+                return None
+            case _:
+                pass
+    return "text"
+
+
+def shown(kind: FactType | None, fact: Fact) -> Shown:
+    """`fact` as a cell of a column of `kind`: two that read the same there are one. A number is its value, without the
+    zeros at its end (`9.0` is 9)."""
+    if fact is None:
+        return None
+    text = fact[1]
+    match kind:
+        case "bool":
+            return text == "TRUE"
+        case "number" | "percent":
+            number = Decimal(text.rstrip("0").rstrip(".") if "." in text else text)  # exact: plain digits, read as text
+            return abs(number) if number == 0 else number
+        case _:
+            return text
