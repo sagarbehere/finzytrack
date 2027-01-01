@@ -480,7 +480,8 @@ def _dimensions() -> tuple[Entry, ...]:
             (
                 "tag",
                 "The transaction's tags. A posting with two tags counts whole under each, so these rows are never added"
-                " up; one with none has a row with an empty cell. Of a flow.",
+                " up; one with none has a row with an empty cell. With the filter `tag` the other tags of the postings"
+                " it takes have rows too: only #trip, a dinner tagged #trip and #food is under both. Of a flow.",
             ),
             ("goal", "How a budget is judged."),
             (

@@ -74,6 +74,7 @@ def test_rows_by_tag_say_that_they_do_not_add_up(r: Rig) -> None:
     assert adds(["payee", "meta.trip"]) == {"flow": True}
 
 
+@pytest.mark.parametrize("more", [{}, {"where": {"tag": "trip"}}], ids=["all", "one_tag"])
 @pytest.mark.parametrize(
     "made",
     [
@@ -84,19 +85,28 @@ def test_rows_by_tag_say_that_they_do_not_add_up(r: Rig) -> None:
     ],
     ids=lambda made: made["fn"],
 )
-def test_no_function_adds_rows_by_tag(r: Rig, made: dict[str, Any]) -> None:
-    got = r.card(step(measure="flow", by=["tag"], every="month", start="2026-03-01", end="2026-04-30", **SPENT), made)
+def test_no_function_adds_rows_by_tag(r: Rig, made: dict[str, Any], more: dict[str, Any]) -> None:
+    spec: dict[str, Any] = {"by": ["tag"], "every": "month", "start": "2026-03-01", "end": "2026-04-30"}
+    got = r.card(step(measure="flow", **spec, **more, **SPENT), made)
     assert (got["status"], codes(got)) == ("error", ["NOT_ADDITIVE"])
 
 
-def test_a_pivot_by_tag_shows_each_cell_and_no_total(r: Rig) -> None:
-    main = step(measure="flow", by=["tag"], every="month", start="2026-03-01", end="2026-04-30", **SPENT)
+@pytest.mark.parametrize(
+    ("more", "want"),
+    [
+        ({}, {"trip": ["350.00"], "food": ["140.00"], None: ["10.00"]}),
+        ({"where": {"tag": "trip"}}, {"trip": ["350.00"], "food": ["100.00"]}),
+    ],
+    ids=["all", "one_tag"],
+)
+def test_a_pivot_by_tag_shows_each_cell_and_no_total(r: Rig, more: dict[str, Any], want: dict[Any, Any]) -> None:
+    main = step(measure="flow", by=["tag"], every="month", start="2026-03-01", end="2026-04-30", **more, **SPENT)
     made = fn("f", "pivot", "main", rowField="tag", columnField="period", valueField="flow", sortRowsBy="label_asc")
     (got,) = r.run(board(card("card", main, made, visualization={"type": "pivot"})))["widgets"]
     assert got["status"] == "ok", got["issues"]
     pivot = got["frame"]["pivot"]
     cells = {one["key"]: [cell["value"] for cell in one["cells"]] for one in pivot["rows"]}
-    assert cells == {"trip": ["350.00"], "food": ["140.00"], None: ["10.00"]}
+    assert cells == want
     assert (pivot["row_totals"], pivot["column_totals"], pivot["totals"]) == (False, False, [])
 
 
@@ -192,6 +202,92 @@ def test_a_closed_account_left_out_is_counted_by_the_postings_the_filter_takes(t
     assert left(by=["account", "payee"]) == ["CLOSED_LEFT_OUT"]
     assert left(by=["account"], where={"payee_contains": "A"}) == ["CLOSED_LEFT_OUT"]
     assert left(by=["account"], where={"payee_contains": "C"}) == []
+
+
+# -- by tag, and only one tag ------------------------------------------------------------------------------------------
+
+HOTEL_AND_DINNER = Book(
+    txns=(
+        paid("2026-03-05", "Expenses:Hotel", "300.00", payee="Hotel Sol", tags=("trip",), links=("inv-1",)),
+        paid(
+            "2026-04-06",
+            "Expenses:Food",
+            "100.00",
+            {"city": "Goa"},
+            payee="Corner Cafe",
+            narration="Dinner",
+            tags=("trip", "food"),
+            links=("inv-1",),
+        ),
+        paid("2026-04-07", "Expenses:Food", "40.00", {"city": "Goa"}, payee="Corner Cafe", tags=("food", "work")),
+        paid("2026-04-08", "Expenses:Food", "7.50", payee="Corner Cafe", links=("inv-1",)),
+        paid("2026-12-20", "Expenses:Food", "9.00", tags=("trip", "food")),  # after today
+    ),
+    closed={},
+)
+ONLY_TRIP: dict[str, Any] = {"by": ["tag"], "where": {"tag": "trip"}, **SPENT}
+
+
+def test_by_tag_only_one_tag_shows_every_tag_of_the_postings_taken(tmp_path: Path) -> None:
+    """The owner, 2027-01-01: "1. B". Must not pass: no row for #food; the 40.00 that is not #trip in any row; a row
+    for the 7.50 with no tag; a column that says it adds up."""
+    got = rig(tmp_path, HOTEL_AND_DINNER).card(step(measure="flow", end="2026-12-14", **ONLY_TRIP))
+    assert (got["status"], codes(got)) == ("ok", [])
+    assert got["frame"]["rows"] == [["food", "USD", "100.00"], ["trip", "USD", "400.00"]]
+    assert [one["additive"] for one in got["frame"]["columns"] if one["type"] == "money"] == [False]
+
+
+@pytest.mark.parametrize(
+    ("where", "rows"),
+    [
+        ({"tag": "food"}, [("food", "140.00"), ("trip", "100.00"), ("work", "40.00")]),
+        ({"tag": "trip", "payee_contains": "corner"}, [("food", "100.00"), ("trip", "100.00")]),
+        ({"tag": "trip", "narration_contains": "dinner"}, [("food", "100.00"), ("trip", "100.00")]),
+        ({"tag": "trip", "meta": {"city": "Goa"}}, [("food", "100.00"), ("trip", "100.00")]),
+        ({"tag": "trip", "payee_contains": "hotel"}, [("trip", "300.00")]),
+        ({"tag": "work", "link": "inv-1"}, []),  # one filter met and not the other
+        ({"tag": "nobody"}, []),
+        ({"link": "inv-1"}, [("food", "100.00"), ("trip", "400.00"), (None, "7.50")]),
+    ],
+)
+def test_rows_by_tag_are_of_the_postings_that_meet_every_filter(
+    tmp_path: Path, where: dict[str, Any], rows: list[Any]
+) -> None:
+    got = rig(tmp_path, HOTEL_AND_DINNER).card(step(measure="flow", by=["tag"], where=where, end="2026-12-14", **SPENT))
+    assert (got["status"], codes(got)) == ("ok" if rows else "empty", [])
+    assert table(got, "tag", "flow") == rows
+
+
+def test_by_tag_only_one_tag_in_periods_and_with_another_dimension(tmp_path: Path) -> None:
+    r = rig(tmp_path, HOTEL_AND_DINNER)
+    months = {**ONLY_TRIP, "every": "month", "start": "2026-03-01", "end": "2026-04-30"}
+    sums = [("2026-03", "trip", "300.00"), ("2026-04", "food", "100.00"), ("2026-04", "trip", "100.00")]
+    assert flow(r, "period", "tag", "flow", **months) == sums
+    kept = flow(r, "period", "tag", "flow", **months, zeros="keep")  # a zero for #food, and no row for #work
+    assert kept == [("2026-03", "food", "0"), *sums]
+    assert flow(r, "account", "tag", "flow", **{**ONLY_TRIP, "by": ["account", "tag"]}) == [
+        ("Expenses:Food", "food", "100.00"),
+        ("Expenses:Food", "trip", "100.00"),
+        ("Expenses:Hotel", "trip", "300.00"),
+    ]
+
+
+def test_an_entry_left_out_with_two_tags_is_counted_once(tmp_path: Path) -> None:
+    got = rig(tmp_path, HOTEL_AND_DINNER).card(step(measure="flow", future="exclude", end="2026-12-31", **ONLY_TRIP))
+    assert [(one["code"], one["args"]["count"]) for one in got["issues"]] == [("FUTURE_EXCLUDED", 1)]
+
+
+@pytest.mark.parametrize("tag", ["trip", "work"])
+def test_the_tag_may_be_a_parameter(tmp_path: Path, tag: str) -> None:
+    r = rig(tmp_path, HOTEL_AND_DINNER)
+    main = step(measure="flow", by=["tag"], where={"tag": "{{params.x}}"}, end="2026-12-14", **SPENT)
+    options = [{"value": one, "label": one.title()} for one in ("trip", "work")]
+    doc = board(card("card", main), params=[{"name": "x", "type": "select", "options": options, "default": tag}])
+    checked = r.post("dashboards.validate", {"document": doc}).json()["data"]["issues"]
+    assert [one for one in checked if one["severity"] == "error"] == []
+    [got] = r.run(doc)["widgets"]
+    want = {"trip": [("food", "100.00"), ("trip", "400.00")], "work": [("food", "40.00"), ("work", "40.00")]}
+    assert table(got, "tag", "flow") == want[tag]
 
 
 # -- metadata ----------------------------------------------------------------------------------------------------------
@@ -613,7 +709,6 @@ def test_facts_the_build_never_writes_are_no_mirror(tmp_path: Path, column: str,
         ({"measure": "balance", "where": {"payee_contains": "a"}}, ""),
         ({"measure": ["flow", "balance"], "where": {}}, ""),
         ({"measure": ["flow", "balance"], "by": ["meta.city"]}, ""),
-        ({"by": ["tag"], "where": {"tag": "trip"}}, ""),
         ({"by": ["meta"]}, "/by"),
         ({"by": ["account", "meta"]}, "/by"),
         ({"measure": "balance", "by": ["meta"]}, "/by"),

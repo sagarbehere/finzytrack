@@ -16,7 +16,8 @@ read from a kind: `negate` turns every amount of the step, because its author wr
   tags and by the metadata keys of `keys`; a posting that does not say has a row of its own, its cell empty, and what
   reads the same in its column is one row. A posting
   with two tags counts whole under each, so no amount by `tag` is ever added (`adds` `repeated`; the owner,
-  2026-12-31: "For 2, I want A"). A balance is an account's, so it goes by the keys of the account's own `open`.
+  2026-12-31: "For 2, I want A"), and `where`'s `tag` picks postings, not rows: their other tags have rows too (the
+  owner, 2027-01-01: "1. B"). A balance is an account's, so it goes by the keys of the account's own `open`.
 - **Closed accounts** (a `close` at any date): a balance says how much of each row they hold, and how many of them hold
   something. With `include_closed` off a closed account has no row, unless an open one counts in it, and
   `closed_left_out` is how many of those left out hold money, or had a flow in a row they would have had; in any other

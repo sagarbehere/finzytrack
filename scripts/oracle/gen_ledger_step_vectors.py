@@ -6,7 +6,8 @@ accounts).
 and `open`s, and random steps by them and filtered by them, both from one fixed seed; the ledger is written beside the
 vectors (`facts/main.beancount`). The steps and their queries are built here apart from the product: this file imports
 nothing of it. bean-query's `any_meta` reads the posting, then its transaction; the step then reads the account's
-`open` too, so its query is `any_meta`'s own form with `open_meta` as the last resort (`KEY`).
+`open` too, so its query is `any_meta`'s own form with `open_meta` as the last resort (`KEY`). A step by `tag` with the
+filter `tag` asks for each tag's sum under the filter, the other tags' too (S2534).
 
 Each case holds a step's spec, a bean-query written by hand that states the same figure, and the step's columns the
 query's stand for. The query runs on the case's ledger (of `corpora/vectors/balances/`), loaded by Beancount's own
@@ -163,20 +164,11 @@ def meta_asked(rng: random.Random, value: str, as_of: datetime.date) -> tuple[st
     )
 
 
-def where_asked(rng: random.Random, as_of: datetime.date, *, tag: bool) -> tuple[dict[str, Any], list[str]]:
+def where_asked(rng: random.Random, as_of: datetime.date) -> tuple[dict[str, Any], list[str]]:
     """The step's `where` of one or two filters, and each in bean-query, whose `~` takes any case."""
     made: dict[str, Any] = {}
     said: list[str] = []
-    for name in rng.sample(
-        (
-            "payee_contains",
-            "narration_contains",
-            "link",
-            "meta",
-            *(["tag"] if tag else []),
-        ),
-        2,
-    ):
+    for name in rng.sample(("payee_contains", "narration_contains", "link", "meta", "tag"), 2):
         if name == "meta":
             key, asked, query = meta_asked(rng, KEY, as_of)
             made[name] = {key: asked}
@@ -215,7 +207,7 @@ def random_step(rng: random.Random, connection: Any) -> dict[str, Any]:
         spec["from"] = str(start)
         said.append(f"date >= {start}")
         if rng.random() < 0.7:
-            spec["where"], more = where_asked(rng, as_of, tag="tag" not in by)
+            spec["where"], more = where_asked(rng, as_of)
             said += more
     read = {"account": "account", "payee": "payee", "tag": "NULL"}
     columns = [

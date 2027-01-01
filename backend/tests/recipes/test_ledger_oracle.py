@@ -93,12 +93,19 @@ def test_every_random_step_by_the_facts_equals_bean_query(tmp_path: Path) -> Non
     with running(workspace(tmp_path, {"main.beancount": ledger}), tmp_path) as user:
         got = answers(user, steps)
     assert sum(bool(rows) for rows in got) > len(steps) / 2
+    by_tag = [(one["spec"], rows) for one, rows in zip(HELD["facts"], got, strict=True) if "tag" in one["spec"]["by"]]
+    others = [{row["tag"] for row in rows} - {spec["where"]["tag"]} for spec, rows in by_tag if spec_tag(spec)]
+    assert sum(bool(tags) for tags in others) >= 5  # steps by tag and only one: a row for the others too (S2534)
     for one, rows in zip(HELD["facts"], got, strict=True):
         names = [*one["spec"]["by"], "currency"]
         measure = one["spec"]["measure"]
         ours = [(*(said(row[name]) for name in names), Decimal(row[measure])) for row in rows]
         assert len(set(ours)) == len(ours), one["spec"]
         assert set(ours) == {(*row[:-1], Decimal(row[-1])) for row in one["rows"]}, one["spec"]
+
+
+def spec_tag(spec: dict[str, Any]) -> Any:
+    return spec.get("where", {}).get("tag")
 
 
 def said(cell: Any) -> Any:
