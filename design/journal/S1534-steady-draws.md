@@ -54,8 +54,9 @@
 - **Reach by name.** Only the sequence model counts its reach, and none of its items needs a literal. Of the tests that drew local values, those whose reader has magic words already name them (the rule model's keys and encodings, the OFX tokens and renames, the path's device names and alphabets); the rest are round trips of any value. So no test needed a literal added.
 - Population: the tracked Python files that import Hypothesis (`git grep`): 8 in `engine/tests`, 27 in `backend/tests`, none elsewhere; each package's conftest covers all of its own.
 - The model's own changes: `test_a_power_loss_may_undo_the_swap_under_an_outside_edit`, `test_recovery_undoes_a_save_whose_outside_edit_a_power_loss_lost`, `test_a_token_preview_passes_over_an_account_an_edit_s_tear_cut_short` (each fails on the model as it was). The model allows the pre bytes only while the record is `.open`.
+- The backend's full suite had one red, this slice's own: `test_fixme_marker.py` copies what the conftest imports into a small run of its own, and `steady_draws.py` was not copied. Fixed there.
 - Mutants: none (tooling). New regexes: none.
 
 ## Retro
-- Build ~75 min, fix 0 min, 0 verifier rounds yet, findings 0H/0M/0L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit.
+- Build ~100 min, fix 0 min, 0 verifier rounds yet, findings 0H/0M/0L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit.
 - For the owner: test runs now draw the same cases whatever else is loaded, so a red no longer appears because an unrelated file was added.
