@@ -380,6 +380,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.list",
         "changes.mark_reviewed",
         "changes.propose_undo",
+        "changes.save_guard",  # S1073
         "changes.set_aside_damaged",
         "commodities.list",  # S1055
         "dashboard_themes.list",  # S2513

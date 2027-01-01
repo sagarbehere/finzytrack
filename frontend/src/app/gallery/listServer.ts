@@ -435,6 +435,9 @@ export function createListServer(options: ListServerOptions) {
     // S1066: the page reads its kept draft back on open; this server keeps none
     if (url.pathname.endsWith('/transactions.drafts.get'))
       return json(200, { data: { draft: null, damaged: [] }, meta: meta() })
+    // S1073: the save guard's facts of a real ledger (no test-copy mark; `txn.batch` not promoted, ADR-0014)
+    if (url.pathname.endsWith('/changes.save_guard'))
+      return json(200, { data: { test_copy: false, promoted: ['balance.add', 'data.undo', 'txn.add'] }, meta: meta() })
     const op = url.pathname.endsWith('/transactions.totals')
       ? 'transactions.totals'
       : url.pathname.endsWith('/accounts.list')

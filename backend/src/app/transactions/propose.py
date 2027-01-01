@@ -3,9 +3,9 @@
 from the same declaration, an MCP tool).
 
 - **`transactions.propose_changes`** (propose): steps (`app.transactions.steps`), sent inline or staged in the
-  caller's draft (`{draft_id, expected_revision}`), planned as **one** `txn.batch` plan and answered as a `Proposal`
-  (`BatchProposal`); nothing is written (INV-13), only `changes.apply` naming the plan saves it. In order, on the one
-  generation the call pins (`OpContext.read()`):
+  caller's draft (`{draft_id, expected_revision}`), planned as **one** plan (`txn.batch`'s, or `txn.add`'s for a
+  single new transaction, step 5) and answered as a `Proposal` (`BatchProposal`); nothing is written (INV-13), only
+  `changes.apply` naming the plan saves it. In order, on the one generation the call pins (`OpContext.read()`):
   1. **The draft** (when named), in the draft's turn of the app's queue map (so a stage of it waits; R2-T23: a caller
      that leaves does not stop it): read whole with the draft family's fold (`drafts.steps_of`: a damaged or newer
      draft is refused whole, `DRAFT_UNREADABLE`, `DRAFT_NEWER`), at `expected_revision` (else `DRAFT_STALE
@@ -24,17 +24,23 @@ from the same declaration, an MCP tool).
   3. **The fold** (`app.transactions.fold`): the steps in order into the engine's request, or its refusals.
   4. **The accounts** (INV-15): every account the request posts to is declared (`app.ops.declared`, the one check every
      propose calls), else `ACCOUNT_UNKNOWN {accounts}`.
-  5. **The plan**: the engine's `txn.batch` preview of the request on that generation (an AI caller's takes the AI
-     preview slot first, else `BUSY`; a publish in between is `WORKSPACE_NOT_READY`), with the reconciled-balance
-     guard (S0239) and the summary and review reasons bound into its hash.
-     **A step the engine refuses is named** (S1074 fix round 2; the owner's "2", 2026-12-31: the refusals live on
-     the server and the save names the posting): the engine tells its refusal of a request's text (`VALIDATION_FAILED`
-     with no place) for the whole request, so the propose finds the first step it refuses alone (`_refused_step`):
-     the first of the request's targets whose steps, alone, the engine refuses (a binary search over the targets in
-     the order first named), then the first step on that target whose steps up to it are refused, each asked with
-     `WorkspaceContainer.check_plan` (a preview that keeps no plan); the refusal's issue then has that step's path
-     (`/draft/<step id>` or `/steps/<i>`). Cost: at most about log2(targets) + steps on that target previews, only
-     on a refused propose. A refusal no single target reproduces keeps no place.
+  5. **The plan**: the engine's preview of the request on that generation, by `txn.batch`, or by the promoted
+     `txn.add` when the request is exactly one new transaction `txn.add` takes (S1073, the owner's Q1 of 2026-12-30;
+     `app.transactions.single_add`: the same builder, so the same bytes; the draft's proposed state and the settle
+     cover its plan by id as any other). An AI caller's takes the AI preview slot first, else `BUSY`; a publish in
+     between is `WORKSPACE_NOT_READY`; the reconciled-balance guard (S0239) runs, and the summary and review reasons
+     are bound into its hash.
+     **The transaction the engine refuses is named** (S1074 fix rounds 2 and 3; the owner's "2", 2026-12-31 and
+     2027-01-01: the refusals live on the server, and the save names the transaction, not the line): the engine tells
+     its refusal of a request's text (`VALIDATION_FAILED` with no place) for the whole request, so the propose looks
+     for the one transaction whose final state, every step on it folded, the engine refuses alone (`_refused_target`):
+     a halving over the targets in the order first named, each half's final states asked with
+     `WorkspaceContainer.check_plan` (a preview that keeps no plan; an AI caller's takes the AI slot as its preview
+     does, each check in turn), then that transaction alone. Found, the answer is `TRANSACTION_NOT_READ
+     {transaction}` (its reference, date, payee and narration, as the mirror holds them); a refusal no single
+     transaction reproduces, or any answer but a plan or `VALIDATION_FAILED` during the search (an engine error, a busy
+     slot), keeps the generic refusal with no place. Cost: about log2(targets) + 2 previews, on a refused propose
+     only. Stated limit: the words are the engine's one generic read-back text (BL-1195).
   6. **The draft after the plan**: the window's draft is `proposed` with the plan's id (B.2.3 "The lifetime rule"; the
      record names the revision read, so a stage between makes it `DRAFT_STALE` and the plan is never told: it
      expires unused); an AI app's draft is dropped (B.2.2 "Release": "an agent's draft is dropped at its propose's
@@ -71,7 +77,7 @@ from typing import Annotated, Any, Final, Self, cast
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.domain.errors import DomainError, Issue
+from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import TransactionRow
 from app.ops.context import OpContext, unavailable
@@ -82,7 +88,15 @@ from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
 from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewEntry
-from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
+from app.platform.errors import (
+    DraftDetails,
+    DraftStaleDetails,
+    ErrorCode,
+    TargetRef,
+    TargetsDetails,
+    TransactionDetails,
+    error,
+)
 from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
 from app.platform.sessions import Step as Call
@@ -91,6 +105,7 @@ from app.transactions.drafts import FAMILY, NAME, DraftDamaged, DraftNewer, step
 from app.transactions.fold import Folded, TargetKey, fold
 from app.transactions.moves import TargetMove, moves
 from app.transactions.operations import TransactionBlock, block
+from app.transactions.single_add import as_add
 from app.transactions.steps import (
     MAX_INT,
     AppendText,
@@ -111,6 +126,8 @@ from app.workspaces.queues import session_key
 __all__ = ["OPERATIONS", "BatchProposal", "TransactionDetail", "describe"]
 
 MUTATOR: Final = "txn.batch"
+ADD_MUTATOR: Final = "txn.add"
+"""S1073 (`app.transactions.single_add`): the writer of a request that is exactly one new transaction it takes."""
 CHANGES: Final = "transactions.propose_changes"
 EDIT: Final = "transactions.propose_edit"
 DELETE: Final = "transactions.propose_delete"
@@ -311,17 +328,27 @@ def _folded(
     return pinned, generation, rows, folded
 
 
+class _NoPlace(Exception):
+    """The search met an answer that is neither a plan nor the engine's refusal of the text: it names nothing."""
+
+
 def _refused_alone(
     ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
 ) -> bool:
-    """Whether the engine refuses these steps' text alone (`VALIDATION_FAILED`); a fold that refuses or changes
-    nothing is not the refusal sought."""
+    """Whether the engine refuses the text of these steps' transactions in their final state (`VALIDATION_FAILED`).
+    A fold that changes nothing is not the refusal sought; any other answer stops the search (`_NoPlace`)."""
     try:
         request = fold(steps, rows).request
-    except DomainError:
+    except DomainError as e:
+        if e.code == ErrorCode.NOTHING_TO_CHANGE:
+            return False
+        raise _NoPlace from None
+    refused = ctx.ws.check_plan(generation, MUTATOR, request, ai=is_ai_caller(ctx.caller))
+    if refused is None:
         return False
-    refused = ctx.ws.check_plan(generation, MUTATOR, request)
-    return refused is not None and refused.code == ErrorCode.VALIDATION_FAILED
+    if refused.code == ErrorCode.VALIDATION_FAILED:
+        return True
+    raise _NoPlace
 
 
 def _keys_of(step: StepInput) -> list[TargetKey]:
@@ -332,7 +359,7 @@ def _keys_of(step: StepInput) -> list[TargetKey]:
 
 
 def _on(steps: Sequence[tuple[str, StepInput]], keys: set[TargetKey]) -> list[tuple[str, StepInput]]:
-    """The steps on `keys`, each narrowed to them (a step on two rows, one of them not asked, is asked on the other)."""
+    """Every step on `keys`, each narrowed to them: those transactions in their final state, nothing else."""
     out: list[tuple[str, StepInput]] = []
     for at, step in steps:
         scope = step.scope
@@ -344,25 +371,26 @@ def _on(steps: Sequence[tuple[str, StepInput]], keys: set[TargetKey]) -> list[tu
     return out
 
 
-def _refused_step(
+def _refused_target(
     ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
-) -> str | None:
-    """The path of the first step the engine refuses alone (the module's docstring, step 5), or None."""
+) -> TargetKey | None:
+    """The one transaction whose final state the engine refuses alone (the module's docstring, step 5), or None."""
     order = list(dict.fromkeys(k for _at, step in steps for k in _keys_of(step)))
-    if not order or not _refused_alone(ctx, generation, _on(steps, set(order)), rows):
+    try:
+        if not order or not _refused_alone(ctx, generation, _on(steps, set(order)), rows):
+            return None
+        low, high = 1, len(order)  # the shortest prefix of the transactions the engine refuses
+        while low < high:
+            mid = (low + high) // 2
+            if _refused_alone(ctx, generation, _on(steps, set(order[:mid])), rows):
+                high = mid
+            else:
+                low = mid + 1
+        found = order[low - 1]
+        # alone too: a refusal that needs two transactions together names neither
+        return found if _refused_alone(ctx, generation, _on(steps, {found}), rows) else None
+    except _NoPlace:
         return None
-    low, high = 1, len(order)  # the shortest prefix of the targets the engine refuses
-    while low < high:
-        mid = (low + high) // 2
-        if _refused_alone(ctx, generation, _on(steps, set(order[:mid])), rows):
-            high = mid
-        else:
-            low = mid + 1
-    mine = _on(steps, {order[low - 1]})  # a refusal that needs two targets together finds no step here: no place
-    for n in range(1, len(mine) + 1):
-        if _refused_alone(ctx, generation, mine[:n], rows):
-            return mine[n - 1][0]
-    return None
 
 
 def _placed(
@@ -372,13 +400,23 @@ def _placed(
     rows: dict[TargetKey, TransactionRow],
     refused: DomainError,
 ) -> DomainError:
-    """The plan's refusal, with the refused step's path when the engine refused the text with no place."""
+    """The plan's refusal, as `TRANSACTION_NOT_READ` naming the transaction when the engine refused the text with no
+    place and one transaction alone reproduces it; else as it is."""
     if refused.code != ErrorCode.VALIDATION_FAILED or any(i.path for i in refused.issues):
         return refused
-    at = _refused_step(ctx, generation, steps, rows)
-    if at is None:
+    key = _refused_target(ctx, generation, steps, rows)
+    if key is None:
         return refused
-    return error(ErrorCode.VALIDATION_FAILED, issues=tuple(Issue(path=at, message=i.message) for i in refused.issues))
+    row = rows[key]
+    return error(
+        ErrorCode.TRANSACTION_NOT_READ,
+        TransactionDetails(
+            target=TargetRef(*key),
+            date=row.date,
+            payee=None if row.payee is None else row.payee.text,
+            narration=row.narration.text,
+        ),
+    )
 
 
 def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reason: str | None) -> BatchProposal:
@@ -394,10 +432,11 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         review_reasons=tuple((r.kind, r.count) for r in reasons),
     )
     reader = pinned.reader
+    single = as_add(folded.request)  # S1073: one new transaction txn.add takes is planned with it (`single_add`)
     kept = ctx.ws.preview(
         generation,
-        MUTATOR,
-        folded.request,
+        MUTATOR if single is None else ADD_MUTATOR,
+        folded.request if single is None else single,
         ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
@@ -528,6 +567,7 @@ PROPOSE_ERRORS: Final = (
     ErrorCode.TARGET_CHANGED,
     ErrorCode.TARGET_AMBIGUOUS,
     ErrorCode.TARGET_NOT_EDITABLE,
+    ErrorCode.TRANSACTION_NOT_READ,
     ErrorCode.IDENTITY_KEY,
     ErrorCode.NOTHING_TO_CHANGE,
     ErrorCode.ACCOUNT_UNKNOWN,
@@ -551,6 +591,7 @@ DRAFT_ERRORS: Final = (
     ErrorCode.TARGET_CHANGED,
     ErrorCode.TARGET_AMBIGUOUS,
     ErrorCode.TARGET_NOT_EDITABLE,
+    ErrorCode.TRANSACTION_NOT_READ,
     ErrorCode.IDENTITY_KEY,
     ErrorCode.NOTHING_TO_CHANGE,
     ErrorCode.ACCOUNT_UNKNOWN,

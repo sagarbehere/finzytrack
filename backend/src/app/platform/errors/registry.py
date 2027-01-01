@@ -162,6 +162,7 @@ class ErrorCode(StrEnum):
     TARGET_CHANGED = "TARGET_CHANGED"
     TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
+    TRANSACTION_NOT_READ = "TRANSACTION_NOT_READ"
     IDENTITY_KEY = "IDENTITY_KEY"
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
@@ -436,6 +437,18 @@ class TargetsDetails:
     which one (a stated limit, `app.transactions.propose`)."""
 
     targets: tuple[TargetRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionDetails:
+    """The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference, date,
+    payee (None: no payee) and narration as the mirror holds them, ledger text; so the window names it with no draft
+    of its own at hand (after a reload too)."""
+
+    target: TargetRef
+    date: str
+    payee: str | None
+    narration: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -2248,6 +2261,19 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,
+        ),
+        # S1074 fix round 3 (the owner's "2", 2027-01-01): the engine would not read one transaction of the change as
+        # asked, and the propose found which by itself (`app.transactions.propose`): the save names it
+        ErrorSpec(
+            ErrorCode.TRANSACTION_NOT_READ,
+            ErrorClass.INVALID,
+            retryable=False,  # the same change is read the same way the next time
+            message="Beancount would not read this transaction as the change asked for.",
+            data_safe=True,  # refused while planning: nothing was written
+            next_step="Nothing was saved. Check what you changed in it (the amounts, prices, costs and names), then "
+            "save again.",
+            details=TransactionDetails,
+            outcome="not_saved",
         ),
         # S1013 (INV-21 (c), B-J19): an identity key is set, removed, or removed with its posting
         ErrorSpec(

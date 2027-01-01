@@ -88,8 +88,11 @@ function sidecar(server: ListServer) {
     hidden: new Set<string>(),
     generation: 1,
     calls: [] as { op: string; body: Record<string, unknown> }[],
-    /** S1074 fix round 2: the next propose refused at the draft's step of this action kind, with these words. */
-    refuseAt: null as { kind: string; message: string } | null,
+    /** S1073: the promotion guard's facts `changes.save_guard` answers (a real ledger: no mark, txn.batch not promoted). */
+    guard: { test_copy: false, promoted: ['balance.add', 'data.undo', 'txn.add'] },
+    /** S1074 fix round 3: the next propose refused at the transaction of the draft's first step of this action kind,
+     * named as the server names it (`TRANSACTION_NOT_READ {transaction}`). */
+    refuseAt: null as { kind: string } | null,
   }
   const meta = () => ({
     request_id: 'invented',
@@ -138,6 +141,7 @@ function sidecar(server: ListServer) {
     const op = url.pathname.split('/').pop() ?? ''
     // the version a save moves (`afterWrite` asks it; the tracker then reads the ledger's screens again)
     if (op === 'workspace.version') return ok({ ledger_version: version(s.generation) })
+    if (op === 'changes.save_guard') return ok(s.guard)
     if (op === 'transactions.drafts.get') {
       const d = s.draft
       return ok({
@@ -194,22 +198,41 @@ function sidecar(server: ListServer) {
           if (d === null || d.revision !== body['expected_revision']) return refused('DRAFT_STALE')
           const at = s.refuseAt
           const bad = at === null ? undefined : d.steps.find((x) => (x['action'] as { kind: string }).kind === at.kind)
-          if (at !== null && bad !== undefined) {
+          const named = (bad?.['scope'] as { targets?: { id: string; content_hash: string }[] } | undefined)
+            ?.targets?.[0]
+          const row =
+            named === undefined
+              ? undefined
+              : (
+                  (await listed()) as {
+                    id: string
+                    content_hash: string
+                    date?: string
+                    payee?: string | null
+                    narration?: string
+                  }[]
+                ).find((t) => t.id === named.id && t.content_hash === named.content_hash)
+          if (at !== null && named !== undefined && row !== undefined) {
             s.refuseAt = null
             return reply(
               {
                 error: {
-                  code: 'VALIDATION_FAILED',
+                  code: 'TRANSACTION_NOT_READ',
                   class: 'invalid',
-                  message: 'The request was refused.',
+                  message: 'Beancount would not read this transaction as the change asked for.',
                   data_safe: true,
-                  next_step: '',
-                  issues: [{ path: `/draft/${bad.id}`, message: at.message }],
+                  next_step: 'Nothing was saved.',
+                  issues: [],
                   retryable: false,
                   retry_after_ms: null,
-                  details: null,
+                  details: {
+                    target: { id: named.id, content_hash: named.content_hash },
+                    date: row.date,
+                    payee: row.payee ?? null,
+                    narration: row.narration,
+                  },
                   correlation_id: 'c',
-                  outcome: null,
+                  outcome: 'not_saved',
                 },
                 meta: meta(),
               },
@@ -272,14 +295,20 @@ function sidecar(server: ListServer) {
     }
     return reply(answer)
   }
-  return { s, fetch: fetchFn as unknown as typeof globalThis.fetch }
+  return { s, fetch: fetchFn as unknown as typeof globalThis.fetch, listed }
 }
 
-async function page() {
+async function page(
+  guard?: { test_copy: boolean; promoted: string[] },
+  /** S1074 fix round 3: a kept draft the server holds before the page opens (read back: steps, no blocks). */
+  kept?: (rows: { id: string; content_hash: string; key_digest?: string | null }[]) => Step[],
+) {
   wsCount += 1
   WS = `00000000000000${wsCount.toString(16).padStart(2, '0')}`
   const server = createListServer({ count: 30, delay: 0, workspace: WS })
   const side = sidecar(server)
+  if (guard !== undefined) side.s.guard = guard
+  if (kept !== undefined) side.s.draft = { id: 'd-kept', revision: 1, steps: kept(await side.listed()), proposed: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -695,19 +724,21 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     expect(postingStaged(side)).toBe(true)
   })
 
-  it('must not pass: a save the server refuses at a posting saves, loses the draft or does not name the posting', async () => {
+  it('must not pass: a save the server refuses saves, loses the draft, names no transaction or offers Activity', async () => {
     const { w, side } = await page()
     await postingEdit(5, '0')
     key(document.querySelector('[role="dialog"] input'), { key: 'Enter' }) // kept at once, as typed
     await settle()
-    side.refuseAt = { kind: 'posting', message: 'Beancount would not read this as the change asked for.' }
+    side.refuseAt = { kind: 'posting' }
     await pressSave()
     await until(() => ops(side).includes('transactions.propose_changes'))
     await settle()
-    // the transaction (its date and payee as the draft holds them), the posting's line and account, the server's words
+    // the transaction as the server names it (its date and payee), and the server's words
     expect(text(w)).toMatch(
-      /Not saved\. \d{4}-\d{2}-\d{2} [^,]+, line 1 \([^)]+\): Beancount would not read this as the change asked for\./,
+      /Not saved\. \d{4}-\d{2}-\d{2} [^:]+: Beancount would not read this transaction as the change asked for\. Change it and save again\./,
     )
+    expect(text(w)).not.toContain('line 1') // the transaction, never a line (the owner's "2", 2027-01-01)
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent.includes('Open in Activity'))).toBe(false)
     expect(side.plans.size).toBe(0)
     expect(side.draft?.steps).toHaveLength(1) // the draft as it was: the user changes the cell and saves again
     await postingEdit(5, '-7')
@@ -717,6 +748,76 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     await pressSave()
     await until(() => side.plans.size > 0)
     expect(side.plans.size).toBe(1)
-    expect(text(w)).not.toContain('Beancount would not read this')
+  })
+
+  it('V3-2: a draft read back (no blocks of its own, as after a reload) still names the transaction', async () => {
+    const { w, side } = await page(undefined, (rows) => {
+      const t = rows[4] as { id: string; content_hash: string; key_digest?: string | null }
+      return [
+        {
+          id: '00000000-0000-4000-8000-000000000001.0',
+          label: 'Amount · 1 txn',
+          reached_off_screen: false,
+          scope: { kind: 'targets', targets: [{ id: t.id, content_hash: t.content_hash, key_digest: t.key_digest }] },
+          action: {
+            kind: 'posting',
+            source_index: 0,
+            set: { price: { form: '@', number: '-2', currency: 'USD' } },
+            clear: [],
+          },
+        },
+      ]
+    })
+    await until(() => text(w).includes('Draft:'))
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    await settle()
+    expect(text(w)).toMatch(/Not saved\. \d{4}-\d{2}-\d{2} [^:]+: Beancount would not read this transaction/)
+  })
+})
+
+describe('[CAP-TXN-SAVE] S1073: R2-D11 and the Date cell on the page', () => {
+  const LINE = 'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
+
+  it('R2-D11: from the first edit of a ledger row, the bar says the line on a real ledger (the guard’s facts)', async () => {
+    const { w } = await page()
+    expect(text(w)).not.toContain(LINE)
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await until(() => text(w).includes(LINE))
+    expect(document.querySelector('[data-slot="notice"]')?.textContent).toBe(LINE)
+  })
+
+  it('must not pass: the line on a test copy, where every writer saves', async () => {
+    const { w } = await page({ test_copy: true, promoted: ['balance.add', 'data.undo', 'txn.add'] })
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await until(() => text(w).includes('Draft:'))
+    await settle()
+    expect(text(w)).not.toContain(LINE)
+  })
+
+  it('the Date cell edits with the date editor: typed, kept with Enter, one set date step', async () => {
+    const { side } = await page()
+    const dateCell = rowOf(3)?.querySelector<HTMLElement>('tr:first-of-type > td[aria-colindex="4"]') ?? null
+    dateCell?.click()
+    await settle()
+    key(document.activeElement, { key: 'Enter' })
+    await settle()
+    const box = document.querySelector<HTMLInputElement>('table input[aria-label="Date"]')
+    expect(box).not.toBeNull()
+    expect(document.querySelector('table button[aria-label="Choose a date for Date"]')).not.toBeNull()
+    if (box === null) return
+    box.value = '2026-12-24'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    key(box, { key: 'Enter' })
+    await until(() => stages(side).length > 0)
+    const [staged] = stages(side)
+    expect((staged?.body['append'] as { action: unknown }[])[0]?.action).toEqual({
+      kind: 'set',
+      field: 'date',
+      value: '2026-12-24',
+    })
   })
 })

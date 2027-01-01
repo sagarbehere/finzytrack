@@ -70,7 +70,7 @@ from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.answers import StageAnswers
-from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
+from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, SaveGuard, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
 from app.workspaces.recipe_cache import RecipeCache
@@ -103,7 +103,14 @@ class Previews(Protocol):
     ) -> Previewed | DomainError: ...
 
     def check_plan(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> DomainError | None: ...
 
 
@@ -122,6 +129,8 @@ class Applies(Protocol):
     ) -> Applied | DomainError: ...
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
+
+    def save_guard(self, key: str) -> SaveGuard: ...
 
     def release_plan(self, key: str, plan_id: str) -> PlanHeld: ...
 
@@ -371,13 +380,15 @@ class WorkspaceContainer:
             summary=summary,
         )
 
-    def check_plan(self, generation: int, mutator: str, request: Mapping[str, object]) -> DomainError | None:
+    def check_plan(
+        self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
+    ) -> DomainError | None:
         """Plan `mutator`'s `request` on generation `generation` as `preview` does and **keep nothing** (S1074,
         `app.transactions.propose`'s search for the step an engine refusal names): None when the engine plans it,
-        else its refusal. Blocking, as `preview`; a window job (never the AI slot)."""
+        else its refusal. Blocking, as `preview`; `ai`: an AI caller's check takes the AI slot (S1074 fix round 3)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
-        return self.previews.check_plan(self.key, self.ledger, generation, mutator, request)
+        return self.previews.check_plan(self.key, self.ledger, generation, mutator, request, ai=ai)
 
     def apply(
         self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: Caller
@@ -388,6 +399,13 @@ class WorkspaceContainer:
         if self.ledger is None or self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.apply(self.key, self.ledger, plan_id, preview_hash, acknowledged, applier)
+
+    def save_guard(self) -> SaveGuard:
+        """The promotion guard's facts for this workspace (S1073, `changes.save_guard`; `WorkspaceApplies.save_guard`).
+        A container built without its applies is a wiring bug (`NoOpenedLedger`)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.save_guard(self.key)
 
     def change_link(self, change_id: str) -> str | None:
         """The change's address in the window (`app.workspaces.applies.change_link`; S0253, D9), or None when the

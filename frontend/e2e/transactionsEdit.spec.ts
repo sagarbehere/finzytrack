@@ -9,7 +9,8 @@
 // "Remove posting" removes a line (fix round 1, V2, V3). The propose is held back a moment by the test (`page.route`) so the
 // locked row can be tried; nothing else is stood in for. This spec writes the demo's kept draft (`ownRun`).
 // Stated limit: a save that lands cannot happen on the demo, so the focus and selection after a landed save and the
-// "Last save" line are checked over the real page against an invented sidecar (`pageSave.test.ts`).
+// "Last save" line are checked over the real page against an invented sidecar (`pageSave.test.ts`). S1073: the Date
+// cell's editor and R2-D11's line (the second test).
 import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
@@ -167,6 +168,121 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   await checkA11y(page)
 })
 
+// S1073 (A-transactions TS19b; BL-1155, BL-1164): the Date cell's editor by the keyboard alone (DateField in the cell:
+// typed ISO text, or Alt+↓'s calendar, a pick, then Enter), and R2-D11's line in the bar from the first edit of a
+// ledger row: the demo is not a test copy and `txn.batch` is not promoted, as `changes.save_guard` states.
+test('[INV-33] [CAP-TXN-INLINE-EDIT] [CAP-TXN-SAVE] the Date cell typed and picked; R2-D11’s line from the first edit', async ({
+  page,
+  problems,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const line = 'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
+  await expect(page.getByText(line)).toHaveCount(0)
+  await grid.locator('[tabindex="0"]').first().focus()
+  await toColumn(page, grid, 'Date')
+
+  // Enter opens the date editor with the cell's date selected; a typed date and Enter keep it: one step
+  await page.keyboard.press('Enter')
+  const box = grid.getByRole('textbox', { name: 'Date' })
+  await expect(box).toBeFocused()
+  await expect(grid.getByRole('button', { name: 'Choose a date for Date' })).toBeVisible()
+  await page.keyboard.type('2026-12-24')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  await expect(grid.getByText('2026-12-24').first()).toBeVisible()
+  await expect(bar.getByText(line)).toBeVisible()
+  await checkA11y(page)
+
+  // back up to it: Alt+↓ opens the calendar on that date, → moves a day, Enter picks, focus back in the box, Enter keeps
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Alt+ArrowDown')
+  const calendar = page.getByRole('dialog').filter({ hasText: 'December 2026' })
+  await expect(calendar).toBeVisible()
+  await checkA11y(page)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(calendar).toHaveCount(0)
+  await expect(box).toBeFocused()
+  await expect(box).toHaveValue('2026-12-25')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  await expect(grid.getByText('2026-12-25').first()).toBeVisible()
+  expect(problems).toEqual([])
+
+  // leave the demo's draft as it was: Discard…, Tab, Enter
+  await bar.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+})
+
+// S1073 fix round 1 (verifier V1, V2): at the Date column's default width the editor shows the whole date with the
+// calendar icon beside it (board 3), never over its last digits; and by the mouse, a pick in the calendar puts focus
+// back in the box (DateField's contract), so Enter then keeps the date.
+test('[CAP-TXN-INLINE-EDIT] the Date editor shows the whole date beside its icon; a pick by the mouse returns focus to the box', async ({
+  page,
+  problems,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await toColumn(page, grid, 'Date')
+  await page.keyboard.press('Enter')
+  const box = grid.getByRole('textbox', { name: 'Date' })
+  const icon = grid.getByRole('button', { name: 'Choose a date for Date' })
+  await expect(box).toBeFocused()
+  // the whole date is drawn: the box's text fits it, and the icon starts after the box ends
+  const fits = await box.evaluate((el) => {
+    const input = el as HTMLInputElement
+    return input.scrollWidth <= input.clientWidth
+  })
+  expect(fits).toBe(true)
+  const [b, i] = [await box.boundingBox(), await icon.boundingBox()]
+  expect(b !== null && i !== null && b.x + b.width <= i.x + 0.5).toBe(true)
+
+  // a keyboard pick first (Alt+↓, →, Enter), kept with Enter; then the same cell again, by the mouse
+  await page.keyboard.press('Alt+ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  // the next row's Date cell (Enter moved down)
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+
+  // the mouse: the icon opens the calendar, a day is picked, focus is back in the box (and stays), Enter keeps it
+  const before = await box.inputValue()
+  await icon.click()
+  const calendar = page.getByRole('dialog').filter({ has: page.locator('[data-reka-calendar-cell-trigger]') })
+  await expect(calendar).toBeVisible()
+  const days = calendar.locator('[data-reka-calendar-cell-trigger]:not([data-outside-view])')
+  const day = days.filter({ hasText: before.slice(8) === '10' ? /^11$/ : /^10$/ }).first()
+  await day.click()
+  await expect(calendar).toHaveCount(0)
+  await expect(box).toBeFocused()
+  // focus stays there once the popover has finished closing (never moved on to the calendar button)
+  await page.waitForTimeout(400)
+  await expect(box).toBeFocused()
+  expect(await box.inputValue()).not.toBe(before)
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  expect(problems).toEqual([])
+
+  // leave the demo's draft as it was: Discard…, Tab, Enter
+  await bar.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+})
+
 // --- S1074 fix round 1 (RT1-1, V1; RT1-2) -----------------------------------------------------------------------------
 
 /** Moves the harness's frozen clock on (S1074 fix round 1, RT1-2). Vue runs a second listener of one key press only when
@@ -241,7 +357,7 @@ async function discardDraft(page: Page, bar: Locator): Promise<void> {
   await expect(bar).toHaveCount(0)
 }
 
-test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the posting (BL-1178)', async ({
+test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the transaction (BL-1178)', async ({
   page,
   problems,
 }) => {
@@ -251,35 +367,54 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   const grid = page.getByRole('grid', { name: 'Transactions' })
   const bar = page.getByRole('region', { name: /^Draft:/ })
   const editor = page.getByRole('dialog', { name: /^Posting: / })
+  const named =
+    /Not saved\. (\d{4}-\d{2}-\d{2} [^:]+): Beancount would not read this transaction as the change asked for\. Change it and save again\./
+  const refused = async (): Promise<string> => {
+    await bar.getByRole('button', { name: /^Save/ }).click()
+    await expect(bar).toContainText(named, { timeout: 30_000 })
+    return (/Not saved\. (\d{4}-\d{2}-\d{2} [^:]+):/.exec((await bar.textContent()) ?? '') ?? [])[1] ?? ''
+  }
+  // two lines of one transaction, each with a price Beancount would not read: kept at once (the server judges)
   await grid.locator('[tabindex="0"]').first().focus()
   await openPosting(page, grid, editor)
   await priceOf(page, editor, '-2')
-  await page.keyboard.press('Enter') // kept at once: the server, not the editor, says what Beancount refuses
+  await page.keyboard.press('Enter') // kept; the active cell moves down a line
   await expect(editor).toHaveCount(0)
-  await expect(bar).toContainText('1 step')
-  await bar.getByRole('button', { name: /^Save/ }).click()
-  // the server refuses at the save: the bar names the transaction, the posting's line and account, and its words
-  await expect(bar).toContainText(
-    /Not saved\. \d{4}-\d{2}-\d{2} [^,]+, line \d+ \([^)]+\): Beancount would not read this as the change asked for/,
-    { timeout: 30_000 },
-  )
-  await expect(bar).toContainText('1 step') // the draft as it was
-  expect(ops).not.toContain('changes.apply')
-  // the refusal is the only error the flow meets (the propose's 422, VALIDATION_FAILED)
-  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
-  problems.length = 0
-  // the price made positive: the same posting's next step, and the save goes on (the review asks first: unbalanced)
-  await grid.locator('[tabindex="0"]').first().focus()
-  await page.keyboard.press('ArrowUp') // the refused line (Enter moved down from it)
   await openPosting(page, grid, editor)
-  await priceOf(page, editor, '2')
+  await priceOf(page, editor, '-3')
   await page.keyboard.press('Enter')
   await expect(bar).toContainText('2 steps')
+  const first = await refused() // the transaction, never a line (the owner's "2", 2027-01-01)
+  await expect(bar).not.toContainText('line ')
+  await expect(bar.getByRole('button', { name: 'Open in Activity' })).toHaveCount(0) // V3-4: nothing there
+  await expect(bar).toContainText('2 steps') // the draft as it was
+  expect(ops).not.toContain('changes.apply')
+  // V3-2: after a reload (the draft read back: steps, no blocks) the same save names the same transaction
+  await page.reload()
+  await expect(grid).toBeVisible()
+  await expect(bar).toContainText('2 steps')
+  expect(await refused()).toBe(first)
+  // RT3-1: the first line fixed, the second still refused: the transaction is still the one named (its final state)
+  await grid.locator('[tabindex="0"]').first().focus() // the page read again: its first line, the first one edited
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '2')
+  await page.keyboard.press('Enter') // kept; the active cell moves to the second line
+  await expect(bar).toContainText('3 steps')
+  expect(await refused()).toBe(first)
+  // both fixed: the save goes on (the review asks first: the transaction is unbalanced)
+  await grid.locator('[tabindex="0"]').first().focus() // the active cell: the second line
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '3')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('4 steps')
   await bar.getByRole('button', { name: /^Save/ }).click()
   const review = page.getByRole('dialog', { name: 'Review before saving' })
   await expect(review).toBeVisible({ timeout: 30_000 })
   await page.keyboard.press('Escape')
   await expect(review).toHaveCount(0)
+  // the refusals (the propose's 422, TRANSACTION_NOT_READ) are the only errors the flow meets
+  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
+  problems.length = 0
   await discardDraft(page, bar)
 })
 

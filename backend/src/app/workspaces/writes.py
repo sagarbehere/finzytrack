@@ -476,16 +476,36 @@ class WorkspacePreviews:
             self.ai_slot.release()
 
     def check_plan(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> DomainError | None:
         """Queue the preview on `generation`, wait for it and **keep no plan** (S1074 fix round 2: the propose's
         search for the step an engine refusal names, `app.transactions.propose`): None when the engine plans the
         request, else the refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an answer that is neither). The
-        plan store is never touched, so a search never pushes out a plan the user reviews. The window's own job: it
-        never takes the AI slot."""
+        plan store is never touched, so a search never pushes out a plan the user reviews. `ai`: an AI caller's check
+        takes the AI slot as its preview does (S1074 fix round 3, V3-1): `BUSY` at once while another AI preview
+        runs."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
-        where = PreviewTarget(key, ledger.root, ledger.lineage, self.app_local_data)
+        if not ai:
+            return self._check_plan(key, ledger.lineage, ledger.root, generation, mutator, request)
+        if not self.ai_slot.acquire(blocking=False):
+            return error(ErrorCode.BUSY)
+        try:
+            return self._check_plan(key, ledger.lineage, ledger.root, generation, mutator, request)
+        finally:
+            self.ai_slot.release()
+
+    def _check_plan(
+        self, key: str, lineage: str, root: str, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> DomainError | None:
+        where = PreviewTarget(key, root, lineage, self.app_local_data)
         ticket = submit_preview_job(
             self.services.jobs, where, PreviewOrder(generation, mutator, request), clock=self.services.clock
         )

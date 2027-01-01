@@ -121,12 +121,21 @@ class FakePreviews:
     refuses: Callable[[Mapping[str, object]], DomainError | None] | None = None
     """When given, what `check_plan` answers for each request (S1074 fix round 2: the engine refusing one edit)."""
     checks: list[tuple[str, OpenedLedger, int, str, dict[str, Any]]] = field(default_factory=lambda: [])
+    check_ai: list[bool] = field(default_factory=lambda: [])
 
     def check_plan(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> DomainError | None:
-        """As `WorkspacePreviews.check_plan`: records the order, answers `checked`, keeps nothing."""
+        """As `WorkspacePreviews.check_plan`: records the order (and whether an AI caller's), answers `checked`."""
         self.checks.append((key, ledger, generation, mutator, dict(request)))
+        self.check_ai.append(ai)
         return self.checked if self.refuses is None else self.refuses(request)
 
     def preview(

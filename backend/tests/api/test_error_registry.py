@@ -252,6 +252,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "DRAFT_PROPOSED": ErrorClass.CONFLICT,  # round 2: a proposed draft takes no stage
         "TARGET_CHANGED": ErrorClass.CONFLICT,
         "TARGET_AMBIGUOUS": ErrorClass.CONFLICT,
+        "TRANSACTION_NOT_READ": ErrorClass.INVALID,  # S1074 fix round 3: the one transaction the engine refused
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
         "IDENTITY_KEY": ErrorClass.CONTRACT_REFUSED,
         "NOTHING_TO_CHANGE": ErrorClass.INVALID,

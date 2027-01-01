@@ -12,7 +12,7 @@ import pytest
 from app.domain.errors import DomainError
 from app.platform.callers import Caller
 from app.platform.trail import ReviewMarks
-from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan
+from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, SaveGuard, UndoScan
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import client, create_app
@@ -37,6 +37,7 @@ class FakeApplies:
     ui_origin: str | None = None
     rows: tuple[Listed, ...] | DomainError = ()
     scanned: list[tuple[str, str | None]] = field(default_factory=lambda: [])
+    guard: SaveGuard = field(default_factory=lambda: SaveGuard(test_copy=False, promoted=frozenset()))
 
     def apply(
         self,
@@ -56,6 +57,10 @@ class FakeApplies:
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
         self.asked.append((key, change_id))
         return self.state
+
+    def save_guard(self, key: str) -> SaveGuard:
+        """S1073: the guard's facts as the test sets them (`test_save_guard.py`)."""
+        return self.guard
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError:
         """S0261: `changes.get` reads the trail's changes for the "undone" rule (the list's: `test_list_operation`)."""

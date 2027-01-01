@@ -22,7 +22,7 @@ import pytest
 from app import main
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.errors import ErrorCode
+from app.platform.errors import ErrorCode, TransactionDetails
 from app.platform.plans import PlanPolicy, PlanStore
 from tests.changes.apply_real_engine_support import marked
 from tests.ops.operations_real_engine_support import DEADLINE, ENGINE_VENV, call, ledger_bytes, no_log, stopped
@@ -300,9 +300,10 @@ def test_r1_a_twins_id_is_never_told_wrong(copy: main.UserContainer) -> None:
     assert told.key_digest == left.key_digest
 
 
-# -- the posting editor's former refusals at the save, on the real engine (S1074 fix round 2; the owner's "2",
-# 2026-12-31: edits are kept at once and the server judges them at the save). The engine refuses a negative price, zero
-# units under `@@` and units left out under `@@` (its read-back), and the propose names the draft's step it refuses;
+# -- the posting editor's former refusals at the save, on the real engine (S1074 fix rounds 2 and 3; the owner's "2",
+# 2026-12-31 and 2027-01-01: edits are kept at once and the server judges them at the save). The engine refuses a
+# negative price, zero units under `@@` and units left out under `@@` (its read-back), and the propose names the
+# transaction it refuses (`TRANSACTION_NOT_READ`), never the other one the draft changes;
 # the draft stays as it was and takes the next step. Beancount's booking errors (zero units with a cost, a negative
 # cost of one unit) and a `{{}}` with no amount are planned, with Beancount's errors as advice ("Save anyway?",
 # ADR-0067).
@@ -361,9 +362,12 @@ def test_the_editors_former_refusals_at_the_save_name_the_step_or_plan_with_advi
                 key,
                 {"draft_id": staged.draft_id, "expected_revision": staged.revision},
             )
-        assert e.value.code == ErrorCode.VALIDATION_FAILED, name
-        assert [i.path for i in e.value.issues] == [f"/draft/{bad}"], name
-        assert e.value.issues[0].message.startswith("Beancount would not read this"), name
+        # the transaction the engine refuses, named with its date, payee and narration as the mirror holds them
+        assert e.value.code == ErrorCode.TRANSACTION_NOT_READ, name
+        details = e.value.details
+        assert isinstance(details, TransactionDetails), name
+        assert (details.target.id, details.target.content_hash) == (first.id, first.content_hash), name
+        assert (details.date, details.payee, details.narration) == (str(first.date), first.payee, first.narration), name
         # the draft stays and takes the next step: the user fixes the cell and saves again
         again = call(
             copy,

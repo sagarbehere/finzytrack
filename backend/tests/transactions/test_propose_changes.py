@@ -308,7 +308,7 @@ def test_an_add_is_proposed_with_no_target(rig: ProposeRig) -> None:
     added = dataclasses.replace(changed_entry(1, "rent", "rent"), change="added", old=None)
     rig.previews.answer = kept(added)
     answer = rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": new}}]})
-    assert rig.sent()[0]["adds"][0]["narration"] == "rent"
+    assert rig.sent()[0]["narration"] == "rent"  # S1073: txn.add's request (the single add's writer, below)
     assert answer["summary"] == "Add 1 transaction."
 
 
@@ -794,41 +794,199 @@ def test_no_log_line_carries_a_steps_text_or_a_target(rig: ProposeRig, caplog: p
     assert ref(1)["id"] not in caplog.text
 
 
-# -- the step an engine refusal names (S1074 fix round 2; the owner's "2", 2026-12-31: the refusals live on the server
-# and the save names the posting). The engine refuses a request's text with no place; the propose finds the first step
-# it refuses alone (a binary search over the targets, then the steps on that target), each asked with a preview that
-# keeps no plan, and gives the refusal that step's path. The real engine: `test_propose_changes_real_engine.py`.
+# -- the single add's writer (S1073, A-transactions TS19b; the owner's Q1 of 2026-12-30) -------------------------------
+
+ADDED_RENT = dataclasses.replace(changed_entry(1, "rent", "rent"), change="added", old=None)
+RENT: dict[str, Any] = {
+    "date": "2024-02-01",
+    "payee": "Landlord",
+    "narration": "rent",
+    "tags": ["home"],
+    "links": ["lease-1"],
+    "postings": [{"account": "Expenses:Food", "units": "5.00", "commodity": "USD"}, {"account": "Assets:Cash"}],
+}
+"""A new transaction `txn.add` takes (`txn_add`'s request: flag `*` or `!`, no metadata, cost or price)."""
+
+
+def add_step(**over: Any) -> dict[str, Any]:
+    return {"label": "New transaction", "action": {"kind": "add", "transaction": {**RENT, **over}}}
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_a_single_add_that_fits_is_planned_with_txn_add_and_its_exact_request(rig: ProposeRig) -> None:
+    """Q1 "Server picks the writer (Rec.)": a draft of exactly one new transaction that `txn.add` takes is planned with
+    the promoted `txn.add`, its request as `transactions.add` sends it (every key; a posting's `units` as `amount`,
+    a part left out as null), so the bytes are `transactions.add`'s. The binding stays this operation's."""
+    rig.previews.answer = kept(ADDED_RENT)
+    answer = rig.ok(CHANGES, {"steps": [add_step()], "reason": "the user asked"})
+    [(_key, _ledger, _generation, mutator, request)] = rig.previews.orders
+    assert mutator == "txn.add"
+    assert request == {
+        "date": "2024-02-01",
+        "flag": "*",
+        "payee": "Landlord",
+        "narration": "rent",
+        "tags": ["home"],
+        "links": ["lease-1"],
+        "postings": [
+            {"account": "Expenses:Food", "amount": "5.00", "commodity": "USD"},
+            {"account": "Assets:Cash", "amount": None, "commodity": None},
+        ],
+    }
+    [binding] = rig.previews.bindings
+    assert (binding.op, binding.reason, binding.summary) == (f"{CHANGES}@1", "the user asked", "Add 1 transaction.")
+    assert answer["summary"] == "Add 1 transaction."
+    assert answer["targets"] == []
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_no_payee_and_the_flag_are_sent_as_txn_add_takes_them(rig: ProposeRig) -> None:
+    rig.previews.answer = kept(ADDED_RENT)
+    new = {k: v for k, v in RENT.items() if k not in ("payee", "tags", "links")}
+    rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": {**new, "flag": "!"}}}]})
+    [(_k, _l, _g, mutator, request)] = rig.previews.orders
+    assert mutator == "txn.add"
+    assert (request["payee"], request["flag"], request["tags"], request["links"]) == (None, "!", [], [])
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+def test_s1073_the_windows_draft_of_one_add_is_proposed_with_txn_adds_plan(rig: ProposeRig) -> None:
+    """The kept draft's proposed state names the `txn.add` plan, so TS18's settle covers it (a second save of the
+    same draft is refused by the plan's fate, never planned again)."""
+    rig.previews.answer = kept(ADDED_RENT)
+    draft_id = stage(rig, add_step())["draft_id"]
+    answer = rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    assert [m for _k, _l, _g, m, _r in rig.previews.orders] == ["txn.add"]
+    view = rig.store.view(Caller("window"), draft_id)
+    assert (getattr(view, "state", None), getattr(view, "plan_id", None)) == ("proposed", answer["plan_id"])
+
+
+NOT_TXN_ADD: list[tuple[str, list[dict[str, Any]]]] = [
+    ("metadata on the transaction", [add_step(meta=[{"key": "note", "type": "text", "value": "x"}])]),
+    (
+        "metadata on a posting",
+        [
+            add_step(
+                postings=[
+                    {"account": "Expenses:Food", "units": "5.00", "commodity": "USD"},
+                    {"account": "Assets:Cash", "meta": [{"key": "note", "type": "text", "value": "x"}]},
+                ]
+            )
+        ],
+    ),
+    (
+        "a cost",
+        [
+            add_step(
+                postings=[
+                    {
+                        "account": "Assets:Broker",
+                        "units": "1",
+                        "commodity": "VTI",
+                        "cost": {"form": "{}", "per": "5.00", "currency": "USD"},
+                    },
+                    {"account": "Assets:Cash"},
+                ]
+            )
+        ],
+    ),
+    (
+        "a price",
+        [
+            add_step(
+                postings=[
+                    {
+                        "account": "Expenses:Food",
+                        "units": "5.00",
+                        "commodity": "EUR",
+                        "price": {"form": "@", "number": "1.10", "currency": "USD"},
+                    },
+                    {"account": "Assets:Cash"},
+                ]
+            )
+        ],
+    ),
+    ("a flag txn.add does not take", [add_step(flag="#")]),
+    ("one posting", [add_step(postings=[{"account": "Expenses:Food", "units": "5.00", "commodity": "USD"}])]),
+    (
+        "two postings left out",
+        [add_step(postings=[{"account": "Expenses:Food"}, {"account": "Assets:Cash"}])],
+    ),
+    (
+        "units without a commodity",
+        [add_step(postings=[{"account": "Expenses:Food", "units": "5.00"}, {"account": "Assets:Cash"}])],
+    ),
+    (
+        "a commodity without units",
+        [add_step(postings=[{"account": "Expenses:Food", "commodity": "USD"}, {"account": "Assets:Cash"}])],
+    ),
+    ("two adds", [add_step(), add_step(narration="rent again")]),
+    ("an add and an edit", [add_step(), step({"kind": "set", "field": "narration", "value": "dinner"})]),
+    ("an add and a delete", [add_step(), step({"kind": "delete"}, 2)]),
+]
+
+
+@pytest.mark.cap("CAP-TXN-SAVE")
+@pytest.mark.parametrize(("why", "steps"), NOT_TXN_ADD, ids=[w for w, _ in NOT_TXN_ADD])
+def test_s1073_must_not_pass_a_draft_txn_add_does_not_take_planned_with_txn_add(
+    rig: ProposeRig, why: str, steps: list[dict[str, Any]]
+) -> None:
+    """Each is planned with `txn.batch`, unchanged: the promotion guard still refuses it on a real ledger."""
+    rig.previews.answer = kept(ADDED_RENT)
+    rig.post(CHANGES, {"steps": steps})
+    assert [m for _k, _l, _g, m, _r in rig.previews.orders] == ["txn.batch"], why
+
+
+# -- the transaction an engine refusal names (S1074 fix rounds 2 and 3; the owner's "2", 2027-01-01: the save names the
+# transaction, not the line). The engine refuses a request's text with no place; the propose finds the one
+# transaction whose final state it refuses alone (a halving over the transactions, then that one alone), each asked
+# with a preview that keeps no plan, and answers `TRANSACTION_NOT_READ` with the transaction as the mirror holds it.
+# The real engine: `test_propose_changes_real_engine.py`; the halving's cost over a large draft: `_refused_target`
+# below, over invented rows.
 
 BAD_PRICE = {"kind": "posting", "source_index": 0, "set": {"price": {"form": "@", "number": "-2", "currency": "EUR"}}}
+GOOD_PRICE = {"kind": "posting", "source_index": 0, "set": {"price": {"form": "@", "number": "2", "currency": "EUR"}}}
 READ_BACK = "Beancount would not read this as the change asked for."
 
 
-def _engine_refuses_line(n: int) -> Any:
-    """The fake engine: it refuses any request whose edits name transaction `n` with a negative price."""
-
-    def answer(request: Any) -> Any:
-        for edit in request.get("edits", ()):
-            if edit["target"]["id"] == ref(n)["id"] and any(
-                str(p.get("price", {}).get("number", "")).startswith("-") for p in edit.get("postings", ())
-            ):
-                return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
-        return None
-
-    return answer
+def _final_negative_price(edit: Any) -> bool:
+    """Whether an edit leaves posting 0 with a negative price: its last price item, as the engine applies them."""
+    last = None
+    for item in edit.get("postings", ()):
+        if item.get("index") == 0 and "price" in item:
+            last = item["price"]
+    return last is not None and str(last.get("number", "")).startswith("-")
 
 
-def _issues(rig: ProposeRig, payload: Any) -> list[dict[str, Any]]:
+def _engine_refuses(request: Any) -> Any:
+    """The fake engine: it refuses a request that leaves any transaction with a negative price on posting 0."""
+    if any(_final_negative_price(edit) for edit in request.get("edits", ())):
+        return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    return None
+
+
+def _refusal(rig: ProposeRig, payload: Any) -> dict[str, Any]:
     r = rig.post(CHANGES, payload)
     assert r.status_code >= 400, r.text
-    e = body(r)["error"]
-    assert e["code"] == "VALIDATION_FAILED"
-    return e["issues"]
+    return body(r)["error"]
+
+
+def _named(line: int) -> dict[str, Any]:
+    t = LEDGER[line - 1]
+    r = ref(line)
+    return {
+        "target": {"id": r["id"], "content_hash": r["content_hash"]},
+        "date": t.date,
+        "payee": t.payee,
+        "narration": t.narration,
+    }
 
 
 @pytest.mark.inv("INV-22")
-def test_an_engine_refusal_names_the_draft_step_it_refuses_and_the_draft_stays(rig: ProposeRig) -> None:
+@pytest.mark.error_code("TRANSACTION_NOT_READ")
+def test_an_engine_refusal_names_the_transaction_as_the_mirror_holds_it_and_the_draft_stays(rig: ProposeRig) -> None:
     rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
-    rig.previews.refuses = _engine_refuses_line(3)
+    rig.previews.refuses = _engine_refuses
     staged = stage(
         rig,
         step({"kind": "set", "field": "narration", "value": "dinner"}, 1),
@@ -837,9 +995,8 @@ def test_an_engine_refusal_names_the_draft_step_it_refuses_and_the_draft_stays(r
         step(BAD_PRICE, 3),
     )
     draft_id = staged["draft_id"]
-    bad = staged["added"][3]
-    issues = _issues(rig, {"draft_id": draft_id, "expected_revision": 1})
-    assert issues == [{"path": f"/draft/{bad}", "message": READ_BACK}]
+    e = _refusal(rig, {"draft_id": draft_id, "expected_revision": 1})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(3))
     # nothing kept: the store holds no plan from the search, and the draft takes the next step (the queue not jammed)
     assert len(rig.previews.orders) == 1
     again = rig.ok(
@@ -849,30 +1006,89 @@ def test_an_engine_refusal_names_the_draft_step_it_refuses_and_the_draft_stays(r
     assert again["revision"] == 2
 
 
-def test_must_not_pass_an_engine_refusal_named_at_the_wrong_step_or_left_with_no_place(rig: ProposeRig) -> None:
+@pytest.mark.inv("INV-22")
+def test_must_not_pass_a_transaction_whose_refused_edit_was_fixed_is_named(rig: ProposeRig) -> None:
+    """RT3-1: line 1's price was refused, then made positive by a later step; line 2's is refused. The search judges
+    each transaction in its final state, so it names line 2, never line 1."""
     rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
-    rig.previews.refuses = _engine_refuses_line(1)
-    issues = _issues(
-        rig,
-        {
-            "steps": [
-                step(BAD_PRICE, 1, 2),  # on two rows: the engine refuses it on the first
-                step({"kind": "set", "field": "narration", "value": "x"}, 1),
-            ]
-        },
-    )
-    assert issues == [{"path": "/steps/0", "message": READ_BACK}]
+    rig.previews.refuses = _engine_refuses
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1), step(BAD_PRICE, 2), step(GOOD_PRICE, 1)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(2))
 
 
-def test_a_refusal_no_single_step_reproduces_keeps_no_place(rig: ProposeRig) -> None:
+def test_a_step_on_two_transactions_names_the_one_its_final_state_refuses(rig: ProposeRig) -> None:
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1, 2), step(GOOD_PRICE, 1)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(2))
+
+
+@pytest.mark.parametrize("code", [ErrorCode.ENGINE_STOPPED, ErrorCode.BUSY, ErrorCode.WORKSPACE_NOT_READY])
+def test_must_not_pass_an_engine_error_during_the_search_names_a_transaction(rig: ProposeRig, code: ErrorCode) -> None:
+    """RT3-2: any answer but a plan or the engine's refusal stops the search: the generic refusal, no place."""
+    from app.platform.errors import EngineStoppedDetails, WorkspaceNotReadyDetails
+
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    other = {
+        ErrorCode.ENGINE_STOPPED: lambda: error(code, EngineStoppedDetails(reason="crashed")),
+        ErrorCode.BUSY: lambda: error(code),
+        ErrorCode.WORKSPACE_NOT_READY: lambda: error(code, WorkspaceNotReadyDetails(phase="WARMING")),
+    }[code]
+    calls: list[int] = []
+
+    def engine(request: Any) -> Any:
+        # the whole draft refused, then the error in place of the first half's answer, then the engine as it is: a
+        # search that took the error for a plan would go on and name the second transaction
+        calls.append(1)
+        return other() if len(calls) == 2 else _engine_refuses(request)
+
+    rig.previews.refuses = engine
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1), step(BAD_PRICE, 2)]})
+    assert e["code"] == "VALIDATION_FAILED"
+    assert e["issues"] == [{"path": "", "message": READ_BACK}]
+
+
+def test_must_not_pass_a_refusal_two_transactions_make_together_names_one(rig: ProposeRig) -> None:
+    """The engine refuses lines 1 and 2 together, neither alone: the halving ends on line 2, and its check alone
+    plans, so nothing is named."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+
+    def together(request: Any) -> Any:
+        named = {edit["target"]["id"] for edit in request.get("edits", ())}
+        if {ref(1)["id"], ref(2)["id"]} <= named:
+            return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+        return None
+
+    rig.previews.refuses = together
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1), step(BAD_PRICE, 2)]})
+    assert (e["code"], e["issues"]) == ("VALIDATION_FAILED", [{"path": "", "message": READ_BACK}])
+
+
+def test_a_refusal_no_single_transaction_reproduces_keeps_no_place(rig: ProposeRig) -> None:
     rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
     rig.previews.refuses = lambda _request: None  # the engine plans every part alone
-    issues = _issues(rig, {"steps": [step(BAD_PRICE, 1)]})
-    assert issues == [{"path": "", "message": READ_BACK}]
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1)]})
+    assert (e["code"], e["issues"]) == ("VALIDATION_FAILED", [{"path": "", "message": READ_BACK}])
 
 
 def test_a_refusal_with_a_place_is_answered_as_it_is_and_nothing_is_searched(rig: ProposeRig) -> None:
     bad = {"kind": "posting", "source_index": 9, "set": {"account": "Expenses:Food"}}
-    issues = _issues(rig, {"steps": [step(bad, 1)]})
-    assert issues[0]["path"] == "/steps/0/action/source_index"
+    e = _refusal(rig, {"steps": [step(bad, 1)]})
+    assert e["issues"][0]["path"] == "/steps/0/action/source_index"
     assert rig.previews.checks == []
+
+
+def test_an_ai_callers_search_takes_the_ai_slot_for_each_check(rig: ProposeRig) -> None:
+    """V3-1: the search's previews are an AI caller's as its propose is: each takes the AI slot."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses
+    agent = rig.agent()
+    got = error_of(agent.call("transactions_propose_changes", {"workspace": WS, "steps": [step(BAD_PRICE, 2)]}))
+    assert got["code"] == "TRANSACTION_NOT_READ"
+    assert rig.previews.check_ai
+    assert all(rig.previews.check_ai)
+    # near miss: the window's search takes no AI slot
+    rig.previews.check_ai.clear()
+    _refusal(rig, {"steps": [step(BAD_PRICE, 2)]})
+    assert rig.previews.check_ai
+    assert not any(rig.previews.check_ai)

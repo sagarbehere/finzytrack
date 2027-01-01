@@ -173,8 +173,13 @@ export function useDraftSave(
   /** The plan just proposed: its `targets` pair each held row with the entry the save makes of it (the server's pairs
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
-  /** The last save the server refused at a step (S1074 fix round 2): its words, shown while the draft is unchanged. */
+  /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words, while the draft is
+   * unchanged. */
   const refusedSave = shallowRef<{ text: string; draft: Draft } | null>(null)
+  const refusedNow = (): string | null => {
+    const r = refusedSave.value
+    return r !== null && r.draft === kept.state.value.draft ? r.text : null
+  }
   const flow = useProposal(ws, {
     propose: async () => {
       let at: Awaited<ReturnType<KeptDraft['beginSave']>>
@@ -200,12 +205,13 @@ export function useDraftSave(
         ).data)
       } catch (e) {
         void kept.settle() // a refused propose left the draft as it was; a lost one may have proposed it: ask
-        // S1074 fix round 2: a refusal the server names a step for says the transaction and the posting, in the bar
-        // until the draft changes (no message over the bar: it would cover Save); the draft stays as it was
-        const issue = e instanceof AppError && e.code === 'VALIDATION_FAILED' ? e.issues[0] : undefined
-        const said = issue === undefined ? null : refusedSaveWords(kept.state.value.draft, issue.path, issue.message)
-        if (said === null) throw e
-        refusedSave.value = { text: said, draft: kept.state.value.draft }
+        // S1074 fix rounds 2 and 3: a refusal the server names a transaction for says it, in the bar until the draft
+        // changes (no message over the bar: it would cover Save; no action: nothing in Activity belongs to it); the
+        // draft stays as it was
+        if (!(e instanceof AppError) || e.code !== 'TRANSACTION_NOT_READ') throw e
+        const named = transactionOf(e.details)
+        if (named === null) throw e
+        refusedSave.value = { text: refusedSaveWords(named, e.message), draft: kept.state.value.draft }
         throw clientError('CLIENT_ABORTED')
       }
     },
@@ -263,9 +269,8 @@ export function useDraftSave(
   const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
     const s = kept.state.value
-    const refused = refusedSave.value
-    if (refused !== null && refused.draft === s.draft && !flow.calling.value)
-      return { text: refused.text, tone: 'warning' }
+    const refused = refusedNow()
+    if (refused !== null && !flow.calling.value) return { text: refused, tone: 'warning' }
     const tag = flow.state.value.tag
     if (s.phase === 'unsettled') return { text: s.problem ?? UNSETTLED_DRAFT, tone: 'warning' }
     if (tag === 'checking' || s.phase === 'checking') return { text: CHECKING, tone: 'muted' }
@@ -369,7 +374,9 @@ export function useDraftSave(
       status: st?.text ?? null,
       statusTone: st?.tone ?? 'muted',
       action:
-        st?.tone === 'warning' ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) } : null,
+        st?.tone === 'warning' && st.text !== refusedNow()
+          ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
+          : null,
       showChanges: page.showChanges?.value ?? false,
       draftOnly:
         (page.hidden?.value ?? 0) > 0 || page.draftOnly?.value === true ? page.draftOnly?.value === true : undefined,
@@ -419,4 +426,16 @@ export function useDraftSave(
     },
     make: (build) => kept.make(build),
   }
+}
+
+/** The transaction `TRANSACTION_NOT_READ`'s details name, or null when they do not read as one. */
+function transactionOf(
+  details: unknown,
+): { readonly date: string; readonly payee: string | null; readonly narration: string } | null {
+  if (details === null || typeof details !== 'object') return null
+  const d = details as Record<string, unknown>
+  const payee = d['payee']
+  if (typeof d['date'] !== 'string' || typeof d['narration'] !== 'string') return null
+  if (payee !== null && typeof payee !== 'string') return null
+  return { date: d['date'], payee, narration: d['narration'] }
 }
