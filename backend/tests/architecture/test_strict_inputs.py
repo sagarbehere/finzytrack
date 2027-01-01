@@ -17,7 +17,7 @@ number) is not judged.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Annotated, Any, Final, Literal, TypeAliasType, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, TypeAliasType, cast, get_args, get_origin
 
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool, StrictInt, TypeAdapter, ValidationError
 
@@ -65,15 +65,15 @@ def _kind(v: object) -> str:
     return "number" if isinstance(v, int | float) else "text" if isinstance(v, str) else "other"
 
 
-def _lowest(schema: object) -> Iterator[int]:
+def _lowest(schema: Any) -> Iterator[int]:
     """Each lowest number a JSON schema allows, wherever it stands."""
     if isinstance(schema, dict):
-        for key, value in schema.items():
+        for key, value in cast("dict[str, Any]", schema).items():
             if key in ("minimum", "exclusiveMinimum") and isinstance(value, int | float):
                 yield int(value) + (key == "exclusiveMinimum")
             yield from _lowest(value)
     elif isinstance(schema, list):
-        for value in schema:
+        for value in cast("list[Any]", schema):
             yield from _lowest(value)
 
 

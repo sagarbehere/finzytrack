@@ -460,7 +460,10 @@ SUB_KEYS = [
 ]
 
 
-@pytest.mark.parametrize(("key", "value", "named"), [*((k, BROKEN, k) for k in sorted(model._KEYS)), *SUB_KEYS])
+RULE_KEYS = sorted(model._KEYS)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(("key", "value", "named"), [*((k, BROKEN, k) for k in RULE_KEYS), *SUB_KEYS])
 def test_a_text_utf_8_cannot_write_is_refused_by_its_key(key: str, value: Any, named: str) -> None:
     """BL-1565: such a `default_account` reached SQLite and answered INTERNAL. Every key of a rule is tried, the
     model's own set, so a key added later is too."""
