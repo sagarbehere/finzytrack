@@ -33,3 +33,34 @@
 - **Neighbours:** a joined run's one refusal given to the window and an AI (never changed); the MCP encoder's `issues`; `changes.apply`'s `outcome`; the strict dispatcher of the tests.
 - **Expected doc impact:** shared-layer §2.1; `app.ops.window_only` and `app.ops.dispatcher`; S1515's point 11; the backlog; the roadmap.
 - **Open questions:** none.
+
+## Decisions
+All by the agent.
+
+- **Every refusal an AI gets goes through `_refusal`,** also one with neither details nor issues: one rule with no shortcut to get wrong. It costs one short step on a worker thread, where the MCP server writes the refusal anyway.
+- **The issues are judged as `tuple[Issue, ...]`,** what `DomainError` declares. A list is refused too, an empty one as well: it could grow after it was judged.
+- **The walk is not touched,** and the registry asks nothing new: `Issue` is one class of ours, held by a test.
+- **Inferences added:** none.
+
+## Hand-off
+Built: `app.ops.dispatcher._refusal` with `_details` and `_issues`. Tests: W `tests/ops/test_window_only.py`, F `tests/architecture/test_window_only_fields.py`.
+
+- **Seen failing on `d175a60b`:** 22 cases of W. F's new test passes there: it holds what was right.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | Each issue is exactly `Issue`, in a tuple, with texts inside; with details and without; the log names the place and the types | W `test_a_refusal_whose_issues_are_not_exactly_issues_is_internal` (10 shapes, each twice) |
+  | An AI gets the kernel's copy, and the refusal raised is never changed | W `test_a_refusals_issues_reach_an_ai_as_a_copy_that_says_the_same` |
+  | End to end: `INTERNAL` over MCP; over HTTP the window gets the refusal as raised | W `test_over_mcp_a_marked_issue_is_internal_and_over_http_the_window_gets_it_as_raised` |
+  | `Issue` is a path and a message and nothing else | F `test_an_issue_is_a_place_and_a_message_and_nothing_else` |
+- **The red team's repro:** `raw_line` goes out on `d175a60b`, and `INTERNAL` here.
+- **Mutants:** 14 on the changed lines: 14 killed.
+- **Population:** the 17 constructions of `Issue` in the brief's table, found by syntax tree, and every `issues=` beside them: all tuples of `Issue`. 9,710 tests of ops, mcp, api, architecture, importing and recipes pass with a strict dispatcher where they use one, so no real refusal is blocked there.
+- **Cost:** 0.1 ms for one issue, 1.9 ms for 1,000, 207 ms for 100,000 (one call's wrong fields; the 1 MiB request cap bounds them), on a worker thread.
+- **Stated limits:** the texts in a `path` and a `message` are not judged (the brief). Two such texts that are not ours go out unmarked today, neither of a statement file: BL-1584.
+- **New regexes:** none. **Dependencies:** none. **Contracts:** no change.
+- **Left for the landing:** the roadmap's row of `lane/import`, and BL-1583 to done.
+
+## Retro
+- Build 80 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: S1531's brief listed the ways out of a refusal and left its issues out of the table. Process checks: ruff 1 catch / 0 false positive.
