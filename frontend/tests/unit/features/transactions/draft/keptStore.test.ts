@@ -17,7 +17,7 @@ import {
   CHECK_FAILED,
   NOT_KEPT,
   READ_FAILED,
-  SETTLED_ELSEWHERE,
+  endedWords,
   UNREADABLE,
   type KeptIO,
 } from '../../../../../src/features/transactions/draft/keptStore'
@@ -445,16 +445,17 @@ describe('[CAP-TXN-SAVE] [INV-22] fix round 1 (S1066): the verifier’s and the 
     expect(k.state.value.unstaged).toEqual([])
   })
 
-  it('M6, RT-D: the draft ended in another window: the sent steps leave said so, never "saved"; a step made meanwhile starts a new draft', async () => {
+  it('M6, RT-D: the draft ended in another window: the sent steps leave said so, never "saved"; S1078 fix round 2 (the owner’s "1"): a step made meanwhile leaves too, said so, and starts no new draft', async () => {
     const f = fake(() => 'DRAFT_UNKNOWN')
     const k = kept(f)
     k.make(add('sent'))
     await k.beginSave()
     k.make(add('meanwhile'))
+    const stages = f.stages().length
     await k.settle()
-    expect(k.state.value.problem).toBe(SETTLED_ELSEWHERE)
-    expect(k.state.value.draft.steps.map((s) => s.label)).toEqual(['meanwhile'])
-    expect(f.stages().at(-1)?.body).not.toHaveProperty('draft_id')
+    expect(k.state.value.problem).toBe(endedWords('elsewhere', 1))
+    expect(k.state.value.draft.steps).toEqual([])
+    expect(f.stages()).toHaveLength(stages) // nothing staged into a new draft
     expect(k.state.value.unstaged).toEqual([])
   })
 

@@ -481,7 +481,8 @@ describe('[CAP-TXN-SAVE] the real save flow over the settle (fix round 2)', () =
     s.draft = null // another window discarded it
     a.ds.flow.cancel()
     await rest()
-    expect(H.toasts.filter((t) => t.startsWith('Your draft was settled in another window'))).toHaveLength(1)
+    // S1078 fix round 2: the words of every draft the server no longer holds
+    expect(H.toasts.filter((t) => t.startsWith('Your draft was ended in another window'))).toHaveLength(1)
     expect(a.ds.state.value.draft.steps).toEqual([])
   })
 })

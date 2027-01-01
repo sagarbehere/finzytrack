@@ -282,6 +282,47 @@ describe('[CAP-TXN-SAVE] [INV-33] S1078 (BL-1202): the focus when the bar goes',
   })
 })
 
+describe('[CAP-TXN-SAVE] [INV-22] S1078 fix round 2 (RT2-2, RT2-1; the owner’s "1: Drop and say so")', () => {
+  it('must not pass (RT2-2): "Your ledger has not been changed." asked of a draft holding a change with no answer', async () => {
+    const { addNew } = await import('../../../../../src/features/transactions/draft/draft')
+    H.noDraft = true
+    const a = await page('ws-unconfirmed')
+    // a new step whose stage gets no answer (the mock answers no stage): it may be on the server, unconfirmed
+    a.ds().make((d, id) =>
+      addNew(d, {
+        id,
+        label: 'New',
+        action: {
+          kind: 'add',
+          transaction: {
+            date: '2026-12-01',
+            flag: '*',
+            narration: 'New',
+            postings: [{ account: 'Expenses:Food', units: '5.00', commodity: 'EUR' }, { account: 'Assets:Bank' }],
+          },
+        },
+      }),
+    )
+    await flushPromises()
+    expect(a.ds().state.value.unconfirmed).toBe(1)
+    await a.ds().discard()
+    expect(H.asked.at(-1)?.body).not.toContain('Your ledger has not been changed')
+    expect(H.asked.at(-1)?.body).toContain('Some of these changes may already be saved: check Activity.')
+  })
+
+  it('must not pass (RT2-1): the draft ended elsewhere and changes made here dropped, with no words', async () => {
+    const { endedWords } = await import('../../../../../src/features/transactions/draft/keptStore')
+    const a = await page('ws-ended')
+    const before = H.toasts.length
+    ;(a.ds().state as unknown as { value: { problem: string | null } }).value = {
+      ...a.ds().state.value,
+      problem: endedWords('elsewhere', 2),
+    }
+    await flushPromises()
+    expect(H.toasts.slice(before)).toEqual([endedWords('elsewhere', 2)])
+  })
+})
+
 describe('[CAP-TXN-SAVE] a refusal of the window’s own (round 1, V2)', () => {
   it('a propose of an empty draft says its own words and reaches the error path as a cancelled request', async () => {
     H.noDraft = true

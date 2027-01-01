@@ -48,7 +48,7 @@ import {
   DISCARDING,
   LOCKED,
   SaveRefused,
-  SETTLED_ELSEWHERE,
+  isEndedWords,
   type KeptDraft,
   type KeptState,
 } from './keptStore'
@@ -316,11 +316,12 @@ export function useDraftSave(
     mounted = false
     clearTimeout(lineTimer)
   })
-  // round 1 (RT-D): the draft was settled in another window: said once
+  // round 1 (RT-D): the draft was settled in another window: said once; S1078 fix round 2: every draft the server no
+  // longer holds (ended in another window, or by this window's Discard whose answer was lost)
   watch(
     () => kept.state.value.problem,
     (p) => {
-      if (p === SETTLED_ELSEWHERE) showToast({ tone: 'warning', title: p })
+      if (isEndedWords(p)) showToast({ tone: 'warning', title: p ?? '' })
     },
   )
 
@@ -390,7 +391,10 @@ export function useDraftSave(
             ? 'Finzytrack cannot tell whether your last save went through, so some of these changes may already be in ' +
               'your ledger. Check Activity first.'
             : `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} ` +
-              'will be lost. Your ledger has not been changed.',
+              // fix round 2 (RT2-2): "not changed" is never said of a draft holding a change with no answer
+              (s.unconfirmed > 0
+                ? 'will be lost. Some of these changes may already be saved: check Activity.'
+                : 'will be lost. Your ledger has not been changed.'),
         action: unreadable ? 'Discard the draft' : `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
         destructive: true,
       },

@@ -14,14 +14,16 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
+import { apiForward } from './harness/policy'
 import { shortcutKeys } from './keys'
 
 test.use({ ownRun: true })
 
 /** The calls of the ops below sent and not yet answered, by page (S1074 fix round 4): `discardDraft` waits for the
  * stages (F3), and a posting edit is kept once the editor's commodity list was answered (closing the editor earlier
- * ends that read, which the harness counts as a failed request). */
-const TRACKED = ['transactions.drafts.stage', 'commodities.list'] as const
+ * ends that read, which the harness counts as a failed request); S1078 fix round 2: `discardDraft` reloads only when
+ * no settle the page sent is unanswered (a reload ends it, a failed request to the harness). */
+const TRACKED = ['transactions.drafts.stage', 'commodities.list', 'transactions.drafts.settle'] as const
 const callsOut = new WeakMap<Page, Map<string, Set<unknown>>>()
 function trackCalls(page: Page): void {
   if (callsOut.has(page)) return
@@ -379,13 +381,20 @@ async function discardDraft(page: Page, bar: Locator): Promise<void> {
   const running = bar.getByText('A save is running. Wait for it to finish.')
   for (let i = 0; i < 4; i += 1) {
     await expect(running).toHaveCount(0) // while a save calls, Discard… is disabled
-    await bar.getByRole('button', { name: /^Discard/ }).click()
+    await bar.getByRole('button', { name: /^Discard/ }).focus() // by the keyboard: a toast may cover the bar
+    await page.keyboard.press('Enter')
     await expect(ask.or(kept).first()).toBeVisible()
     if (await ask.isVisible()) break
-    await page.reload() // the sent steps are kept: the page reads its kept draft back and settles it (TS18)
+    // the sent steps are kept: the page reads its kept draft back and settles it (TS18); the next press after the
+    // settle's answer (awaited from before the reload)
+    await answered(page, 'transactions.drafts.settle') // a settle already sent (the kept steps' own) answered first
+    const settled = page.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.settle'))
+    await page.reload()
+    await settled
     await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
   }
-  await ask.getByRole('button', { name: /^Discard/ }).click()
+  await ask.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
   await expect(bar).toHaveCount(0)
 }
 /** Presses Save (`press`) in a draft the server refuses, and waits for the refusal's words and for the settle that
@@ -887,6 +896,72 @@ test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 1 (RT1-1, the red team’s RT1-E1)
   expect(answer.data.draft?.steps.total).toBe(2) // A and tab 2's step
   expect(ops1.filter((o) => o.startsWith('stage:'))).toEqual(['stage:set', 'stage:set', 'stage:set']) // A, B, B again
   problems.length = 0 // the stage the test cut off (a failed request, on purpose)
+  await page2.close()
+  await discardDraft(page, bar)
+})
+
+test('[INV-22] [CAP-TXN-SAVE] S1078 fix round 2 (RT2-1, the red team’s RT2-E1; the owner’s "1: Drop and say so"): two tabs; a step applied but its answer lost; the other tab discards the draft and starts its own; nothing of this tab’s goes into it, and this tab says so', async ({
+  page,
+  problems,
+  run,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const payee = async (p: Page, g: Locator, down: number, text: string) => {
+    await g.locator('[tabindex="0"]').first().focus()
+    for (let i = 0; i < down; i += 1) await p.keyboard.press('ArrowDown')
+    await toColumn(p, g, 'Payee')
+    await p.keyboard.type(text)
+    await p.keyboard.press('Enter')
+  }
+  // tab 1: P, kept
+  await payee(page, grid, 0, 'RT P')
+  await expect(bar).toContainText('1 step')
+  await answered(page, 'transactions.drafts.stage')
+  // tab 1: A, applied by the server, its answer lost on the way back
+  await page.route('**/ops/transactions.drafts.stage', async (route) => {
+    const headers = Object.fromEntries(
+      Object.entries(await route.request().allHeaders()).filter(([name]) => name !== 'host'),
+    )
+    const res = await route.fetch({ url: apiForward(route.request().url(), baseURL ?? '', run.backend) ?? '', headers })
+    expect(res.status()).toBe(200) // applied
+    await route.abort('connectionreset')
+  })
+  await payee(page, grid, 2, 'RT A')
+  await expect(bar).toContainText('2 steps')
+  await answered(page, 'transactions.drafts.stage')
+  await page.unroute('**/ops/transactions.drafts.stage')
+  // tab 2: reads the draft (P and A), discards it, starts its own
+  const page2 = await page.context().newPage()
+  await page2.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page2)
+  const grid2 = page2.getByRole('grid', { name: 'Transactions' })
+  const bar2 = page2.getByRole('region', { name: /^Draft:/ })
+  await expect(bar2).toContainText('2 steps')
+  await discardDraft(page2, bar2)
+  await payee(page2, grid2, 4, 'RT T2')
+  await expect(bar2).toContainText('1 step')
+  await answered(page2, 'transactions.drafts.stage')
+  // tab 1: another edit; A goes again, the server says the draft ended: A and B dropped, said so
+  await page.bringToFront()
+  await payee(page, grid, 6, 'RT B')
+  const words =
+    'Your draft was ended in another window. 2 changes made here could not be confirmed and were not kept. Check ' +
+    'Activity, then make them again if needed.'
+  await expect(page.getByText(words).first()).toBeVisible()
+  await expect(grid.getByText('RT T2')).toHaveCount(1) // the server's draft shown here
+  await expect(grid.getByText('RT A')).toHaveCount(0)
+  await expect(grid.getByText('RT B')).toHaveCount(0)
+  await expect(bar).toContainText('1 step')
+  // must not pass: the server's draft, read back by a reload of tab 2, holds A or B
+  const read = page2.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.get'))
+  await page2.reload()
+  const answer = (await (await read).json()) as { data: { draft: { steps: { total: number } } | null } }
+  expect(answer.data.draft?.steps.total).toBe(1) // tab 2's step only
+  problems.length = 0 // the answer the test cut off (a failed request, on purpose)
   await page2.close()
   await discardDraft(page, bar)
 })

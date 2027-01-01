@@ -58,9 +58,31 @@ export const NOT_KEPT =
 export const READ_FAILED = 'Could not read your kept draft. Finzytrack tries again.'
 export const CHECK_FAILED =
   'Finzytrack could not check your last save. Check Activity, then discard the draft and make the changes again.'
-export const SETTLED_ELSEWHERE =
-  'Your draft was settled in another window, so Finzytrack cannot tell here whether the steps it sent were saved. ' +
-  'Check Activity.'
+/** S1078 fix round 2 (RT2-1, Q-a; the owner's "1: Drop and say so (Recommended)", 2027-01-01): the server no longer
+ * holds the window's draft. `here`: it answered this window's own Discard (whose answer had been lost); `elsewhere`:
+ * another window ended it (discarded or saved); `unknown`: no answer says which. `n`: the changes made here that the
+ * server never confirmed, dropped. */
+export function endedWords(by: 'here' | 'elsewhere' | 'unknown', n: number): string {
+  const count = `${String(n)} ${n === 1 ? 'change' : 'changes'}`
+  if (by === 'here')
+    return n === 0
+      ? 'Your draft was discarded: your last Discard went through.'
+      : `Your draft was discarded: your last Discard went through. ${count} made since then ${n === 1 ? 'was' : 'were'} not kept. Make ${n === 1 ? 'it' : 'them'} again if needed.`
+  const lead = by === 'elsewhere' ? 'Your draft was ended in another window.' : 'Your draft has ended.'
+  return n === 0
+    ? `${lead} Check Activity.`
+    : `${lead} ${count} made here could not be confirmed and ${n === 1 ? 'was' : 'were'} not kept. Check Activity, then make ${n === 1 ? 'it' : 'them'} again if needed.`
+}
+/** The window's words for a draft the server no longer holds (the page shows them as a toast too). */
+export const isEndedWords = (p: string | null): boolean =>
+  p !== null &&
+  (p.startsWith('Your draft was discarded:') ||
+    p.startsWith('Your draft was ended') ||
+    p.startsWith('Your draft has ended'))
+/** The refusals the server gives only after it looked for a repeat of the call (`sessions.create`, `_stage`'s
+ * `answer_of`, `_check_removes`, `TooLarge` in `_apply`): a call refused so was never applied, however often it was
+ * sent before (fix round 2, V2-1). */
+const AFTER_REPEAT: ReadonlySet<string> = new Set(['DRAFT_TOO_LARGE', 'VALIDATION_FAILED', 'DRAFTS_FULL'])
 export const UNREADABLE = 'Your kept draft cannot be read by this version of Finzytrack. Discard it to start again.'
 export const DISCARDING = 'Finzytrack is discarding your draft.'
 const NOTHING_TO_SAVE = 'The draft has no changes to save.'
@@ -81,6 +103,9 @@ export interface KeptState {
   readonly problem: string | null
   /** A discard waits for its turn or its answer (S1078): nothing else changes the draft meanwhile. */
   readonly discarding: boolean
+  /** Changes sent with no answer (fix round 2, RT2-2): each may be on the server, so what became of the draft is not
+   * known here. */
+  readonly unconfirmed: number
 }
 
 type Call =
@@ -125,6 +150,7 @@ const EMPTY: KeptState = {
   unkept: 0,
   problem: null,
   discarding: false,
+  unconfirmed: 0,
 }
 
 const without = (d: Draft, ids: ReadonlySet<string>): Draft => ({
@@ -166,7 +192,8 @@ export function createKeptDraft(
     const inDraft = new Set(next.draft.steps.map((x) => x.id))
     // a step undone whose stage is sent again before its removal (S1078) is not a step of the draft
     const unstaged = calls.flatMap((c) => (c.kind === 'append' && inDraft.has(c.step.id) ? [c.step.id] : []))
-    state.value = { ...next, unstaged, unkept: calls.length }
+    const unconfirmed = calls.filter((c) => c.kind === 'append' && c.unsure === true).length
+    state.value = { ...next, unstaged, unkept: calls.length, unconfirmed }
     setUnkeptEdits(flagKey, calls.length > 0) // an Undo not kept counts too (round 1, RT-A)
   }
   const locked = (): boolean => state.value.sent.size > 0 || state.value.phase !== 'ready' || ending !== null
@@ -196,9 +223,13 @@ export function createKeptDraft(
         set(state.value.problem === NOT_KEPT ? { problem: null } : {})
       } catch (e) {
         const code = codeOf(e)
-        if (code === 'DRAFT_STALE' || code === 'DRAFT_UNKNOWN') {
+        if (code === 'DRAFT_STALE') {
           await reread()
           continue
+        }
+        if (code === 'DRAFT_UNKNOWN') {
+          await ended() // fix round 2 (RT2-1): nothing of this window's goes into another draft
+          return
         }
         if (code === 'DRAFT_PROPOSED') {
           set({ sent: new Set(state.value.draft.steps.filter((x) => !isUnstaged(x.id)).map((x) => x.id)) })
@@ -208,6 +239,9 @@ export function createKeptDraft(
         // no answer (not the server's refusal, nor one refused before it was sent): it may have been applied
         if (call.kind === 'append' && !(e instanceof SaveRefused) && !(e instanceof AppError && isServerCode(e.code)))
           calls = calls.map((c) => (c === call ? { ...call, unsure: true } : c))
+        // fix round 2 (V2-1): a refusal given after the server looked for a repeat proves it was never applied
+        else if (call.kind === 'append' && code !== null && AFTER_REPEAT.has(code))
+          calls = calls.map((c) => (c === call ? { kind: 'append', step: call.step, rid: call.rid } : c))
         set({ problem: NOT_KEPT })
         return
       } finally {
@@ -257,9 +291,9 @@ export function createKeptDraft(
     const got = await read()
     if (got === null) return
     // fix round 1 (RT1-1): only the steps still in the window's draft stay; an append whose step was undone leaves
-    // with its removal. The refusal that brought this read proves the first call was not applied (the server answers a
-    // repeat before it checks the revision, and a draft ended elsewhere holds nothing), and the calls behind it were
-    // never sent, so no call is unsure any more
+    // with its removal. The `DRAFT_STALE` that brought this read proves the first call was not applied (the server
+    // answers a repeat before it checks the revision), and the calls behind it were never sent, so no call is unsure
+    // any more. (`DRAFT_UNKNOWN` proves nothing of the kind: an applied call's draft may have ended since; `ended`.)
     const mine = new Set(state.value.draft.steps.map((x) => x.id))
     const held = new Set(got.steps.map((s) => s.id))
     calls = calls.flatMap((c): Call[] => {
@@ -342,17 +376,10 @@ export function createKeptDraft(
         })
       } else if (code === 'DRAFT_UNKNOWN') {
         // round 1 (RT-D): another window ended the draft; what became of the sent steps is not this window's to tell.
-        // They leave this window, said so; the steps made meanwhile were never in the plan: kept, staged anew.
+        // Fix round 2 (the owner's "1"): they leave with every change made here meanwhile, said so; none is staged
+        // into another draft
         settleRid = null
-        set({
-          draft: without(state.value.draft, state.value.sent),
-          draftId: null,
-          revision: null,
-          sent: new Set(),
-          phase: 'ready',
-          problem: SETTLED_ELSEWHERE,
-        })
-        await flush()
+        await ended()
       } else if (code === 'DRAFT_UNREADABLE') {
         settleRid = null
         set({ phase: 'unreadable', problem: UNREADABLE })
@@ -382,15 +409,65 @@ export function createKeptDraft(
     await flush()
   }
 
+  /** Fix round 2 (RT2-1, Q-a; the owner's "1: Drop and say so (Recommended)", 2027-01-01): the server says it no longer
+   * holds the window's draft (`DRAFT_UNKNOWN` to one of its calls). Every change it never confirmed (a stage with no
+   * answer, a step not yet sent) is dropped, as are the confirmed ones (the draft they were in has ended): nothing is
+   * staged into another draft. A Discard of this draft whose answer was lost is asked again (its own request id):
+   * answered, the draft ended by it. The window then shows the server's draft, if it holds one, and says what
+   * happened. */
+  async function ended(): Promise<void> {
+    const gone = state.value.draftId
+    const mine = new Set(state.value.draft.steps.map((x) => x.id))
+    const n = calls.filter((c) => c.kind === 'append' && mine.has(c.step.id)).length
+    let by: 'here' | 'elsewhere' | 'unknown' = 'elsewhere'
+    if (discardOf !== null && discardOf.draftId === gone) {
+      try {
+        await io.discard({ request_id: discardOf.rid, draft_id: gone })
+        by = 'here'
+      } catch (e) {
+        by = codeOf(e) === 'DRAFT_UNKNOWN' ? 'elsewhere' : 'unknown'
+      }
+      discardOf = null
+    }
+    calls = []
+    let got: Awaited<ReturnType<typeof read>> = { draftId: null, revision: null, steps: [] }
+    try {
+      got = await read()
+    } catch {
+      // not read: nothing shown of it; the next change or page open reads it again
+    }
+    if (got === null) return // a damaged draft: `read` says so (the bar's Discard… is its way out)
+    set({
+      draftId: got.draftId,
+      revision: got.revision,
+      draft: { steps: got.steps, bases: state.value.draft.bases },
+      sent: new Set(),
+      phase: 'ready',
+      problem: endedWords(by, n),
+    })
+  }
+
   /** The discard's turn (the module's comment): what is in flight answered first, then the server's draft ended. */
   async function end(): Promise<DraftDiscarded['last_save']> {
     set({ discarding: true })
+    const asked = state.value.draftId
     // one request at a time: no call starts now (`locked`), so this waits only for those already sent
     while (flushing !== null || settling !== null)
       await (flushing ?? settling)?.then(
         () => undefined,
         () => undefined, // a failed read after a stale stage: the discard still asks the server below
       )
+    if (asked !== null && state.value.draftId !== asked) {
+      // fix round 2: the draft the user asked to discard ended meanwhile (`ended`); a draft the server holds now is
+      // another window's, never this Discard's
+      discardOf = null
+      calls = []
+      clearTimeout(timer)
+      set({ ...EMPTY })
+      return 'unknown'
+    }
+    // fix round 2 (RT2-2): a first stage with no answer may have been applied into a draft another window then saved
+    const repeated = state.value.draftId === null && calls.some((c) => c.kind === 'append' && c.unsure === true)
     const draftId = state.value.draftId ?? (await firstDraft())
     let last: DraftDiscarded['last_save'] = 'none'
     if (draftId !== null) {
@@ -408,7 +485,7 @@ export function createKeptDraft(
     calls = []
     clearTimeout(timer)
     set({ ...EMPTY })
-    return last
+    return repeated ? 'unknown' : last
   }
 
   /** The draft the window's first stage made, by that stage's repeat (its own request id), or null when it made
