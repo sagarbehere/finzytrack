@@ -11,7 +11,9 @@ Never null or an empty list, which would say something of the file that is not s
 
 **The rule** (the owner, 2027-01-01, "A"): an AI gets an answer only if every record in it is exactly the type declared
 for its place. So the declaration, which the registry has checked, says alone what is marked, and the value is only
-compared with it.
+compared with it. A refusal's issues are judged so too, with details or without: each is exactly `Issue` (S1535).
+The refusals the MCP server makes before it dispatches a call do not pass here (`McpServer._tool_call`, and its "busy"):
+they have no details, and their one issue is a fixed text of ours.
 
 **What may be declared** (`problems`, asked by the registry of every output and of every code's details when the app is
 built; what is not listed here is refused, a mark inside or not):
@@ -55,12 +57,13 @@ A model's field taken out cannot be read (`AttributeError`); in details, where a
 the mark itself (`is_out`).
 
 **Stated limits.** The mark holds the field, not its text: an operation that copies the text into another field, a
-message, a cursor or a log line has sent it there itself, and its own tests hold that it does not (so a list is never
-sorted by a marked field: its cursor carries the sort keys). The same for a dictionary made from a marked model and
-answered as a `JsonValue` or a `dict` of texts. And the schema's own words are sent: a docstring, a title, a description
-or an example of a field that stays, if they quote or name the one that does not. So a mark misspelt inside a `Field` (a
-description that says "window only", a key in `json_schema_extra` that is not quite the mark's) is words and marks
-nothing: pyright refuses a keyword `Field` does not have, and the contract's diff shows such a key.
+message, an issue, a cursor or a log line has sent it there itself, and its own tests hold that it does not (so a list
+is never sorted by a marked field: its cursor carries the sort keys). The same for a dictionary made from a marked model
+and answered as a `JsonValue` or a `dict` of texts. An issue's `path` and `message` are such texts: no statement file's
+text stands in one. And the schema's own words are sent: a docstring, a title, a description or an example of a field
+that stays, if they quote or name the one that does not. So a mark misspelt inside a `Field` (a description that says
+"window only", a key in `json_schema_extra` that is not quite the mark's) is words and marks nothing: pyright refuses a
+keyword `Field` does not have, and the contract's diff shows such a key.
 """
 
 from __future__ import annotations

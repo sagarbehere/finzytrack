@@ -66,6 +66,17 @@
 | F2 | Medium | c | An edit that writes exactly the unfinished save's post bytes was taken for the editor's and failed a right engine. Under an `.open` record it is the save's (`_same_bytes`; engine-jobs §6.4 "Limit (same bytes)") |
 | F3 | Medium | a | On a volume without the swap a synced edit can vanish under `.resolved`. Older than this slice and the engine's: BL-1580, with the missing model of such a volume |
 | F4 | Low | c | The `confirm` tally counted the rule's own fresh preview. `confirm:plan_held` counts a plan held before, and `REACHED` asks for it |
+- Second look, head 3a961363: PASS WITH FINDINGS. F1, F2 and F4 closed; the engine is right in the fifth gap.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F5 | Medium | c | `keep()` called the engine outside `_faults`, so an undone swap stayed excused after Keep and `keep_no_folder_sync` passed. Every engine call is now noted (`_noted`), and the excuse ends with the `.open` record (`test_the_model_fails_a_keep_that_does_not_sync_the_folder`) |
+| F6 | Low | c | `Ref.unsynced` took the disk's word for what was synced. It now lists the bytes before each unsynced edit, by the reference, and a save whose record is `.open` has synced them (`test_the_model_holds_the_save_to_the_edit_it_flushed`) |
+| (none) | | c | Three faults of recovery his sequences caught and the suite did not: in the suite's walks now |
+
+No third look (the orchestrator): the verifier's own sequences were run on the fix instead, below.
+
+Options note: not needed: F5 and F6 are test-only, and such a fix needs no new review round (PROCESS.md §3.5 item 2, IMP-0075). They are on fix round 1's own mechanism, so this reason is not the form's "another mechanism"; the orchestrator dispatched the fix.
 
 ## Decisions, fix round 1
 - "The swap is still pending" is read from what the engine did, not from the fake's folder: under a missing sync the folder stays unsynced for ever, so its state would excuse the fault. A swap's next effect is its folder's sync (§6.1 step 8.3, §8.1 step 3), in the save and in recovery, so one effect later an undone swap is the engine's fault (agent, 2027-01-02).
@@ -76,36 +87,52 @@
 - New rule `keep_an_edited_save`: a Keep that syncs nothing was missed by one run of other draws, and `keep:Done` came down to 7 (agent, 2027-01-02).
 
 ## Hand-off, fix round 1
-- **The verifier's 25 planted engine faults, the old model beside the new.** "Run": the bounded run at its own draws; "steps only": only the verifier's walk over the steps, not the run; "walk": `test_a_save_cut_at_any_step_and_any_power_loss_hold_the_model` (426 sequences, 5 s, no draws).
+- **The verifier's planted engine faults (25, and 4 of his second look), the old model beside the new** (corrected in fix round 2: F5's row was wrong). Old model: "run", the bounded run at its own draws; "sequences", his sequences (`exh2.py`), beyond what it alarms on for the clean engine. New model: which test of the suite catches it, none with a draw: "cuts" `test_a_save_cut_at_any_step_and_any_power_loss_hold_the_model`, "recovery's cuts" `test_a_recovery_cut_at_any_step_then_an_edit_and_any_power_loss_hold_the_model`, "after Keep" `test_any_power_loss_after_keep_holds_the_model` (426, 93 and 24 sequences, about 7 s in all).
 
   | Fault | What it does | Old model | New model |
   |---|---|---|---|
-  | `save_no_swap_sync` | save: no folder sync after the swap | steps only | walk |
-  | `save_no_stage_sync` | save: no folder sync of the temp's name | steps only | walk |
-  | `save_no_ledger_sync` | save: no ledger folder sync at all | run | walk, run |
-  | `save_in_place` | save: writes in place, no swap | run | walk, run |
-  | `save_close_not_synced` | save: record's `.closed` name not synced | run | walk |
-  | `save_close_before_swap` | save: `.closed` and back before the swap | no | walk |
-  | `save_landed_on_error` | save: an error answered as landed | run | walk |
-  | `save_rollback_none_says_notsaved` | save: no rollback, "not saved" | run | walk |
-  | `outcome_false_unchanged` | save: a dead save's "unchanged" turned round | run | walk, run |
-  | `rec_edit_dropped` | recovery: the edit overwritten | run | walk, run |
-  | `rec_foreign_resolved` | recovery: resolved over an edited file | run, by gap 2 | walk, run |
-  | `rec_leaves_post` | recovery: post bytes left | run | walk, run |
-  | `rec_restage_partial` | recovery: partial pre bytes | run | walk, run |
-  | `rec_wrong_side` | recovery: the wrong side restored | run | walk, run |
-  | `rec_no_folder_sync` | recovery: no folder sync after its swap | no | walk |
-  | `rec_no_temp_check` | recovery: an edit at a temp name deleted | no | walk |
-  | `keep_no_sync` | Keep: syncs no file | run | Keep's self-test, run |
-  | `keep_says_done` | Keep: says done, record open | run, by gap 2 | walk, run |
+  | `save_no_swap_sync` | save: no folder sync after the swap | sequences | cuts |
+  | `save_no_stage_sync` | save: no folder sync of the temp's name | sequences | cuts |
+  | `save_no_ledger_sync` | save: no ledger folder sync at all | run, sequences | cuts |
+  | `save_no_presync` | save: an edit it builds on not synced | sequences | `test_a_save_flushes_an_unsynced_edit_it_builds_on` |
+  | `save_in_place` | save: writes in place, no swap | run, sequences | cuts |
+  | `save_close_not_synced` | save: record's `.closed` name not synced | run | cuts |
+  | `save_close_before_swap` | save: `.closed` and back before the swap | no | cuts |
+  | `save_landed_on_error` | save: an error answered as landed | run | cuts |
+  | `save_rollback_none_says_notsaved` | save: no rollback, "not saved" | run | cuts |
+  | `outcome_false_unchanged` | save: a dead save's "unchanged" turned round | run | cuts |
+  | `rec_edit_dropped` | recovery: the edit overwritten | run, sequences | cuts |
+  | `rec_foreign_resolved` | recovery: resolved over an edited file | run, by gap 2 | cuts |
+  | `rec_leaves_post` | recovery: post bytes left | run, sequences | cuts |
+  | `rec_restage_partial` | recovery: partial pre bytes | run, sequences | cuts |
+  | `rec_wrong_side` | recovery: the wrong side restored | run, sequences | cuts |
+  | `rec_no_first_sync` | recovery: no folder sync first | sequences | recovery's cuts |
+  | `rec_no_folder_sync` | recovery: no folder sync after its swap or at its end | sequences | cuts |
+  | `rec_no_temp_check` | recovery: an edit at a temp name deleted | no | cuts |
+  | `keep_no_sync` | Keep: syncs no file | run, sequences | after Keep |
+  | `keep_no_folder_sync` | Keep: syncs no folder (F5; fix round 1 missed it) | sequences | after Keep |
+  | `keep_says_done` | Keep: says done, record open | run, by gap 2; sequences | cuts |
+  | `x_rec_swap_unsynced` | his own: recovery's swap not synced | sequences | recovery's cuts |
+  | `x_rec_rename_unsynced` | his own: recovery's temp name not synced | sequences | recovery's cuts |
+  | `x_rec_deletes_rtemp` | his own: an edit at the restore temp deleted | no | recovery's cuts |
+  | `x_keep_drops_edit` | his own: Keep drops the edit | sequences | cuts |
 
-  Caught by neither, as before: `keep_no_folder_sync`, `rec_no_first_sync`, `rec_no_flush`, `rec_post_stops`, `save_false_unchanged`, `save_no_presync`, `save_open_not_synced` (the per-effect suites hold the save's and recovery's steps). Every fault the old model caught, the new one catches, now without a draw.
+  Caught by neither: `rec_no_flush`, `rec_post_stops`, `save_false_unchanged`, `save_open_not_synced` (the per-effect suites hold the save's and recovery's steps). So every fault the old model caught, the new one catches.
 - Planted in the suite: the two missing folder syncs, the edit deleted at a temp name, resolved over an edited file, Keep's false "done" (`test_the_model_fails_...`), each beside its clean walk or Keep test.
 - Must-not-pass of F2's rule: an edit of any other bytes stays the editor's (`test_the_model_fails_a_recovery_that_resolves_over_an_edited_file`, `test_keep_on_an_edited_unfinished_save_always_settles_it`).
 - A recovery cut at each of its steps, then an edit, every power loss and a second recovery (1,744 sequences, a script of this round): the clean engine holds.
 - 48 other seeds of the bounded run pass on the clean engine; the lowest counts of any item of `REACHED` are `mirror_stale` 14, `rule:crash_loading_rebuild` 18 and, for plans held, 29.
 - Limit: the model covers volumes with the swap only (BL-1580).
 
+## Decisions, fix round 2
+- Every engine call that may act on the disk is noted, not only Keep (agent, 2027-01-02). Looked at, every call of `ledger_engine` in the model: the preview, the save, the rebuild, the open and recover-all (the listing and each `recover_journal`) run in `_faults`, which notes them; Keep and §6.6's `save.outcome` ran outside and are noted now; `read_published` and the decoding of stamps and records only read; the rollback runs inside the save. Restore and undo are no rules of this model.
+- The excuse for an undone swap also ends when the record leaves `.open`: `.closed`, `.resolved` and `.kept` each promise the files durable (agent, 2027-01-02).
+
+## Hand-off, fix round 2
+- **Proof in place of a third look:** the verifier's `exh2.py` (3,355 sequences) on f86a3acb's model, all 29 faults, beside his records of the old model, compared as his `cmp.py` does. The clean engine: no alarm. `keep_no_folder_sync`: 42 old, 42 new. `save_no_presync`: 257 new. Of the 29, two have old alarms in `cmp.py` and none new: `save_close_before_swap` and `save_open_not_synced`. Neither is a catch: these faults add three effects or take one away, so the old model's alarms on the clean engine (its gaps) move to other step numbers. The old model on the clean engine with its cuts moved by as many steps gives the same alarms: for `save_open_not_synced` exactly, for `save_close_before_swap` all but 6, which are the clean engine's at the unmoved number. So no fault the old model caught is missing.
+- F6's probe (`pre1.py`) with the save's first sync taken out: the model alarms in all 6 states it was silent in.
+- 24 other seeds and the run's own draws pass on the clean engine.
+
 ## Retro
-- Build ~100 min, fix ~150 min, 1 verifier round, findings 0H/3M/1L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit.
+- Build ~100 min, fix ~240 min, 2 verifier rounds, findings 0H/4M/2L. Cheaper gate: running a derandomized model with a few other seeds when its class is edited; it found three model gaps in two minutes that one fixed walk hides until the next edit; and planted engine faults run on the old and the new model before the first hand-off, which would have shown F1 and F5.
 - For the owner: test runs now draw the same cases whatever else is loaded, so a red no longer appears because an unrelated file was added.

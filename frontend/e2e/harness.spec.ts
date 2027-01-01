@@ -12,6 +12,7 @@ import type { Page, Route } from '@playwright/test'
 import { checkA11y, expect, test } from './harness/fixtures'
 import { PREVIEW_PORT, runOrigin } from './harness/ports'
 import { isCancel } from './harness/requestFailures'
+import { guardRoute } from './harness/routeGuard'
 import { movedSince, settled, watchMotion } from './keys'
 
 const PAGE = '<html lang="en"><head><title>t</title></head><body><main><h1>t</h1></main></body></html>'
@@ -562,6 +563,95 @@ test("the page's own /api is the run's sidecar (S0175)", async ({ page, request,
   // Only /api is forwarded: another path of the preview origin is the preview server's own.
   const other = await page.evaluate(async () => (await fetch('/health')).headers.get('content-type') ?? '')
   expect(other).toContain('text/html')
+})
+
+/**
+ * A sidecar that resets a connection as soon as request number `resetAt` arrives on it: 2 is the moment of BL-2548
+ * (the sidecar closes an idle connection just as it is used again) without waiting for it, 1 a sidecar that drops a
+ * connection in the middle of a request. Asked to close, it says so in its answer, as uvicorn does, but leaves the
+ * closing to the client. It gives the requests each connection got, and how many connections are still open.
+ */
+async function resettingSidecar(resetAt: number) {
+  const requests: string[][] = []
+  let open = 0
+  const s = netServer((sock) => {
+    const mine: string[] = []
+    requests.push(mine)
+    open++
+    sock.on('error', () => undefined) // the reset itself
+    sock.on('close', () => open--)
+    sock.on('data', (chunk) => {
+      const head = chunk.toString()
+      const method = /^(GET|POST) /.exec(head)?.[1]
+      if (method === undefined) return // the rest of a body
+      mine.push(method)
+      if (mine.length === resetAt) sock.resetAndDestroy()
+      else {
+        const close = /^connection: close\r$/im.test(head) ? 'connection: close\r\n' : ''
+        sock.write(`HTTP/1.1 200 OK\r\n${close}content-length: 2\r\n\r\n{}`)
+      }
+    })
+  })
+  const host = await listen(s)
+  const rule = {
+    ours: [],
+    forward: { preview: runOrigin(PREVIEW_PORT), backend: `http://${host}` },
+    problems: [],
+    ending: { ended: false },
+  }
+  return { rule, requests, open: () => open, close: () => s.close() }
+}
+
+/** One request of the page to its own /api: the answer's text. */
+function askApi(page: Page, method: 'GET' | 'POST'): Promise<string> {
+  return page.evaluate(
+    async (m) => (await fetch('/api/x', { method: m, ...(m === 'POST' ? { body: '{}' } : {}) })).text(),
+    method,
+  )
+}
+
+test('[BL-2548] each forwarded request has a connection of its own, closed after its answer', async ({ page }) => {
+  const sidecar = await resettingSidecar(2)
+  try {
+    await page.goto('/')
+    await page.route('**/api/x', (route) => guardRoute(route, sidecar.rule))
+    for (const method of ['GET', 'POST', 'GET'] as const) expect(await askApi(page, method)).toBe('{}')
+    expect(sidecar.requests).toEqual([['GET'], ['POST'], ['GET']])
+    await expect.poll(sidecar.open, 'connections kept open').toBe(0)
+  } finally {
+    sidecar.close()
+  }
+})
+
+test('[BL-2548] a sidecar that resets a connection during a request still fails the test, and is asked once', async ({
+  page,
+}) => {
+  // must not pass: a retry, which would hide a sidecar that drops connections and could do a POST twice
+  const sidecar = await resettingSidecar(1)
+  try {
+    await page.goto('/')
+    const thrown: string[] = []
+    await page.route('**/api/x', async (route) => {
+      // what the guard throws here fails the test when it is the harness's own handler (Playwright reports it)
+      await guardRoute(route, sidecar.rule).catch((err: unknown) => thrown.push(String(err)))
+      await route.fulfill({ body: 'no answer' }) // the page goes on without a problem of its own
+    })
+    for (const method of ['GET', 'POST'] as const) expect(await askApi(page, method)).toBe('no answer')
+    expect(thrown).toEqual([expect.stringContaining('ECONNRESET'), expect.stringContaining('ECONNRESET')])
+    expect(sidecar.requests).toEqual([['GET'], ['POST']])
+  } finally {
+    sidecar.close()
+  }
+})
+
+test("[BL-2548] the request fixture's requests to the sidecar each have a connection of their own", async ({
+  request,
+  run,
+}) => {
+  // the sidecar answers `connection: close` only to a request that asked for it
+  expect((await request.get(`${run.backend}/health`)).headers()['connection']).toBe('close')
+  const asked = await request.get(`${run.backend}/health`, { headers: { connection: 'keep-alive' } })
+  expect(asked.headers()['connection']).toBe('close')
 })
 
 test("S0194: the app's own API requests carry the run's shell token", async ({ page, run }) => {

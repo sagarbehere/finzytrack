@@ -13,6 +13,15 @@ export interface RouteLike {
   abort(errorCode?: string): Promise<void>
 }
 
+/**
+ * S1536 (BL-2548, EP-33): each request of the harness to the sidecar has a connection of its own. Playwright's client
+ * keeps a connection for the next request, and the sidecar closes one idle for 5 s (uvicorn's default), so a request
+ * sent just then was reset. Asked to close, the sidecar says so in its answer, and the client drops the connection
+ * (it keeps one whose answer does not say so). Never a retry (`maxRetries`): it could do a POST twice, and would hide
+ * a sidecar that drops connections.
+ */
+export const OWN_CONNECTION = { connection: 'close' }
+
 /** Set by the guard fixture once its end-of-test checks are done: the test's contexts close next. */
 export interface Ending {
   ended: boolean
@@ -55,9 +64,8 @@ export async function guardRoute(route: RouteLike, { ours, forward, problems, en
       // S0175: the page asks its own origin for /api, as it will when the sidecar serves the bundle (BL-0324); here
       // the preview server serves the bundle, so the request goes to this run's sidecar, and only to it.
       // S0194: the page's own headers (its token among them) with the sidecar's own Host, as when it serves the page
-      const headers = Object.fromEntries(
-        Object.entries(await route.request().allHeaders()).filter(([name]) => name !== 'host'),
-      )
+      const page = Object.entries(await route.request().allHeaders()).filter(([name]) => name !== 'host')
+      const headers = { ...Object.fromEntries(page), ...OWN_CONNECTION }
       await route.fulfill({ response: await route.fetch({ url: sidecarUrl, headers }) })
     } else if (requestAllowed(url, ours)) {
       await route.fallback()
