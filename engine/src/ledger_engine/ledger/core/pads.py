@@ -130,7 +130,8 @@ def plan_fills(
         check_places = {_place(c.meta) for c in p.checks}
         new_pad = bool(pad_places & inserted)
         new_check = bool(check_places & inserted)
-        watched = {q.account for q in p.pads} & watch  # the pads on a watched account (S2006's M4), never a source
+        mine = p.pads if p.exact else p.placed  # a reshaped padding: every pad at its place (V4-1)
+        watched = {q.account for q in mine} & watch  # the pads on a watched account (S2006's M4), never a source
         if not (new_pad or new_check or watched):
             continue
         check = p.check

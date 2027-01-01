@@ -229,6 +229,16 @@ Options note: owner, 2026-12-31, in session, on V2-3 (the orchestrator's options
 
 Options note: owner, 2026-12-31, in session, for fix round 3 (offered: 1 "Fix it: the one-line fix (count only each Pad's own account against watch), the two pinning tests, and two small extras (the mirror picks the right Pad by the padding's own date; a test for each account rule); then one more short review, then land", Cleanest, Recommended; 2 "Undo round 2's code change; back to round 1's code; the rare plugin-reshaped case as a stated limit", Cheapest, the remove option; 3 "Refuse any balance-check edit on a ledger with an unusually shaped padding anywhere", the simplify option, not recommended). Owner: "1".
 
+- Round 4, head 8a55394a: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low; scratch `s1070-verify4/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V4-1 | Low | a | A plugin that re-dated a reshaped padding onto another pad's day at the same place made the day preference name only that pad, so an edit of the padding's own pad's check skipped it (no refusal). Fix round 4: a reshaped padding is watched through every pad at its place (`Padding.placed`), so it only ever refuses more; `test_pad_fills.py::test_a_padding_a_plugin_redated_onto_another_pads_day_is_refused_for_its_own_pad`. |
+| V4-2 | Low | c | No test of two same-day pads at one place under a reshaped padding (mutant M6, watch only the first pad, survived). `::test_two_same_day_pads_at_one_place_under_a_reshaped_padding_are_refused_for_either_account`; M6 killed. |
+| V4-3 | Low | d | The mirror README did not state the day preference, and `Padding.pad`'s "all alike" was untrue for a reshaped padding. Both stated. |
+
+Options note: owner, 2027-01-01, in session, for fix round 4 (offered: 1 "Fix it: for a padding in an unusual shape, watch every Pad at that place, not just the one matching the date; only ever refuses more; then one short review, then land", Cleanest, Recommended; 2 "Land now and record it as a known limit plus a backlog row", Cheapest, the remove option). Owner: "1".
+
 ## Decisions, fix round 1
 Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 item 3; S1070's mechanisms had no round before).
 - **V4: Beancount's two postings, plugin's extras ignored** (agent): matching the pad by place and date alone keeps
@@ -285,3 +295,14 @@ Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 it
 - **Self-mutation** (plan `s1070/mut/engine-r3.toml`, a copy with `PYTHONPATH` set to it, through `heavy_gate.py`):
   4 tried, 4 killed (`Mb-watch-postings-only`, `round2-pads-and-postings`, `Me-into-account-only`,
   `V33-dated-ignored`). Ma (pads only) is the fix, not a mutant.
+
+## Decisions, fix round 4
+- **A reshaped padding is watched through every pad at its place** (agent, V4-1; owner's pick "1" above): the day
+  preference (V3-3) chooses the pad the mirror shows; which pads a change may be about is every pad at the place,
+  since a plugin may have changed the date too. It can only refuse more, never skip.
+
+## Hand-off, fix round 4
+- **Fails on the round's base 8a55394a:** V4-1's test (returned `()`, no refusal; run before the fix at 8a55394a's
+  source). V4-2's passes there by design (both pads share one day); its power is mutant M6.
+- **Self-mutation** (plan `s1070/mut/engine-r4.toml`, a copy with `PYTHONPATH` set to it, through `heavy_gate.py`):
+  2 tried, 2 killed (`M6-first-pad-only`, `V41-day-preferred-only`, the round's base rule).

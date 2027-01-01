@@ -476,3 +476,49 @@ def test_a_reshaped_padding_of_a_watched_pad_is_refused_whatever_its_postings_na
     entries = [_legs_moved(e) if isinstance(e, port.Transaction) and e.flag == "P" else e for e in _loaded(TRANSFER)]
     with pytest.raises(pads.FillsUnknown):
         pads.plan_fills(entries, frozenset(), balance_edit.watched("Assets:Cash"))
+
+
+# ---- S1070 verifier round 4 (V4-1, V4-2) --------------------------------------------------------------------------
+
+V4_OPENS = (
+    "2019-01-01 open Assets:Cash\n2019-01-01 open Assets:Bank\n2019-01-01 open Equity:Opening\n"
+    "2019-01-01 open Equity:Other\n2019-01-01 open Assets:Other\n"  # lines 1-5
+)
+
+
+def test_two_same_day_pads_at_one_place_under_a_reshaped_padding_are_refused_for_either_account() -> None:
+    """V4-2: the day preference cannot tell two pads of one day apart; each reshaped padding names both, and an edit
+    of either account's check is refused (`PAD_FILLS_UNKNOWN`), whichever pad comes first."""
+    entries = _loaded(
+        V4_OPENS
+        + "2020-01-02 pad Assets:Bank Equity:Other\n  lineno: 8\n"  # lines 6-7, claims line 8
+        + "2020-01-02 pad Assets:Cash Equity:Opening\n"  # line 8
+        + "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        + "2020-01-06 balance Assets:Bank  3.00 USD\n"
+    )
+    entries = [_reordered(e) if isinstance(e, port.Transaction) and e.flag == "P" else e for e in entries]
+    for account in ("Assets:Bank", "Assets:Cash"):
+        with pytest.raises(pads.FillsUnknown):
+            pads.plan_fills(entries, frozenset(), balance_edit.watched(account))
+    assert pads.plan_fills(entries, frozenset(), balance_edit.watched("Assets:Other")) == ()
+
+
+def test_a_padding_a_plugin_redated_onto_another_pads_day_is_refused_for_its_own_pad() -> None:
+    """V4-1: a plugin re-dates the Assets:Bank padding onto the day of the Assets:Cash pad whose line the Bank pad's
+    `lineno:` claims. The padding is reshaped, so an edit of the Bank check needs it and is refused, whichever pad the
+    day preference names (every pad at its place is watched)."""
+    entries = _loaded(
+        V4_OPENS
+        + "2020-01-03 pad Assets:Bank Equity:Other\n  lineno: 8\n"
+        + "2020-01-02 pad Assets:Cash Equity:Opening\n"
+        + "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        + "2020-01-06 balance Assets:Bank  3.00 USD\n"
+    )
+    redated = [
+        e._replace(date=e.date.replace(day=2))
+        if isinstance(e, port.Transaction) and e.flag == "P" and e.postings[0].account == "Assets:Bank"
+        else e
+        for e in entries
+    ]
+    with pytest.raises(pads.FillsUnknown):
+        pads.plan_fills(redated, frozenset(), balance_edit.watched("Assets:Bank"))

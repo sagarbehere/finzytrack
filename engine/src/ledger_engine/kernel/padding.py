@@ -53,6 +53,9 @@ class Padding:
     checks: tuple[port.Balance, ...]
     exact: bool
     """Beancount's shape (the module's docstring); False: read by place only."""
+    placed: tuple[port.Pad, ...]
+    """Every `pad` at the transaction's place, whatever its date and accounts: the pads a change that needs this
+    padding may be about when it is not Beancount's shape (verifier round 4, V4-1)."""
 
     @property
     def into(self) -> port.Posting:
@@ -61,7 +64,9 @@ class Padding:
 
     @property
     def pad(self) -> port.Pad:
-        """Its pad: the first of `pads`, all alike in place, date, account and source."""
+        """Its pad: the first of `pads`. For Beancount's shape all of them are alike in place, date, account and
+        source; for another shape they are alike in place and, when any is dated the padding's day, in date, and may
+        differ in account and source (the mirror shows this first one, v0.2.2's answer)."""
         return self.pads[0]
 
     @property
@@ -102,5 +107,5 @@ def read(entries: Iterable[port.Directive]) -> tuple[Padding, ...]:
         currency = None if into.units is None else into.units.currency
         found = () if spot is None or currency is None else tuple(checks.get((spot, currency), ()))
         dated = tuple(p for p in placed if p.date == e.date)  # Beancount dates the padding its pad's day
-        out.append(Padding(e, stated or dated or placed, found, bool(stated)))
+        out.append(Padding(e, stated or dated or placed, found, bool(stated), placed))
     return tuple(out)
