@@ -257,6 +257,13 @@ REVIEWED: dict[Site, str] = {
         "a posting line written by hand (f-string)",
     ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
     "(S1021)",
+    Site(
+        "app.domain.investments.valuation",
+        "_Holding.add",
+        "balance-check",
+        "posting amounts summed and compared with zero",
+    ): "adds a holding's units and costs, and compares a count of lots with zero, never an amount: what is paid in a "
+    "currency with no lot left is dropped (S2532)",
     Site("app.recipes.core.nearmiss", "within", "balance-check", "a magnitude compared with a tolerance"): (
         "compares two key names' lengths with the near-miss distance limit (B-core M15; S2500 fix round 1; moved from "
         "`near_miss` into the bounded distance by S2504), not a balance or an amount"

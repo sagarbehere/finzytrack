@@ -57,6 +57,7 @@
 - **Empty and unknown look alike in a cell** (agent): both are null, as the one value shape says; the cost and the gain not known keep their row, and a currency with nothing of the measure asked has none.
 - **Two notes** (agent, from Part A 1 and D6): `NO_PRICE`, already in the registry's list, and `VALUED_AT_COST`, new. Only a step that shows `value` gives them.
 - **The code was written before its tests, not after** (a deviation from PROCESS.md §3.3): the oracle's generator was written from the specs, apart from the code, and none of the tests passes on the base commit, where the three measures are `NOT_BUILT_YET` and the module does not exist.
+- **A reviewed site in `scripts/concept_counters.py`** (agent): the check for a second balance check reads "sums units, compares something with zero" in `_Holding.add`; what it compares is a count of lots. It has an entry with that reason, as the check provides.
 - **Not built, because nothing in the spec names it**: a row for each commodity, and holdings without the cash beside them (BL-2550).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
@@ -77,4 +78,4 @@
 - For the landing: BL-0652, BL-0208, L5-01, L5.M1, L5.M2 (the seeds' half is B-boards'), the roadmap row.
 
 ## Retro
-- Build 110 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the architecture suite (7 min) before the whole one (45 min): it had all three of the slips the whole one found. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive
+- Build 110 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the architecture suite (7 min) before the whole one (45 min): it had all three of the slips the whole one found. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive
