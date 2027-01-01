@@ -124,7 +124,8 @@ class Mixed(BaseModel):
 
 
 def _mixed(**given: Any) -> Mixed:
-    return Mixed.model_construct(**{"cells": [], "named": {}, "one": "x", **given})
+    fields: dict[str, Any] = {"cells": [], "named": {}, "one": "x", **given}
+    return Mixed.model_construct(None, **fields)
 
 
 def test_a_marked_row_beside_plain_values_is_cleaned() -> None:
