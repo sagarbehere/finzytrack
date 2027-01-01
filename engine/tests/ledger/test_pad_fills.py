@@ -17,10 +17,12 @@ from pathlib import Path
 
 import pytest
 from beancount import loader
+from beancount.parser import parser
 
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import balance_edit, pads
 from ledger_engine.ledger.core import source_edit as se
+from tests.beancount_text import escaped
 from tests.ledger.balance_add_support import MAIN, amt, prepare, req, write
 from tests.ledger.contract_support import ok, refused
 
@@ -42,6 +44,25 @@ TWO = (
     "  Income:Salary  -50.00 USD\n"
 )
 D = datetime.date
+
+
+def claim(path: str) -> str:
+    """A `filename:` metadata line naming `path`, written so Beancount reads back `path` itself: its lexer unescapes a
+    string (`\\t` is a tab, `\\U` is `U`), so a Windows path's backslashes are doubled (`tests.beancount_text`). Checked
+    here, so a claim the product never sees cannot make a test pass or fail by accident (S1076: the claims were read
+    as other paths on Windows)."""
+    line = f'  filename: "{escaped(path)}"\n'
+    read, _, _ = parser.parse_string(f'2024-01-01 note Assets:A "x"\n{line}')
+    assert [e.meta["filename"] for e in read] == [path]
+    return line
+
+
+def claiming_folder(tmp_path: Path) -> Path:
+    """The ledger's folder, its name holding a backslash: on macOS and Linux a character of the name, on Windows a
+    separator, so on every OS the root's path holds one and a claim must be written escaped to name it (S1076)."""
+    folder = tmp_path / "L\\tab"
+    folder.mkdir(parents=True)
+    return folder
 
 
 def fills(tmp_path: Path, main: str, **asked: object) -> tuple[pads.Fill, ...]:
@@ -297,18 +318,17 @@ def test_an_older_entry_whose_filename_line_claims_the_plans_line_is_refused(tmp
     the plan's new pad (or check) lands on there: two entries claim one line the plan wrote, so which is the plan's is
     not told, and the plan is refused by name (before S1070's round 1 the older one counted as the plan's: false
     advice)."""
-    folder = tmp_path / "L"
-    folder.mkdir()
+    folder = claiming_folder(tmp_path)
     root = str(folder / "main.beancount")
     main = (
         'option "operating_currency" "EUR"\ninclude "bank.beancount"\n'  # the plan appends at line 4 (pad), 6 (check)
     )
     older = (
-        "2024-01-10 pad Assets:Savings Equity:Old\n" + f'  filename: "{root}"\n'  # line 4 of bank.beancount
+        "2024-01-10 pad Assets:Savings Equity:Old\n" + claim(root)  # line 4 of bank.beancount
         if claimed == "pad"
         else "2024-01-10 pad Assets:Savings Equity:Old\n; x\n"
         + "2024-01-15 balance Assets:Savings  50.00 USD\n"  # line 6 of bank.beancount
-        + f'  filename: "{root}"\n'
+        + claim(root)
     )
     bank = (
         "2024-01-01 open Assets:Savings\n2024-01-01 open Equity:Old\n2024-01-01 open Assets:Bank EUR,USD\n"
@@ -328,15 +348,15 @@ def test_an_older_pad_claiming_a_blank_line_inside_the_plan_is_not_the_plans(tmp
     """RT1-3's near miss: the older pad's `filename:` line names the root file at line 5, the blank line between the
     plan's pad (4) and check (6); no entry of the plan's begins there, so the older pad is not the plan's: its fill
     of its own check is not listed, and the plan prepares."""
-    folder = tmp_path / "L"
-    folder.mkdir()
+    folder = claiming_folder(tmp_path)
     root = str(folder / "main.beancount")
     (folder / "main.beancount").write_text('option "operating_currency" "EUR"\ninclude "bank.beancount"\n')
     (folder / "bank.beancount").write_text(
         "2024-01-01 open Assets:Savings\n2024-01-01 open Equity:Old\n2024-01-01 open Assets:Bank EUR,USD\n"
         "; x\n"
-        "2024-01-10 pad Assets:Savings Equity:Old\n" + f'  filename: "{root}"\n'  # line 5 of bank.beancount
-        "2024-01-15 balance Assets:Savings  50.00 EUR\n"
+        "2024-01-10 pad Assets:Savings Equity:Old\n"
+        + claim(root)  # line 5 of bank.beancount
+        + "2024-01-15 balance Assets:Savings  50.00 EUR\n"
         "2024-01-01 open Equity:Adjustments\n2024-01-01 open Income:Salary\n"
         '2024-01-05 * "Employer" "pay"\n  Assets:Bank  100.00 EUR\n  Income:Salary  -100.00 EUR\n'
     )
