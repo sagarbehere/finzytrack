@@ -122,7 +122,9 @@ STATEMENTS: Final = "SQL statements to run at once"
 OPTIONS: Final = "options in the parameters' lists"
 TEXTS: Final = "bytes of options, parameters and help to answer"
 NAMED: Final = 5
-"""The most commodities without a price a card names."""
+"""The most commodities a card's note names."""
+PAIRED: Final = 3
+"""The most of them with their two currencies: an argument of a note is cut at 120 characters."""
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -678,6 +680,11 @@ class _Steps:
         if got.at_cost is not None:
             day, count = got.at_cost
             notes.append(issue(Code.VALUED_AT_COST, at, count=count, date=day.isoformat()))
+        if got.elsewhere is not None:
+            day, count, each = got.elsewhere
+            said = [f"{code} ({paid}, valued in {valued})" for code, paid, valued in each[:PAIRED]]
+            names = ", ".join(said) + (" ..." if len(each) > PAIRED else "")
+            notes.append(issue(Code.VALUED_ELSEWHERE, at, count=count, date=day.isoformat(), names=names))
         counts = (
             (Code.SCHEDULED_INCLUDED, got.scheduled),
             (Code.FUTURE_EXCLUDED, got.excluded),

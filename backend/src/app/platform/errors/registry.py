@@ -474,6 +474,7 @@ type RecipeCode = Literal[
     "CLOSED_LEFT_OUT",
     "NO_PRICE",
     "VALUED_AT_COST",
+    "VALUED_ELSEWHERE",
     "RUN_DEADLINE",
     "INTERNAL",
     "NOT_THERE",

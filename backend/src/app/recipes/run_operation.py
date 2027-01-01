@@ -143,7 +143,8 @@ class FrameColumn(BaseModel, frozen=True):
     """For an amount held on one day (a balance), the column with that day: never add those of two days."""
     additive: bool
     """Whether its amounts may be added, those of one currency and one day; false also when nobody says, and when some
-    rows are totals of others."""
+    rows are totals of others. An empty cell among costs or gains (`cost`, `unrealized_gain`) makes their sum not known:
+    never give the sum of the others for it."""
 
 
 Cell = Annotated[StrictStr | StrictBool | None, Field(json_schema_extra={"x-ft-untrusted-cells": True})]

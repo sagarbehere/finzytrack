@@ -8,9 +8,12 @@
   makes no `Part` or `Worth`;
 - **`exact_sum` adds what the domain gave**: a list it was handed by name or looked up, never one put together in the
   call or by another, and `negated` only turns an amount as it is written (`plain(negated(...))`, the step's `sign`).
-  Neither goes by another name; `sum`, `getattr` and `__import__` are not used.
+  Neither goes by another name; `sum`, `round`, `getattr` and the like are not
+  used, and no `__name__` but a module's and a class's own.
 
-**Stated limits**, the reviews' (EP-32): a whole number taken from an amount (`value - 1`), two amounts added with `+`
+**Stated limits**, the reviews' (EP-32): a whole number taken from an amount (`value - 1`,
+`-(value + 0)`), a sign taken away
+(`abs`) or written in a text (`Decimal(f"-{cost}")`), two amounts added with `+`
 or in a list filled line by line, a figure read off a `Worth` and shown under another name, a class handed on by a name
 of its own (`made = Worth`), what a module of `app.mirror` has under its own name, and a helper of another package that
 does the work."""
@@ -50,25 +53,10 @@ OWN = ("app.measures.", "app.mirror.")
 ASKS = frozenset({"price_on", "newest_on"})
 MAKES = frozenset({"Part", "Worth"})
 COMPUTES = frozenset(
-    {
-        "__import__",
-        "getattr",
-        "eval",
-        "exec",
-        "sum",
-        "multiply",
-        "divide",
-        "subtract",
-        "fma",
-        "quantize",
-        "scaleb",
-        "copy_negate",
-    }
-    | {
-        f"__{name}__"
-        for name in ("mul", "rmul", "truediv", "rtruediv", "floordiv", "sub", "rsub", "neg", "add", "radd")
-    }
+    {"getattr", "eval", "exec", "sum", "divmod", "pow", "round"}
+    | {"multiply", "divide", "subtract", "remainder", "fma", "quantize", "scaleb", "copy_negate"}
 )
+OURS = frozenset({"__all__", "__init__", "__slots__"})
 OPERATORS = (ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Sub, ast.Mod)
 DAYS = frozenset(("app/measures/periods.py", op) for op in (ast.Sub, ast.Mult, ast.FloorDiv))
 """The calendar's own arithmetic."""
@@ -119,7 +107,9 @@ def _done(node: ast.AST, path: str, turned: set[int], called: set[int]) -> str:
             return f"hands {name} on"
         case ast.BinOp(op=ast.Mod(), right=ast.Name(id="LOOK_EVERY")):
             return ""
-        case ast.Attribute(attr=name) | ast.Name(id=name) if name in ASKS | COMPUTES:
+        case ast.Attribute(attr=name) | ast.Name(id=name) if name in ASKS | COMPUTES or (
+            name[:2] == "__" and name not in OURS
+        ):
             return f"uses {name}"
         case ast.BinOp(op=op) | ast.AugAssign(op=op) if isinstance(op, OPERATORS):
             return "" if (path, type(op)) in DAYS or _places(node) else type(op).__name__
@@ -199,6 +189,12 @@ def test_no_measure_computes_a_figure() -> None:
         "rest = price % 2\n",
         "twice = value * 2\n",
         "made = __import__(name)\n",
+        "half = divmod(value, price)[0]\n",
+        "v = pow(value, 2)\n",
+        "v = round(value)\n",
+        "v = price.remainder(units)\n",
+        "v = value.__pow__(x)\n",
+        "v = value.__divmod__(x)\n",
         "made = getattr(one, name)\n",
         "import app.domain.investments.valuation as v\n",
         "from ..domain.money import exact_context\n",

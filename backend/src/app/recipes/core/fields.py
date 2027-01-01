@@ -4,7 +4,9 @@ typed", B.8; S2513, S2526).
 **A sum is of one currency and one day** (`Amounts`; S2526): amounts add up only in a column whose step says they do
 (`Column.adds`), those of one currency each (the row's own `currency_column`), and never two balances of different days
 (`day_column`; the owner, 2026-12-31: "Never add them"). An amount that is not known is left out of a sum and counted,
-never taken for zero; with none known the sum is not known ("Total what is known, say so"). Pure.
+never taken for zero; with none known the sum is not known ("Total what is known, say so"). In a column that is `whole`
+(a cost's, a gain's) one amount not known makes the sum not known (the owner, 2027-01-01: "as recommended for both").
+Pure.
 """
 
 from __future__ import annotations

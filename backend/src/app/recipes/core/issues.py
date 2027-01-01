@@ -105,6 +105,7 @@ class Code(StrEnum):
     CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
     NO_PRICE = "NO_PRICE"
     VALUED_AT_COST = "VALUED_AT_COST"
+    VALUED_ELSEWHERE = "VALUED_ELSEWHERE"
     RUN_DEADLINE = "RUN_DEADLINE"
     INTERNAL = "INTERNAL"
     NOT_THERE = "NOT_THERE"
@@ -417,6 +418,16 @@ def spec_for(code: Code) -> CodeSpec:
                 "note",
                 "Including {count} holdings valued at cost on {date}: they have no price.",
                 "Add a price of each to the ledger to see what they are worth.",
+            )
+        case Code.VALUED_ELSEWHERE:
+            # S2532 (BC13; the owner, 2027-01-01: "All as recommended"): `count`, the holdings, each a commodity in an
+            # account; `names`, the first commodities with the currency paid and the one of the value
+            return CodeSpec(
+                code,
+                "note",
+                "{count} holdings bought in one currency are valued in another on {date}, having no price in the first:"
+                " {names}.",
+                "Add a price of each in the currency paid, or do not compare the value with the cost beside it.",
             )
 
 

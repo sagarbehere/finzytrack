@@ -73,6 +73,16 @@ class Part:
         """Whether it has neither a price nor a cost to be valued at."""
         return self.value is not None and not self.priced and not self.valued_at_cost
 
+    @property
+    def elsewhere(self) -> bool:
+        """Whether it was paid in one currency and is valued in another, having no price in the first."""
+        return self.priced and len(self.paid_in) == 1 and self.currency != self.paid_in[0]
+
+    @property
+    def in_its_place(self) -> bool:
+        """Whether it says all of itself in the currencies it was paid in: so in any other it is a true 0."""
+        return self.cost is not None and (self.value is None or self.currency in self.paid_in)
+
 
 @dataclass(frozen=True, slots=True)
 class Worth:

@@ -160,5 +160,29 @@ The owner, 2027-01-01, verbatim: **"as recommended for both"**: A to both.
   - the days of the three measures are the catalog's own types' to check, since `figures.py` checks none → `test_a_day_no_calendar_has_is_refused_before_a_price_is_asked`.
 - **No figure of this slice changed**: the vectors and the red team's second model give the same as before the merge. The order of rows and lines is S2536's.
 
+## Verifier, round 3
+- Round 3, head 426ee9de: the verifier PASS WITH FINDINGS (0 High), the finance red team PASS WITH FINDINGS (0 High). No wrong number in 889,450 rows of household ledgers and 40,000 ledgers in three orders each.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-F1, red team F1 | Medium | b | With `flow` or `balance` beside it, an emptied account had an empty cost, so an added total of known costs was "—". It costs and gains 0: `test_ledger_values.py::test_an_account_that_holds_nothing_costs_and_gains_0`; a property over random books holds a function's total to the step's own. |
+| Red team F2 | Medium | b | Value and cost of one line could be of different holdings with nothing said. The note `VALUED_ELSEWHERE`: `test_a_holding_valued_in_another_currency_than_paid_is_named`. |
+| Red team F3 | Low | d | BL-2551 and B.4 say that a value goes back and forth between currencies, and what is still unsaid of it. |
+| V3-F2 | Low | d | "A step of `cost` alone has no such row" is not so for a series that keeps its zeros. B.4 says so. |
+| V3-F3 | Low | c | The guard of `app/measures` refuses `divmod`, `pow`, `round`, `remainder` and every `__…__`; `abs`, a sign written in a text and `-(x + 0)` are stated limits. |
+| V3-F4 | Low | d | Three older texts gave the sums' rule without cost and gain. They name the exception, and the contract's `additive` too. |
+
+Options note: the owner was asked two questions of this slice, 2027-01-01, before this round; of each, one option removes the case:
+1. "A total cost shows "—" although every cost is known. You move banks in March, so the old account is now empty. A card shows "moved this year" beside cost, by account, with a total. The costs are 1,000 and 4,000, but the total shows "—" instead of 5,000." **A (recommended)**: "an account that holds nothing counts as cost 0 and gain 0, so the total shows 5,000." B (removes the case): don't allow money in and out on the same card as cost or gain. C: leave it as a known limit.
+2. "Value and cost on one line can belong to different holdings. VTI cost 1,000 USD and is worth 1,200 USD. VXUS cost 600 USD but only has a EUR price. The USD line says worth 1,200, cost 1,600, which looks like a loss of 400, although VTI gained 200." **A (recommended)**: "keep the amounts and add a note, such as "1 holding bought in USD is valued in EUR: no USD price"." B: show the cost as "—" on such lines, which hides a cost that is fully known. C: leave it as a known limit.
+
+The owner, 2027-01-01, verbatim: **"All as recommended"**: A to both.
+
+## Decisions, fix round 3
+- **What an account holds nothing of** (question 1, A): where a row stands because of its `flow` or `balance` and the measures of holdings have nothing in its currency, value, cost and gain are 0, as `zeros: "keep"` has it. They stay empty when the account (or the row's accounts) then holds something whose cost is not known, or that is valued in another currency than the one paid, and in the row of a commodity it holds: none of these is "nothing", and 0 USD beside the 1,000 USD just spent on units without a cost would read as a loss. Something held, paid and valued in USD alone does not keep a 0 from the EUR row (agent): its place is stated, and with it the added total is the step's own.
+- **`value` on that row is 0 too** (agent): B.4 gives 0 to a currency with nothing in it, and value - cost = gain.
+- **`VALUED_ELSEWHERE`** (question 2, A) counts holdings as `VALUED_AT_COST` does, on the last day that has any, and names the commodities with the two currencies, the first three (an argument of a note is cut at 120 characters). It comes with `value` and with the gain. A step of `cost` alone has none: it reads no price (V-F1), and has no value to be taken beside the cost.
+- **A holding with lots in several currencies beside units without a cost is not named**: its price is the newest of all by rule, not for want of one.
+
 ## Retro
 - Build 110 min, fix 170 min, 2 verifier rounds, findings 4H/5M/7L. Cheaper gate: an oracle that lists, before it is written, the shapes its rule and the product's could both have wrong, and counts each. Process checks: privacy_scan 0 catch / 1 false positive (a long made-up number in a test, read as a card's), test_globals 1 catch / 0 false positive, test_error_model 1 catch / 0 false positive, test_one_price_lookup 1 catch / 0 false positive, test_lots_oracle's population 1 catch / 0 false positive, test_concept_counters 0 catch / 1 false positive

@@ -154,6 +154,9 @@ class MeasuredRows:
     """The commodities shown in themselves for want of a price and a cost, and the last day it is so."""
     at_cost: tuple[date, int] | None = None
     """How many holdings are valued at cost, and the last day it is so."""
+    elsewhere: tuple[date, int, tuple[tuple[str, str, str], ...]] | None = None
+    """How many holdings are valued in another currency than the one paid, for want of a price in it, each commodity
+    with the two, by name; and the last day it is so."""
 
 
 class BadAsk(Exception):
@@ -185,6 +188,8 @@ type Balances = Mapping[Group, tuple[Decimal, Decimal, int]]
 type Holding = tuple[str, str]
 """An account and a commodity it holds."""
 type Worths = Mapping[Group, Worth]
+type Heads = Mapping[Head, Sequence[Part]]
+"""What the accounts of each row hold."""
 
 
 def measured(
@@ -216,6 +221,7 @@ def measured(
         _columns(ask, rows.kinds), lines, cut, scheduled, excluded, len(rows.closed_left_out),
         None if rows.unpriced is None else (rows.unpriced[0], tuple(sorted(rows.unpriced[1]))),
         None if rows.at_cost is None else (rows.at_cost[0], len(rows.at_cost[1])),
+        None if rows.elsewhere is None else _named_elsewhere(*rows.elsewhere),
     )  # fmt: skip
 
 
@@ -319,6 +325,7 @@ class _Rows:
         self.waiting: _Waiting | None = None
         self.unpriced: tuple[date, set[str]] | None = None
         self.at_cost: tuple[date, set[tuple[str, str]]] | None = None
+        self.elsewhere: tuple[date, list[Part]] | None = None
         self.costs_alone = not {"value", "unrealized_gain"} & set(ask.measures)
         self.worked = 0
 
@@ -410,15 +417,17 @@ class _Rows:
         out: list[Found] = []
         left = iter(zip(periods, flows, strict=True))
 
-        def add(balances: Balances, worths: Worths, elsewhere: Collection[Group] = ()) -> bool:
-            """The next period's rows, up to one past the limit; whether the periods after it are wanted. `elsewhere`:
-            the groups of what is held then and valued in another currency then, so their cells are empty, not 0."""
+        zero = nothing()
+
+        def add(balances: Balances, worths: Worths, empty: Collection[Group] = ()) -> bool:
+            """The next period's rows, up to one past the limit; whether the periods after it are wanted. `empty`: the
+            groups the holdings have nothing in and that are no 0 all the same."""
             self.tick()
             period, flow = next(left)
             spoken = [group for group, one in worths.items() if _speaks(self.ask, one)]
             for group in self._ordered({*flow, *balances, *spoken, *kept}) if len(out) <= limit else ():
                 self._look()
-                one = worths.get(group, nothing() if group in worth and group not in elsewhere else None)
+                one = worths.get(group, None if group in empty else zero)
                 cells = self._cells(flow.get(group), balances.get(group), one)
                 if self.ask.keep_zeros or _unlike_zero(self.ask, cells, one):
                     out.append((period, group, tuple(self._written(cell) for cell in cells)))
@@ -426,15 +435,21 @@ class _Rows:
                         break
             return len(out) <= limit or bool(self.hidden)
 
+        turn = iter(flows)
+
+        def no_zeros(balances: Balances, worths: Worths, heads: Heads) -> set[Group]:
+            """Of the next period's groups with a flow or a balance and nothing of the holdings, those that are no 0."""
+            return {group for group in (*next(turn), *balances) if group not in worths and _no_zero(heads, group)}
+
         if self.ask.valued and self.ask.keep_zeros and periods:
-            waiting = self.waiting = _Waiting(self.ask, limit)
+            waiting = self.waiting = _Waiting(self.ask, limit, no_zeros)
             self._balances(periods, waiting.take)
             last = self._balance_day(periods[-1])
             worth |= waiting.groups | {group for group in self._posted_by(last) if self.market.is_money(group[-1])}
             kept |= worth
-            all(add(*figures, waiting.elsewhere(n)) for n, figures in enumerate(waiting.figures))
+            all(add(*figures, waiting.empty(n)) for n, figures in enumerate(waiting.figures))
         elif self.ask.held and periods:
-            self._balances(periods, add)
+            self._balances(periods, lambda b, w, heads: add(b, w, no_zeros(b, w, heads) if self.ask.valued else ()))
         else:
             all(add({}, {}) for _ in periods)
         return out[:limit], len(out) > limit
@@ -512,7 +527,7 @@ class _Rows:
             self.kinds = self._kinds(raw.values())
         self.held = {name: _shown(self.kinds, head) for name, head in raw.items()}
 
-    def _balances(self, periods: Sequence[Period | None], add: Callable[[Balances, Worths], bool]) -> None:
+    def _balances(self, periods: Sequence[Period | None], add: Callable[[Balances, Worths, Heads], bool]) -> None:
         """Gives `add`, for each period, what each group holds at the end of its day, what closed accounts hold of it,
         and how many of them hold something, and what it is worth, until it answers False. The running sums are read
         once, a period's at a time."""
@@ -535,7 +550,7 @@ class _Rows:
         if (failed := self.reader.held_over(self.needed, days, each, self.tick)) is not None:
             raise NoReading(failed)
 
-    def _held_by(self, held: Mapping[str, Sequence[HeldAt]], day: str) -> tuple[Balances, Worths]:
+    def _held_by(self, held: Mapping[str, Sequence[HeldAt]], day: str) -> tuple[Balances, Worths, Heads]:
         parts: dict[Head, list[Part]] = {}
         terms: dict[Group, list[Decimal]] = {}
         closed: dict[Group, list[Decimal]] = {}
@@ -564,11 +579,15 @@ class _Rows:
                 self.waiting.held([(self.held[part.account], part) for some in holds.values() for part in some])
             worths = self._worths(parts)
         if "balance" not in self.ask.measures:
-            return {}, worths
-        return {
-            group: (exact_sum(units), exact_sum(closed.get(group, ())), len(closed.get(group, ())))
-            for group, units in terms.items()
-        }, worths
+            return {}, worths, parts
+        return (
+            {
+                group: (exact_sum(units), exact_sum(closed.get(group, ())), len(closed.get(group, ())))
+                for group, units in terms.items()
+            },
+            worths,
+            parts,
+        )
 
     def _worths(self, parts: Mapping[Head, Sequence[Part]]) -> dict[Group, Worth]:
         out: dict[Group, Worth] = {}
@@ -600,6 +619,10 @@ class _Rows:
                 if self.unpriced is None or self.unpriced[0] != day:
                     self.unpriced = (day, set())
                 self.unpriced[1].add(part.commodity)
+            if part.elsewhere:
+                if self.elsewhere is None or self.elsewhere[0] != day:
+                    self.elsewhere = (day, [])
+                self.elsewhere[1].append(part)
 
     def _posted_by(self, day: date) -> set[Group]:
         """The groups with a posting of their own on or before `day`."""
@@ -684,6 +707,7 @@ class _Waiting:
 
     ask: Ask
     limit: int
+    no_zeros: Callable[[Balances, Worths, Heads], set[Group]]
     figures: list[tuple[Balances, Worths]] = field(default_factory=list[tuple[Balances, Worths]])
     groups: set[Group] = field(default_factory=set[Group])
     """Those a measure of holdings says something of in any period."""
@@ -691,6 +715,7 @@ class _Waiting:
     """What is held in each period, one set for as long as it stays the same."""
     ever: dict[Holding, set[Group]] = field(default_factory=dict[Holding, set[Group]])
     """The groups a holding was ever valued in; those it was paid in are there whenever it is held."""
+    empties: list[set[Group]] = field(default_factory=list[set[Group]])
     rows: int = 0
 
     def held(self, parts: Iterable[tuple[Head, Part]]) -> None:
@@ -703,17 +728,30 @@ class _Waiting:
         now = frozenset(seen)
         self.holds.append(self.holds[-1] if self.holds and self.holds[-1] == now else now)
 
-    def elsewhere(self, period: int) -> set[Group]:
-        """The groups of what is held in `period`, those of other periods too."""
-        return {group for one in self.holds[period] for group in self.ever[one]}
+    def empty(self, period: int) -> set[Group]:
+        """The groups of what is held in `period`, those of other periods too, and the period's own that are no 0."""
+        return self.empties[period] | {group for one in self.holds[period] for group in self.ever[one]}
 
-    def take(self, balances: Balances, worths: Worths) -> bool:
+    def take(self, balances: Balances, worths: Worths, heads: Heads) -> bool:
         spoken = {group for group, one in worths.items() if _speaks(self.ask, one)}
         self.groups |= spoken
         if self.rows <= self.limit:
             self.figures.append((balances, worths))
+            self.empties.append(self.no_zeros(balances, worths, heads))
             self.rows += len(spoken | balances.keys())
         return True
+
+
+def _no_zero(heads: Heads, group: Group) -> bool:
+    """Whether a row in whose currency the holdings have nothing is still no row of zeros: it is of a commodity held, or
+    something held beside it has an unknown cost or is valued in another currency than it was paid in."""
+    account, kind, facts, code = group
+    return any(part.commodity == code or not part.in_its_place for part in heads.get((account, kind, facts), ()))
+
+
+def _named_elsewhere(day: date, parts: Sequence[Part]) -> tuple[date, int, tuple[tuple[str, str, str], ...]]:
+    holdings = {(part.account, part.commodity) for part in parts}
+    return day, len(holdings), tuple(sorted({(part.commodity, part.paid_in[0], part.currency) for part in parts}))
 
 
 def _speaks(ask: Ask, one: Worth) -> bool:
