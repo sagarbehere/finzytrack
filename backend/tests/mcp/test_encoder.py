@@ -110,6 +110,12 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
     "metadata_vocabulary": {"workspace": K},
     "reconcile_status": {"workspace": K},
+    "reconcile_check_draft": {  # S2009
+        "workspace": K,
+        "account": "Expenses:Food",
+        "day_end": "2026-01-02",
+        "amounts": [{"number": "10.5", "commodity": "EUR"}],
+    },
     "investments_holdings": {"workspace": K, "as_of": "2026-12-31"},  # S3001
     "investments_layouts": {"workspace": K, "kind": "broker"},  # S3003
     "investments_get": {"workspace": K, "commodity": "VTI", "as_of": "2026-12-31"},  # S3001
@@ -206,7 +212,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 48 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 49 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -952,8 +958,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
     # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
-    # S3003: investments_layouts
-    assert len(listed.tools) == 48
+    # S3003: investments_layouts; S2009: reconcile_check_draft
+    assert len(listed.tools) == 49
 
 
 def test_tool_results_are_mcp_models() -> None:

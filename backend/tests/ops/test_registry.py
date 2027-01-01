@@ -406,6 +406,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.check_draft",  # S2009
         "reconcile.propose_check",
         "reconcile.propose_check_delete",  # S2006
         "reconcile.propose_check_edit",  # S2006

@@ -275,8 +275,8 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     # S2513: dashboard_themes_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
     # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
-    # S3003: investments_layouts
-    assert len(offered) == 48
+    # S3003: investments_layouts; S2009: reconcile_check_draft
+    assert len(offered) == 49
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     # S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too

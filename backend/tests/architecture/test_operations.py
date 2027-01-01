@@ -153,6 +153,7 @@ OPERATIONS = [
     "metadata.vocabulary",
     "query.schema",
     "query.sql",
+    "reconcile.check_draft",  # S2009
     "reconcile.propose_check",
     "reconcile.propose_check_delete",  # S2006
     "reconcile.propose_check_edit",  # S2006
@@ -241,6 +242,7 @@ def test_the_lists_are_the_registrys() -> None:
         "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.check_draft",  # S2009
         "reconcile.propose_check",
         "reconcile.propose_check_delete",  # S2006
         "reconcile.propose_check_edit",  # S2006
@@ -335,6 +337,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.check_draft",  # S2009
         "reconcile.propose_check",
         "reconcile.propose_check_delete",  # S2006
         "reconcile.propose_check_edit",  # S2006

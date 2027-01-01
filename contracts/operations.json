@@ -18497,7 +18497,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "What a balance check would say before it is recorded: per commodity, the account's balance (with its sub-accounts, pending lines counted) at the end of a day, a typed amount as it would be written and the change the ledger needs to agree with it (the check less the ledger), the account's previous check, the pending lines, and whether a pad is offered. Writes nothing and keeps no plan; reconcile_propose_check records the check.\nUse for: see what a balance check would say before recording it: the account's balance at the end of a day, what the ledger needs to agree with a statement's figure, the previous check, pending lines, whether a pad is offered.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+      "description": "What a balance check would say before it is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and the change the ledger needs to agree, the previous check and the pending lines; and whether a pad is offered. Writes nothing.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
     },
     {
       "name": "reconcile.propose_check",

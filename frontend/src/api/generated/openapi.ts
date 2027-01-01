@@ -962,7 +962,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What a balance check would say before it is recorded: per commodity, the account's balance (with its sub-accounts, pending lines counted) at the end of a day, a typed amount as it would be written and the change the ledger needs to agree with it (the check less the ledger), the account's previous check, the pending lines, and whether a pad is offered. Writes nothing and keeps no plan; reconcile_propose_check records the check. */
+        /** What a balance check would say before it is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and the change the ledger needs to agree, the previous check and the pending lines; and whether a pad is offered. Writes nothing. */
         post: operations["reconcile_check_draft"];
         delete?: never;
         options?: never;

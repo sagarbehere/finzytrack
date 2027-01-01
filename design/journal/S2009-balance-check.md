@@ -74,4 +74,5 @@ The scope given (UI2b's balance-check part) is two mechanisms (PROCESS.md §3.1 
 - Self-mutation (`scripts/mutants.py`, plan in the session scratchpad; the command asserts `app` is imported from the run's copy, IMP-0128): 24 mutants on `app/domain/agreement.py`, `listing.draft_rows` and `app/accounts/check_draft.py`; 21 killed at once, 3 survived and each got a test: `zero-keeps-sign` (`gap(0.00, "-0")`, in `test_zero_needs_no_sign`), `pending-before-day` (a pending line of the day itself, in `test_the_pending_lines_on_or_before_the_day`), `order-check-off` (`test_a_mirror_whose_postings_are_not_in_date_order_is_never_cut_by_date`); rerun: 3 of 3 killed.
 - Population: none claimed.
 - New regexes: none.
+- Inventories updated for the new operation (the registry, MCP level and tool lists, 48 → 49 tools; `reconcile_check_draft` answered live in `test_every_agents_answer_conforms_to_its_tools_output_schema`); its tool description kept under the 600-character bound.
 - Concept counter: one reviewed site added, `app.domain.agreement.pending_lines` (`balance-check`: a zero net left out, no verdict), with its reason.

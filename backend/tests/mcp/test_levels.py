@@ -55,6 +55,7 @@ QUERIES: frozenset[str] = frozenset(
         "ledger.errors",
         "metadata.vocabulary",  # lane/accounts S0327
         "query.schema",
+        "reconcile.check_draft",  # S2009: a query
         "reconcile.status",  # lane/accounts S0328
         "query.sql",
         "transactions.drafts.get",  # S1012
