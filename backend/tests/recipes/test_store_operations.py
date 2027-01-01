@@ -402,6 +402,24 @@ def test_a_lists_sql_checks_end_after_their_time_and_the_next_list_goes_on(
     assert len(started) == 3  # kept
 
 
+@pytest.mark.parametrize(("op", "own"), [("dashboards.get", 0), ("dashboards.validate", 1)])
+def test_the_files_checks_of_a_get_and_a_validate_end_after_their_time(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, op: str, own: int
+) -> None:
+    """Of two files with one id, both are checked to choose. Must not pass: either checked past the call's time. The
+    recipe `validate` is asked about has the time of one check besides (`own`)."""
+    started = record_children(monkeypatch)
+    for name in ("travel.json", "z.json"):
+        rig.write(name, {**costing_sql("travel"), "title": name})
+    with monkeypatch.context() as short:
+        short.setattr(operations, "CHECKS_S", 0.0)
+        r = rig.call(op, {"id": "travel"})
+    assert r.status_code == 200, r.text
+    assert len(started) == own
+    assert [i["code"] for i in body(r)["data"]["issues"]] == ["SQL_UNCHECKED"] * (1 - own)
+    assert body(rig.call(op, {"id": "travel"}))["data"]["issues"] == []  # with its time, each is checked
+
+
 def test_a_list_whose_client_left_checks_no_further_file(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """Over HTTP. Must not pass: a list that works on through the folder for a window that is gone."""
     for i in range(20):

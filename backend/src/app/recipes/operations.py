@@ -179,7 +179,9 @@ def issue_out(found: Issue) -> RecipeIssue:
 
 CHECKS_S: Final = 30.0
 """The seconds all the SQL checks of the workspace's files may take in one `list`, `get` or `validate`. What is not
-reached by then is `SQL_UNCHECKED` and not kept, so the next call checks it; what was checked is kept."""
+reached by then is `SQL_UNCHECKED` and not kept; a check that ended is kept, so the next call goes further. Stated limit
+(BL-2547): statements that run out of time at every check are asked first again at every call, and when they take all of
+it a file after them is never reached. The recipe `validate` is asked about has its own 10 seconds besides."""
 
 
 def _checks(ctx: OpContext, stopped: Callable[[], bool]) -> SqlChildren:
