@@ -7,7 +7,8 @@
 //   1, V7); Part A's words (fix round 1, V6); ⌘Z the last step, R2-D17's words with none;
 // - Show changes and Show draft only (the bar's toggles); the draft rows these filters do not select, counted from
 //   the server's answer (`transactions.of_targets`, R2-D8: never from the loaded pages), and Show draft only drawing
-//   exactly that answer's transactions.
+//   exactly that answer's transactions;
+// - S1073 (R2-D11, BL-1164): the bar's promotion line from `changes.save_guard`'s facts (`promotion.ts`).
 import { useQuery } from '@tanstack/vue-query'
 import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 
@@ -32,10 +33,12 @@ import {
 } from './draft/edits'
 import { hiddenCount } from './draft/saveWords'
 import { useDraftSave } from './draft/useDraftSave'
+import { promotionNotice } from './promotion'
 import { closedMark, draftTargets, lockedRows, rowMaker } from './rows'
 import { blockId } from './view'
 
 const OF_TARGETS = '/api/w/{ws}/ops/transactions.of_targets' as const
+const SAVE_GUARD = '/api/w/{ws}/ops/changes.save_guard' as const
 
 /** What the page's table offers the draft's menu items. */
 interface TableFocus {
@@ -110,6 +113,16 @@ export function usePageDraft(
       if (n === 0) draftOnly.value = false
     },
   )
+
+  // S1073 (R2-D11, BL-1164): the save guard's facts, read once per workspace (they change only with a new build or a
+  // test-copy mark); the bar's line from them and the draft's steps (`promotion.ts`)
+  const guard = useQuery({
+    queryKey: ['changes.save_guard', ws],
+    queryFn: async () => (await api.get(SAVE_GUARD, { path: { ws } })).data,
+    staleTime: Infinity,
+    meta: { errors: 'state' as const },
+  })
+  const notice = computed(() => promotionNotice(guard.data.value, draft.value.steps))
 
   const items = computed(() =>
     draftOnly.value ? (ofTargets.data.value?.items ?? []).map((i) => i.transaction) : (page.listed.value ?? []),
@@ -265,6 +278,7 @@ export function usePageDraft(
 
   return {
     draftSave,
+    notice,
     showChanges,
     draftOnly,
     items,

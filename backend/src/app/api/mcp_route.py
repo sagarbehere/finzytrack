@@ -10,7 +10,9 @@ work runs (so the bridge can tell a working app from a silent peer without a lim
 bytes (none for a notification), a line break and `Callers.answer_signature` over the call's nonce and challenge
 (which the gate left in the scope, `AGENT_EXCHANGE_KEY`). The signature is computed on a worker thread (an answer can
 be about 13 MB); the loop only awaits. A client that leaves stops the stream; its call's run goes on to its end (the
-server's bound counts work). Never SSE.
+server's bound counts work), and a read that declares `Op.stops_when_left` is told, so it ends its work itself (S2520,
+B-core BC6c): what it is told is that the response is over (`_Answer`) while the answer was not there yet, however the
+response ended, so nobody can get it; never that the client is slow. Never SSE.
 
 The client's name is taken from `X-FT-Client` as claimed (T6): one header of 1 to 100 printable ASCII characters,
 else none. It is never logged here, and since S1006 (K1c) it is only the key's "last seen as": the caller of an
@@ -33,11 +35,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any, cast
+from typing import Any, cast, override
 
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from app.api.callers import AGENT_EXCHANGE_KEY, AGENT_KEY_SCOPE, AGENT_PATH, CALLER_KEY, CLIENT_HEADER, Callers
 from app.api.envelope import context_of
@@ -91,7 +94,10 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
             save.add_done_callback(_read_outcome)
         dispatcher = Dispatcher(ops, ctx.container, run_in_threadpool, strict=strict)
         body = await request.body()
-        work = asyncio.ensure_future(server.handle(body, caller, dispatcher, ctx.container.app_version, key=key))
+        over = asyncio.Event()
+        work = asyncio.ensure_future(
+            server.handle(body, caller, dispatcher, ctx.container.app_version, key=key, left=over.is_set)
+        )
         work.add_done_callback(_read_outcome)
 
         async def streamed() -> AsyncIterator[bytes]:
@@ -105,9 +111,25 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
             yield answer  # never copied on the loop (an answer can be about 13 MB)
             yield b"\n" + signature.encode()
 
-        return StreamingResponse(streamed(), media_type="application/octet-stream")
+        return _Answer(streamed(), over)
 
     return router
+
+
+class _Answer(StreamingResponse):
+    """The streamed answer, which says when it is over: sent whole, or stopped because the client left (also before its
+    first byte, when the stream itself never starts)."""
+
+    def __init__(self, content: AsyncIterator[bytes], over: asyncio.Event) -> None:
+        super().__init__(content, media_type="application/octet-stream")
+        self._over = over
+
+    @override
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._over.set()
 
 
 def _read_outcome(work: asyncio.Future[Any]) -> None:

@@ -12,9 +12,10 @@ Save anyway (its new errors, ADR-0067); the edge gives that class two statuses, 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Final
 
 
 class ErrorClass(StrEnum):
@@ -33,6 +34,17 @@ class Issue:
 
     path: str
     message: str
+
+
+MAX_PART: Final = 100
+"""The characters of one part of an issue's place: longer than any field's name of ours."""
+
+
+def pointer(parts: Iterable[object]) -> str:
+    """The JSON Pointer of `parts`, each cut to `MAX_PART` characters with an ellipsis: a part can be a key the caller
+    sent, of any length, which its own error then repeats (S2520 RT-3)."""
+    said = (part if len(part) <= MAX_PART else part[: MAX_PART - 1] + "…" for part in map(str, parts))
+    return "/" + "/".join(part.replace("~", "~0").replace("/", "~1") for part in said)
 
 
 class DomainError(Exception):

@@ -1,0 +1,28 @@
+; Lots oracle (S3000): the ledger's default booking method by option, no method on the account. Synthetic (INV-23).
+option "title" "Lots oracle: default method"
+option "operating_currency" "INR"
+option "booking_method" "FIFO"
+
+2023-01-01 open Assets:Folio:Cash INR
+2023-01-01 open Assets:Folio:Fund
+2023-01-01 open Income:Gains INR
+2023-01-01 open Equity:Opening INR
+
+2023-01-02 * "Money in"
+  Assets:Folio:Cash   500000.00 INR
+  Equity:Opening
+2023-01-10 * "Buy units"
+  Assets:Folio:Fund   100.123 FUND {45.6789 INR}
+  Assets:Folio:Cash  -4573.4785 INR
+  Equity:Opening
+2023-06-10 * "Buy units"
+  Assets:Folio:Fund   200.5 FUND {50.10 INR}
+  Assets:Folio:Cash
+2023-12-10 * "Redeem units"
+  Assets:Folio:Fund  -150.623 FUND {} @ 55.00 INR
+  Assets:Folio:Cash   8284.265 INR
+  Income:Gains
+2024-01-10 * "Redeem every unit"
+  Assets:Folio:Fund  -150.000 FUND {} @ 56.00 INR
+  Assets:Folio:Cash   8400.00 INR
+  Income:Gains

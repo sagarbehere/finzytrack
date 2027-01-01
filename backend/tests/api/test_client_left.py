@@ -27,7 +27,7 @@ from app.ops.registry import Registry
 from app.platform.errors import ErrorCode
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
-from tests.api.served_support import DEADLINE, answer, ask, served
+from tests.api.served_support import DEADLINE, answer, ask, ask_as_agent, served
 from tests.api.support import FakeContainer, FixedAccess, client, create_app
 from tests.mirror.apart_support import wait_until
 from tests.ops.dispatcher_support import Everyone
@@ -58,7 +58,7 @@ class Work:
         self.inside, self.go = threading.Semaphore(0), threading.Event()
         self.read_ended: list[str] = []
         self.written: list[int] = []
-        self.container = FakeContainer(FixedAccess(Open(K)))
+        self.container = FakeContainer(FixedAccess(Open(K)), agents=True)
         self.container.containers[K] = WorkspaceContainer(K, str(tmp), GenerationFloors(Everyone()))
         ops = (
             query(
@@ -255,3 +255,43 @@ def test_the_watch_hides_no_error_of_the_call_and_leaves_no_task() -> None:
         return len(asyncio.all_tasks())
 
     assert asyncio.run(go()) == 1  # this one
+
+
+# -- an AI app (S2520, B-core BC6c): its call is shielded, and only a read that declares it is told --------------------
+
+
+def test_S2520_a_read_that_declares_it_is_told_that_its_AI_app_left(tmp_path: Path) -> None:
+    work = Work(tmp_path)
+    with served(work.app) as address:
+        with socket.create_connection(address, timeout=DEADLINE) as client:
+            ask_as_agent(client, "test_read", {"workspace": K})
+            assert work.inside.acquire(timeout=DEADLINE)
+            assert work.read_ended == []
+        assert wait_until(lambda: work.read_ended == ["left"])
+
+
+def test_S2520_a_write_whose_AI_app_left_is_completed(tmp_path: Path) -> None:
+    """Must not pass: a write stopped, or never run to its end, because its AI app went away."""
+    work = Work(tmp_path)
+    with served(work.app) as address:
+        with socket.create_connection(address, timeout=DEADLINE) as client:
+            ask_as_agent(client, "test_write", {"workspace": K, "request_id": RID})
+            assert work.inside.acquire(timeout=DEADLINE)
+        with socket.create_connection(address, timeout=DEADLINE) as other:  # a later one is told: the close is known
+            ask_as_agent(other, "test_read", {"workspace": K})
+            assert work.inside.acquire(timeout=DEADLINE)
+        assert wait_until(lambda: work.read_ended == ["left"])
+        assert work.written == []
+        work.go.set()
+        assert wait_until(lambda: work.written == [1])
+
+
+def test_S2520_an_AI_app_that_waits_is_never_taken_for_one_that_left(tmp_path: Path) -> None:
+    """Must not pass: a slow answer, with nothing said on the connection, read as a client that left."""
+    work = Work(tmp_path)
+    with served(work.app) as address, socket.create_connection(address, timeout=DEADLINE) as client:
+        ask_as_agent(client, "test_read", {"workspace": K})
+        assert work.inside.acquire(timeout=DEADLINE)
+        assert not wait_until(lambda: bool(work.read_ended), 1.0)
+        work.go.set()
+        assert wait_until(lambda: work.read_ended == ["let go"])

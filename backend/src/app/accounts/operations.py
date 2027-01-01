@@ -15,7 +15,7 @@ The order is the name's first `NAME_KEY_CHARS` characters, then the row (`app.mi
 bounded however long a name is.
 
 - **`accounts.balances`** (ledger, query; Full weight: money; S0324, A-accounts AC1b): the same names in the same
-  order and pages, each with its figure per commodity (`app.accounts.balances`): Assets, Liabilities and Equity (and
+  order and pages, each with its figure per commodity (`app.domain.balances`): Assets, Liabilities and Equity (and
   an account of no known kind) the balance at the end of `as_of`; Income and Expenses the total from `period_from`
   (from the first posting without one) to `as_of`, both days included; with the cleared and pending parts, the
   account's own part when it has sub-accounts, the money in closed accounts below it (closed now: a `close` at any
@@ -32,9 +32,8 @@ from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.accounts import balances
 from app.builders.balance import day_before
-from app.domain import account_keys
+from app.domain import account_keys, balances
 from app.domain.accounts import KINDS, RECONCILED_KINDS
 from app.domain.money import plain
 from app.domain.text import UntrustedText

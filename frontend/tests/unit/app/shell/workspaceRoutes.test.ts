@@ -59,7 +59,7 @@ async function answer(label: string): Promise<void> {
 const navLinks = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Main"] a')]
 
 /** The reads of the pages these tests open only to check where they land (Transactions, Import); never looked at. */
-const PAGE_READS = ['accounts.list', 'transactions.list', 'transactions.totals'].map(
+const PAGE_READS = ['accounts.list', 'transactions.list', 'transactions.totals', 'changes.save_guard'].map(
   (op) => `GET /api/w/${A}/ops/${op}`,
 )
 

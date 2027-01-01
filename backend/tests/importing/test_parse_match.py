@@ -145,6 +145,7 @@ def test_each_line_lists_its_ledger_candidates_before_it_is_staged(rig: SessionR
         "strongest": "identical",
         "total": 1,
         "total_exact": True,
+        "kinds": ["same_bank_id"],
         "candidates": [
             {
                 "against": "ledger",

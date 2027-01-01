@@ -230,6 +230,7 @@ VALIDATE = Op(
     run=validate,
     transport="post",
     use_for=("dashboards.check",),
+    not_for=("dashboards.figures",),
 )
 
 # -- dashboards.catalog ------------------------------------------------------------------------------------------------
@@ -526,6 +527,7 @@ GET = Op(
     errors=(ErrorCode.DASHBOARD_UNKNOWN, ErrorCode.NOT_SHIPPED, ErrorCode.TOO_MANY_DASHBOARDS),
     run=get_dashboard,
     use_for=("dashboards.read",),
+    not_for=("dashboards.figures",),
 )
 
 # -- dashboard_themes.list (S2513, BC18) -------------------------------------------------------------------------------

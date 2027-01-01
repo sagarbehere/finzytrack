@@ -42,12 +42,16 @@ QUERIES: frozenset[str] = frozenset(
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2520
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500 (lane/import; placed at its merge of next, S1504)
         "import.drafts.totals",  # S1517
         "import.sessions.get",
         "import.sessions.list",
+        "investments.get",  # S3001
+        "investments.holdings",  # S3001
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",  # lane/accounts S0327
         "query.schema",
@@ -66,6 +70,7 @@ CHANGES: frozenset[str] = frozenset(
         "changes.apply",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "import.add_blank",  # S1526
         "import.drafts.update",  # S1516
         "import.parse_file",  # S1500: a stage (S1504)
         "import.sessions.discard",

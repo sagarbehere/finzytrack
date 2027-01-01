@@ -70,7 +70,7 @@
     while the list reads.
 - Dependencies added: none (Lucide `History` is in `@lucide/vue` 1.55.0).
 - Open questions: none (the design answers them; deviations are Decisions below).
-- Base: 1facfe4fdde724d0343cad81e76438eb820f9828. Tests first: the new and changed unit tests run against the base's
+- Base: `1facfe4fdde724d0343cad81e76438eb820f9828`. Tests first: the new and changed unit tests run against the base's
   `frontend/` (a `git archive` copy with this slice's test files): 29 fail in 12 files (the three new feature files
   cannot load their modules; ledgerVersions 3, dates 7, groups 1, dataTable 1, the shell and switch tests 17 on ⌘7 and
   the nine pages); `pages.test.ts`'s change is a fixture's new field only. The e2e changes need the built page.

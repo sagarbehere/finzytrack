@@ -319,6 +319,83 @@ def test_the_answers_bytes_are_counted_for_each_card(path: Path) -> None:
     assert total <= budget
 
 
+def test_no_cell_is_written_that_the_answer_has_no_room_for(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2520 RT-2: many functions over one step share its numbers, and each number is a long text once it is written.
+    Must not pass: a frame written in full for a card that has room for a part of it, or for none; or kept for it."""
+    written = 0
+    real = run_module._written  # pyright: ignore[reportPrivateUsage]
+
+    def counted(cell: Any) -> Any:
+        nonlocal written
+        written += 1
+        return real(cell)
+
+    monkeypatch.setattr(run_module, "_written", counted)
+    held: list[int] = []
+    real_card = run_module._Answer.card  # pyright: ignore[reportPrivateUsage]
+
+    def carded(self: Any, *args: Any) -> Any:
+        found = real_card(self, *args)
+        held.append(sum(len(wire.rows) for wire in self.wires.values()))
+        return found
+
+    monkeypatch.setattr(run_module._Answer, "card", carded)  # pyright: ignore[reportPrivateUsage]
+    doc = board(
+        *(card(f"c{i}", fn("f", "sortBy", "s", field="x", order="desc" if i % 2 else "asc")) for i in range(20)),
+        steps=[sql("s", rows(1000, "x * 1.2345678901234e-300"))],
+    )
+    whole = ran(path, doc, widgets=frozenset({"c0"})).cards[0]
+    each = len(json.dumps(whole.rows, separators=(",", ":")).encode())
+    written = 0
+    held.clear()
+    cards = ran(path, doc, RunLimits(answer_bytes=(each * 5 // 2) * 8 // 7)).cards
+    sent = [len(one.rows) for one in cards]
+    assert sent[:2] == [1000, 1000]
+    assert 400 < sent[2] < 500
+    assert {one.status for one in cards[3:]} == {"error"}
+    assert written <= sum(sent) + len(cards)  # one row more a card: the one that did not fit
+    assert max(held) <= sum(sent) + 1
+
+
+def test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S2520 R2-4. Must not pass: rows past the room by what the columns' names take; or a shared step written again
+    for each card."""
+    written: list[Any] = []
+    rooms: list[int] = []
+    real = run_module._written  # pyright: ignore[reportPrivateUsage]
+    real_card = run_module._Answer.card  # pyright: ignore[reportPrivateUsage]
+
+    def counted(cell: Any) -> Any:
+        written.append(cell)
+        return real(cell)
+
+    def carded(self: Any, *args: Any) -> Any:
+        rooms.append(self.room)
+        return real_card(self, *args)
+
+    monkeypatch.setattr(run_module, "_written", counted)
+    monkeypatch.setattr(run_module._Answer, "card", carded)  # pyright: ignore[reportPrivateUsage]
+    doc = board(*(card(f"c{i}", output="s") for i in range(5)), steps=[sql("s", rows(200))])
+    cards = ran(path, doc, RunLimits(answer_bytes=5000)).cards
+    head = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    room = rooms[0]
+    expected: list[int] = []
+    for _ in cards:
+        left = room - head
+        fits = 0
+        while fits < 200 and left >= (size := len(json.dumps([str(fits + 1)])) + 1):
+            left -= size
+            fits += 1
+        expected.append(fits)
+        room = left if fits else room
+    assert [len(one.rows) for one in cards] == expected
+    assert expected[:2] == [200, 200]
+    assert 0 < expected[2] < 200
+    assert len(written) == 200
+
+
 def test_a_cards_issues_are_listed_up_to_their_limit_and_all_counted(path: Path) -> None:
     columns = {f"c{i}": "number" for i in range(30)}
     text = "SELECT " + ", ".join(f"'x' AS c{i}" for i in range(30))

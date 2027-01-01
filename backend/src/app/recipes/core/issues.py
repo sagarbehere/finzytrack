@@ -85,6 +85,8 @@ class Code(StrEnum):
     SHAPE = "SHAPE"
     RUN_TIMEOUT = "RUN_TIMEOUT"
     ROWS_CAPPED = "ROWS_CAPPED"
+    LEDGER_ERRORS = "LEDGER_ERRORS"
+    STALE = "STALE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +289,22 @@ def spec_for(code: Code) -> CodeSpec:
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])
             return CodeSpec(code, "warning", "Showing the first {rows} rows of more.", "Narrow the filters to see all.")
+        case Code.LEDGER_ERRORS:
+            # S2520 (BC6c, BL-2521; Part A 1): for an AI app, which has no notice band
+            return CodeSpec(
+                code,
+                "warning",
+                "The ledger has errors ({count}), so figures may be missing or wrong.",
+                "Read the errors (ledger_errors) and tell the user.",
+            )
+        case Code.STALE:
+            # S2520 (BC6c, BL-2521; Part A 1): said only when the published ledger is no longer the one that was read
+            return CodeSpec(
+                code,
+                "warning",
+                "The ledger changed while this ran: these figures are from before the change.",
+                "Run it again.",
+            )
 
 
 @dataclass(frozen=True, slots=True)

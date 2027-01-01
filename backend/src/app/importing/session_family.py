@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from typing import Final
 
-from app.importing.core.session import CHART, FOLDER, fold_draft
+from app.importing.core.session import CHART, FOLDER, fold_draft, makes_draft
 from app.platform.sessions import Family
 
 __all__ = ["FAMILY"]
 
-FAMILY: Final = Family(name="import", folder=FOLDER, chart=CHART, fold=fold_draft)
-"""Import's family: its folder, statechart and fold (`app.platform.sessions.Family`)."""
+FAMILY: Final = Family(name="import", folder=FOLDER, chart=CHART, fold=fold_draft, makes=makes_draft)
+"""Import's family: its folder, statechart, fold and which edit adds a line by hand (`app.platform.sessions.Family`)."""

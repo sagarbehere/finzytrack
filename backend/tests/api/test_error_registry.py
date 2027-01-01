@@ -177,6 +177,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "WIDGET_UNKNOWN": ErrorClass.NOT_FOUND,
         "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
         "RUN_DEADLINE": ErrorClass.INVALID,
+        "ANSWER_TOO_LARGE": ErrorClass.INVALID,  # S2520: an AI app's dashboards.run
         "RUN_BUSY": ErrorClass.UNAVAILABLE,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
@@ -236,6 +237,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SESSION_STALE": ErrorClass.CONFLICT,  # S1516: the import changed since it was read
         "IMPORT_LINE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1516: a line id the import does not hold
         "SEVERAL_CATEGORIES": ErrorClass.INVALID,  # S1516: which posting is meant is not guessed
+        "DRAFT_FIELD_READ_ONLY": ErrorClass.INVALID,  # S1526: a statement's own words of a line are never edited
         "SIGN_CONTRADICTS_BALANCE": ErrorClass.INVALID,  # S1518: the sign an AI app gave against its statement's words
         "SOURCE_COMPLETE": ErrorClass.CONFLICT,  # S1518: a statement whose last batch came takes no more rows
         "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told

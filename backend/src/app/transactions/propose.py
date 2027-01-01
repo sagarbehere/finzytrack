@@ -3,9 +3,9 @@
 from the same declaration, an MCP tool).
 
 - **`transactions.propose_changes`** (propose): steps (`app.transactions.steps`), sent inline or staged in the
-  caller's draft (`{draft_id, expected_revision}`), planned as **one** `txn.batch` plan and answered as a `Proposal`
-  (`BatchProposal`); nothing is written (INV-13), only `changes.apply` naming the plan saves it. In order, on the one
-  generation the call pins (`OpContext.read()`):
+  caller's draft (`{draft_id, expected_revision}`), planned as **one** plan (`txn.batch`'s, or `txn.add`'s for a
+  single new transaction, step 5) and answered as a `Proposal` (`BatchProposal`); nothing is written (INV-13), only
+  `changes.apply` naming the plan saves it. In order, on the one generation the call pins (`OpContext.read()`):
   1. **The draft** (when named), in the draft's turn of the app's queue map (so a stage of it waits; R2-T23: a caller
      that leaves does not stop it): read whole with the draft family's fold (`drafts.steps_of`: a damaged or newer
      draft is refused whole, `DRAFT_UNREADABLE`, `DRAFT_NEWER`), at `expected_revision` (else `DRAFT_STALE
@@ -24,9 +24,12 @@ from the same declaration, an MCP tool).
   3. **The fold** (`app.transactions.fold`): the steps in order into the engine's request, or its refusals.
   4. **The accounts** (INV-15): every account the request posts to is declared (`app.ops.declared`, the one check every
      propose calls), else `ACCOUNT_UNKNOWN {accounts}`.
-  5. **The plan**: the engine's `txn.batch` preview of the request on that generation (an AI caller's takes the AI
-     preview slot first, else `BUSY`; a publish in between is `WORKSPACE_NOT_READY`), with the reconciled-balance
-     guard (S0239) and the summary and review reasons bound into its hash.
+  5. **The plan**: the engine's preview of the request on that generation, by `txn.batch`, or by the promoted
+     `txn.add` when the request is exactly one new transaction `txn.add` takes (S1073, the owner's Q1 of 2026-12-30;
+     `app.transactions.single_add`: the same builder, so the same bytes; the draft's proposed state and the settle
+     cover its plan by id as any other). An AI caller's takes the AI preview slot first, else `BUSY`; a publish in
+     between is `WORKSPACE_NOT_READY`; the reconciled-balance guard (S0239) runs, and the summary and review reasons
+     are bound into its hash.
   6. **The draft after the plan**: the window's draft is `proposed` with the plan's id (B.2.3 "The lifetime rule"; the
      record names the revision read, so a stage between makes it `DRAFT_STALE` and the plan is never told: it
      expires unused); an AI app's draft is dropped (B.2.2 "Release": "an agent's draft is dropped at its propose's
@@ -83,6 +86,7 @@ from app.transactions.drafts import FAMILY, NAME, DraftDamaged, DraftNewer, step
 from app.transactions.fold import Folded, TargetKey, fold
 from app.transactions.moves import TargetMove, moves
 from app.transactions.operations import TransactionBlock, block
+from app.transactions.single_add import as_add
 from app.transactions.steps import (
     MAX_INT,
     AppendText,
@@ -102,6 +106,8 @@ from app.workspaces.queues import session_key
 __all__ = ["OPERATIONS", "BatchProposal", "TransactionDetail", "describe"]
 
 MUTATOR: Final = "txn.batch"
+ADD_MUTATOR: Final = "txn.add"
+"""S1073 (`app.transactions.single_add`): the writer of a request that is exactly one new transaction it takes."""
 CHANGES: Final = "transactions.propose_changes"
 EDIT: Final = "transactions.propose_edit"
 DELETE: Final = "transactions.propose_delete"
@@ -307,10 +313,11 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         review_reasons=tuple((r.kind, r.count) for r in reasons),
     )
     reader = pinned.reader
+    single = as_add(folded.request)  # S1073: one new transaction txn.add takes is planned with it (`single_add`)
     kept = ctx.ws.preview(
         generation,
-        MUTATOR,
-        folded.request,
+        MUTATOR if single is None else ADD_MUTATOR,
+        folded.request if single is None else single,
         ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)

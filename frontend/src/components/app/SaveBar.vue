@@ -7,7 +7,8 @@
 // Show changes (when the page offers it), Discard…, Review… and Save with its keys ("Save 42 transactions ⌘S", the
 // label the page gives). One status line under it ("Saving…", "Checking the last save…", the unknown outcome's words,
 // R2-D21) with an optional action (Open in Activity). A control that cannot act now is disabled with its reason said
-// on screen (never hover-only, R2-D26) and named by `aria-describedby`.
+// on screen (never hover-only, R2-D26) and named by `aria-describedby`. S1073: an optional line about the whole draft
+// (`notice`, R2-D11's "cannot be saved to this ledger yet"), under the draft's line.
 import { computed, useId } from 'vue'
 
 import { Button } from '../ui/button'
@@ -46,6 +47,8 @@ const props = withDefaults(
     showChanges?: boolean | undefined
     /** S1067 (A-transactions R2-D8): Show draft only's state; undefined: not offered now (no draft row is hidden). */
     draftOnly?: boolean | undefined
+    /** S1073 (A-transactions R2-D11): a line the page says about the whole draft, under the draft's line; or null. */
+    notice?: string | null
   }>(),
   {
     name: 'Draft',
@@ -57,6 +60,7 @@ const props = withDefaults(
     action: null,
     showChanges: undefined,
     draftOnly: undefined,
+    notice: null,
   },
 )
 const emit = defineEmits<{
@@ -185,6 +189,7 @@ function act(reason: string | null, run: () => void): void {
         </Button>
       </span>
     </div>
+    <p v-if="props.notice !== null" data-slot="notice" class="text-muted-foreground">{{ props.notice }}</p>
     <div v-if="props.status !== null || reasons.length > 0" class="flex flex-wrap items-center gap-2">
       <p
         v-if="props.status !== null"
