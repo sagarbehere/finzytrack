@@ -307,5 +307,5 @@ def test_a_sort_and_a_pivot_start_with_the_ledgers_default_currency(tmp_path: Pa
         assert [row[0].removeprefix("Assets:") for row in table(every)] == expected.split()
         assert table(one) == table(every)[:2]
         assert turned["issues"] == []
-        lines = [line["key"].removeprefix("Assets:") for line in turned["frame"]["pivot"]["lines"]]
+        lines = [line["key"].removeprefix("Assets:") for line in turned["frame"]["pivot"]["rows"]]
         assert lines == expected.split()

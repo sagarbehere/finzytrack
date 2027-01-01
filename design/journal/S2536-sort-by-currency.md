@@ -56,4 +56,4 @@
 - Not run: CI, Windows and macOS (pyright covers their types).
 
 ## Retro
-- Build 60 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: none needed. Process checks: none fired.
+- Build 110 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the full suite (50 min) found a wrong key in this slice's own new test, which running that one file after its last edit finds in 15 s. Process checks: none fired.
