@@ -180,15 +180,18 @@ export function useDraftSave(
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
   /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words and the transaction's
-   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged. */
+   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged; `notShown`: the last "Show it" found
+   * no row on screen, said in the same line (a toast would cover the bar, as fix round 2 found for Save). */
   const refusedSave = shallowRef<{
-    text: string
-    draft: Draft
-    target: { readonly id: string; readonly content_hash: string }
+    readonly text: string
+    readonly draft: Draft
+    readonly target: { readonly id: string; readonly content_hash: string }
+    readonly notShown?: boolean
   } | null>(null)
   const refusedNow = (): string | null => {
     const r = refusedSave.value
-    return r !== null && r.draft === kept.state.value.draft ? r.text : null
+    if (r === null || r.draft !== kept.state.value.draft) return null
+    return r.notShown === true ? `${r.text} ${NOT_SHOWN}` : r.text
   }
   const flow = useProposal(ws, {
     propose: async () => {
@@ -409,7 +412,8 @@ export function useDraftSave(
       label: 'Show it',
       run: () =>
         void reveal(refused.target).then((shown) => {
-          if (!shown) showToast({ tone: 'info', title: NOT_SHOWN })
+          // the same refusal still shown (a new save's answer replaces it)
+          if (refusedSave.value?.target === refused.target) refusedSave.value = { ...refused, notShown: !shown }
         }),
     }
   }

@@ -621,7 +621,7 @@ test('[INV-22] [INV-33] S1074 fix round 5: a refusal that arrives while the user
   await search.fill('Utilities:Water')
   await expect(looks).toHaveCount(0)
   await bar.getByRole('button', { name: 'Show it' }).click()
-  await expect(page.getByText('That transaction is not in the rows shown.', { exact: false })).toBeVisible()
+  await expect(bar).toContainText('That transaction is not in the rows shown. Clear the search or filters to see it.')
   await search.fill('')
   await expect(looks).not.toHaveCount(0)
   expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])

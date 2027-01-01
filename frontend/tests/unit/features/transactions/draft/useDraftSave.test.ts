@@ -298,11 +298,39 @@ describe('[CAP-TXN-SAVE] [INV-33] a refused save\'s "Show it" (S1074 fix round 5
     expect(H.toasts).toEqual([])
   })
 
-  it('must not pass: "Show it" on a row the grid does not hold says nothing', async () => {
+  it('must not pass: "Show it" on a row the grid does not hold says nothing, or says it over the bar', async () => {
     const { a } = await refused('ws-show-hidden', false)
     a.ds().bar.value?.action?.run()
     await flushPromises()
-    expect(H.toasts).toEqual(['That transaction is not in the rows shown. Clear the search or filters to see it.'])
+    // in the bar's own line, after the refusal's words (a toast would cover the bar's buttons)
+    expect(a.ds().bar.value?.status).toMatch(
+      /^Not saved\. 2026-03-31 Riverside Books: .* That transaction is not in the rows shown\. Clear the search or filters to see it\.$/,
+    )
+    expect(H.toasts).toEqual([])
+    expect(a.ds().bar.value?.action?.label).toBe('Show it') // still offered, for after the search is cleared
+  })
+
+  it('must not pass: a "Show it" answered after a new save began brings the old refusal back', async () => {
+    let answer: (shown: boolean) => void = () => undefined
+    const a = await page('ws-show-late', {
+      reveal: () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve
+        }),
+    })
+    H.propose = notRead()
+    await a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    a.ds().bar.value?.action?.run() // pressed; the grid answers late
+    H.propose = null // the next propose is out, unanswered
+    void a.flow().source.propose()
+    await flushPromises()
+    answer(false)
+    await flushPromises()
+    expect(a.ds().bar.value?.status ?? '').not.toContain('Not saved.')
   })
 
   it('must not pass: another warning offers "Show it" (it keeps "Open in Activity")', async () => {
