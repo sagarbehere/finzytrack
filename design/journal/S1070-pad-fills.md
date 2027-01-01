@@ -239,6 +239,14 @@ Options note: owner, 2026-12-31, in session, for fix round 3 (offered: 1 "Fix it
 
 Options note: owner, 2027-01-01, in session, for fix round 4 (offered: 1 "Fix it: for a padding in an unusual shape, watch every Pad at that place, not just the one matching the date; only ever refuses more; then one short review, then land", Cleanest, Recommended; 2 "Land now and record it as a known limit plus a backlog row", Cheapest, the remove option). Owner: "1".
 
+- Round 5, head c3974583: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low; scratch `s1070-verify5/`). Owner, 2027-01-01, in session (offered: 1 "Apply the same rule (every Pad at a reshaped padding's place) to the plan-inserted side, then one short review, with a stop rule", Cleanest, Recommended; 2 "Land now, recording this case as a known limit plus a backlog row", Cheapest): "2". No product code changed after round 5; the dispositions are tests and docs only (PROCESS.md §3.5 item 2: no new round).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V5-1 | Low | a | A plan-inserted pad whose padding a plugin re-dates onto the day of an older pad whose `lineno:` line claims the plan's pad's line reads as not the plan's, and its fill may be dropped. Stated limit (the owner's "2"): `pads.py`'s docstring and the mirror README "Pad pairing"; BL-1198 holds the fix (the plan-inserted side reads `placed` when not exact) with the reviewer's repro. |
+| V5-2 | Low | c | No test that an exact padding is watched through its own pads only (mutant B, `placed` always, survived). `test_pad_fills.py::test_an_exact_padding_at_a_shared_place_is_not_another_accounts_fill`; B killed (`s1070/mut/engine-r5.toml`, 1 tried, 1 killed). |
+| V5-3 | Low | d | `pads.py`'s docstring said `lineno:` claims were counted with `filename:` ones; only `filename:` claims (Beancount's own `int` lines) are, and a `lineno:` claim (a `Decimal`) is caught as a check not told or is a pad alike in all a fill names. Reworded. |
+
 ## Decisions, fix round 1
 Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 item 3; S1070's mechanisms had no round before).
 - **V4: Beancount's two postings, plugin's extras ignored** (agent): matching the pad by place and date alone keeps

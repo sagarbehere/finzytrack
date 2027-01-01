@@ -29,11 +29,19 @@ name (`fills_unknown`), never a fault and never a guess. The plan's own pads and
 (`kernel.place.Place.of`, a text file and an `int` line) is a line where an entry the plan wrote begins
 (`entry_heads`); the plan writes none whose place a metadata line overrides (`balance.add` writes no metadata;
 `balance.edit` and `balance.delete` refuse a target whose line a `lineno:` key claims, `target_not_editable`). An
-older entry whose `filename:` or `lineno:` line claims such a line is seen, not guessed: two loaded pads or checks at
-one of the plan's places make every fill there unknown (fix round 1, red team RT1-3). So does a padding a plugin
-reshaped (`padding.Padding.exact` False: reordered, added or removed postings; verifier round 2, V2-3): what it fills
-is not what Beancount stated, so it is never dropped or understated. A claim of a line inside the
-plan's entry (a metadata line) is no entry's start and is not read as the plan's.
+older entry whose `filename:` line claims such a line (Beancount's own `int` line in another file) is seen, not
+guessed: two loaded pads or checks at one of the plan's places make every fill there unknown (fix round 1, red team
+RT1-3). A `lineno:` claim is a `Decimal`, never a `Place.of` place, so it is not counted there: a claimed check is
+caught as a check not told (two checks at one place key); a claimed pad alike in day, account and source is one of
+the padding's pads, and its fill is the same. A padding a plugin reshaped (`padding.Padding.exact` False:
+reordered, added or removed postings; verifier round 2, V2-3) is refused wherever the plan needs it: what it fills is
+not what Beancount stated, so it is never dropped or understated. A claim of a line inside the plan's entry (a
+metadata line) is no entry's start and is not read as the plan's.
+
+Stated limit (verifier round 5, V5-1; owner, 2027-01-01: "2", BL-1198): the plan's own pad is told through the pads
+the reader names for its padding. When a plugin re-dates that padding onto the day of an older pad whose `lineno:`
+line claims the plan's pad's line, the reader names the older pad, so the plan's pad reads as not inserted and its
+fill may be dropped. It needs both a plugin that changes padding dates and a `lineno:` claim of the plan's line.
 
 **Asked for only by the producers that read them** (S1070, broad review BR-8): `semantic_diff.Produced.watch`
 None (every mutator but the balance checks') computes none.

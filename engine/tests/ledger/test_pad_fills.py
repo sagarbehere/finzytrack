@@ -522,3 +522,21 @@ def test_a_padding_a_plugin_redated_onto_another_pads_day_is_refused_for_its_own
     ]
     with pytest.raises(pads.FillsUnknown):
         pads.plan_fills(redated, frozenset(), balance_edit.watched("Assets:Bank"))
+
+
+def test_an_exact_padding_at_a_shared_place_is_not_another_accounts_fill() -> None:
+    """Verifier round 5, V5-2: two pads at one place (the Bank pad's `lineno: 8` claims the Cash pad's line), both
+    paddings in Beancount's shape: an edit of the Bank check lists the Bank fill only; the Cash padding is not about
+    Bank (an exact padding is watched through its own pads, never every pad at its place)."""
+    fills = pads.plan_fills(
+        _loaded(
+            V4_OPENS
+            + "2020-01-03 pad Assets:Bank Equity:Other\n  lineno: 8\n"
+            + "2020-01-02 pad Assets:Cash Equity:Opening\n"
+            + "2020-01-05 balance Assets:Cash  10.00 USD\n"
+            + "2020-01-06 balance Assets:Bank  3.00 USD\n"
+        ),
+        frozenset(),
+        balance_edit.watched("Assets:Bank"),
+    )
+    assert [(f.account, f.amount) for f in fills] == [("Assets:Bank", "3.00")]
