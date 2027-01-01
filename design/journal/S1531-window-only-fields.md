@@ -97,6 +97,15 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | V2-F4 | Low | e | A `StrEnum` key ended as `INTERNAL`. It is a text: `test_a_key_may_be_an_enums_text`. |
 | V2-F5 | Low | d | The docstring and §2.1 were not exact about `Field(ge=…)` and the model config. Limits are allowed, and both texts say so. |
 
+- Round 3, fresh, head `2f661acc`: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). The window byte for byte as at `2fbe71ff`; `INTERNAL` after an effect is no false outcome.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-F1 | Medium | a | A `Literal` was compared by its type, so any text in it was sent as our own word. Its words, and an enum's members, are compared (`NOT_AS_DECLARED`'s rows). |
+| V3-F2 | Medium | c | Near misses had no rows, and nine mutants survived. Rows for each in `test_what_is_not_exactly_as_declared_is_refused_with_its_place`. |
+| V3-F3 | Low | d | `op.not_as_declared` had neither `correlation_id` nor `ws` on a direct call. `test_the_log_is_told_where_and_which_types_and_the_ai_only_internal`. |
+| V3-F4 | Low | d | L-assistant §B.3 item 2 said the kernel takes nothing out. Corrected. |
+
 ## Security red team
 - Run 1, head `cc9cd091`: FAIL (2 High, 1 Medium, 2 Low). About 70 shapes, a signed `/mcp` end to end. RT-1 and RT-2 are above.
 
@@ -114,6 +123,15 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | RT2-2 | Medium | a | A mark on a plain mixin that the model declares again was lost. A parent that is no model may declare no field (`MixedIn`, `MixedInAgain`). |
 | RT2-3 | Low | d | An input's mark by an alias, a `NewType` or by hand passed. Refused by the input's schema: `test_the_registry_refuses_a_mark_in_an_input`. |
 | RT2-4 | Low | a | A model inside a `JsonValue` was walked by its own class. Refused with RT2-1. |
+
+- Run 3, fresh, head `2f661acc`: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). No leak today.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT3-1 | Medium | c | A mark in a wrong form was accepted and nothing acted on it. An allow-list for `Annotated`, for parents and for a dataclass field's metadata (the shapes; `test_details_have_no_other_way_to_say_the_mark`). |
+| RT3-2 | Medium | a | A value with no mark inside came back itself, so a row added before the encoder read it went out whole (7 of 200 calls). The encoder gets the walk's own copy: `test_a_copy_shares_nothing_that_can_change_with_the_value` and the three after it. |
+| RT3-3 | Low | c | A member an enum makes at run time passed. Only a declared member does. |
+| RT3-4 | Low | d | A detail never set ended as another exception. It is a missing field: `test_a_detail_that_was_never_set_is_told_as_missing`. |
 
 ## Decisions, fix round 1
 All by the agent, in the direction the orchestrator gave ("default-deny").
@@ -178,6 +196,35 @@ The owner: "A".
 - **V2-F2's survivors:** the lines that compared a run-time class, followed an alias or a tuple, looked for a mark in an input, checked that a model is complete, or raised an untouched refusal again are gone. Killed by new tests: a schema changed by a function, an excluded field, an alias that names itself, a detail taken out inside a dictionary, the set of fields a cleaned model says it has. One was equivalent and its code is gone: an alias for reading, which pydantic copies to the one for writing.
 - **Mutants:** 50 on the walk, the registration, the input's check and the dispatcher's two calls: 45 killed at first. Two survivors were missing cases (a dictionary among plain cells, a model of marked rows beside JSON), now in W. Three showed code that changed nothing, which is gone. The five places again, with the new cases: 5 killed.
 - **Stated limits:** as in round 1, without the `JsonValue` in a union, which is refused now.
+
+Options note: asked of the owner on 2027-01-01, after round 3 at `2f661acc`, before a third fix round on this mechanism. Option A simplifies the walk: it always copies, so the code that told whether a copy was needed is removed. The question: "S1531: three small gaps in the safeguard that only future code could fall into. A mistyped window-only mark is ignored. An answer that code is still filling in while it's sent can let hidden text out. And a field that should only hold one of a few fixed words isn't checked for those words."
+- "A (recommended): close all three now."
+- "B: land S1531 now and make the three fixes the first step of P8."
+- "C: land it and only write the gaps down as limits."
+
+The owner, of this and two other questions: "All as recommended" (here A).
+
+## Decisions, fix round 3
+- **The walk always copies,** every record, list and dictionary, whether or not its type leads to a mark (agent). Each is read once, whole, into a container nobody else holds (`list(…)`, `dict(…)`), and only that is judged and written. Copying only where a mark can stand would leave a second rule and the same question for the next reader; no answer rests on timing (the owner's EP-33, on `next`).
+- **Nothing real is blocked** by comparing the words (checked before the product changed): @@PROBE@@
+- **Limits are not compared** (`Field(ge=1)`, a length, a pattern): pydantic did so when the value was made, and a value out of its limits is still a value of its type (agent; stated in the docstring and in §2.1).
+- **What `Annotated` may add is told by where it is defined:** pydantic's `Field` and the limits it and `Strict` make. Everything else is refused, whatever it looks like (agent).
+- **The request's id is made in `Dispatcher.call`,** one step earlier, so the log line has it. The workspace is named only when it is open, never as the caller wrote it (agent).
+- **Cost,** in ms, before and now (median of 9; the machine was busy):
+
+  | Answer | The walk alone | Longest wait of the event loop, four at once |
+  |---|---|---|
+  | `query.sql`, 1,000 rows of 29 cells | 0.5, 0.5 | 31, 35 |
+  | `query.sql`, 10,000 rows of 28 cells | 4, 11 (its encoding: 102 to 107) | not measured |
+  | 1,000 transactions of 4 postings, a marked field each | 9, 17 | 38, 43 |
+  | the same, unmarked | 8, 16 | 53, 47 |
+- **Inferences added:** none.
+
+## Hand-off, fix round 3
+- **Seen failing on `2f661acc`:** @@BASE@@
+- **Checks and their must-not-pass tests:** the two tables of round 3 above; all in `tests/ops/test_window_only.py`.
+- **Mutants:** @@MUT@@
+- **Stated limits:** as in round 2, and a field's limits, which are not compared.
 
 ## Retro
 - Build 120 min, fix 330 min, 2 verifier rounds, findings 3H/5M/10L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

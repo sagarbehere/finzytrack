@@ -20,11 +20,12 @@ built; what is not listed here is refused, a mark inside or not):
   number that is not money, a boolean, null, a `datetime`, an enum of texts or numbers, a `Literal`, pydantic's
   `JsonValue`; a model (in details a dataclass); a `list`, a `tuple`, a `dict` with text keys, a union of these; a plain
   `type` alias of these;
-- `Annotated` may add a `Field` and what only limits a value (`Field(ge=1)`, `Strict`): nothing that changes how the
-  value is read, written or described (no validator, serializer or schema of its own);
+- `Annotated` may add a `Field` (with no function in it) and the limits a `Field` or `Strict` sets, and nothing else: no
+  validator, serializer or schema of its own, and no text, list or dictionary that only looks like the mark;
 - **the mark has one form:** `name: Annotated[T, WindowOnly]`, on the field itself. Not on a list's item or a union's
-  branch, not through an alias, not by writing the schema's key by hand. A class that declares a field again which its
-  parent marks marks it too, and a parent that is no model (in details no dataclass) declares no field;
+  branch, not through an alias, not by writing the schema's key by hand, not in a dataclass field's `metadata`, not as a
+  parent of the class. A class that declares a field again which its parent marks marks it too, and every parent is a
+  model (in details a dataclass), or `Generic`;
 - in a union, where one branch leads to a marked field, no other is a `JsonValue` or a `dict`, or a list or a tuple of
   them: a dictionary in the model's place would pass for it;
 - an output's model computes nothing while it is written (no computed field, no serializer), has no alias, no default
@@ -35,12 +36,19 @@ So `Any`, a set, `Sequence`, `Mapping`, a generic alias, `NewType`, a type varia
 name that is not resolved is refused. An input is refused when its schema carries the mark, which means nothing there.
 
 **How the value is cleaned** (`taken_out`): a copy without the marked attributes, made by following the declared type. A
-value that is not exactly as declared raises `CannotClean`: a record of another class, a subclass too; a model with a
-field missing; a container or a value of another kind; anything but JSON's own values in a `JsonValue`. The exception
-says where and which two types, never the value; the AI gets `INTERNAL` and the log the rest. The value given is never
-changed (a kept answer, or a run that several callers share, may be the window's too); one with no mark inside comes
-back as it is. A model's field taken out cannot be read (`AttributeError`); in details, where a dataclass must stay
-printable, it holds the mark itself (`is_out`).
+value that is not exactly as declared raises `CannotClean`: a record of another class, a subclass too; a record with a
+field missing; a container or a value of another kind; a value that is none of a `Literal`'s words or an enum's declared
+members; anything but JSON's own values in a `JsonValue`. The limits of a field (`Field(ge=1)`, a length, a pattern) are
+not compared. The exception says where and which two types, never the value; the AI gets `INTERNAL` and the log the
+rest. The value given is never changed: a kept answer, or a run that several callers share, may be the window's too.
+
+**What was judged is what is written** (the security red team's RT3-2; no answer rests on timing): every record, list,
+dictionary and tuple of the copy is the walk's own, marks inside or not. Each of the value's is read once, whole, into a
+container nobody else holds, and only that is judged and kept. So whatever another thread does to the operation's value,
+during the walk or after it, the encoder writes what was judged or the call ends as `INTERNAL`.
+
+A model's field taken out cannot be read (`AttributeError`); in details, where a dataclass must stay printable, it holds
+the mark itself (`is_out`).
 
 **Stated limits.** The mark holds the field, not its text: an operation that copies the text into another field, a
 message, a cursor or a log line has sent it there itself, and its own tests hold that it does not (so a list is never
@@ -61,6 +69,7 @@ from typing import (
     Annotated,
     Any,
     Final,
+    Generic,
     Literal,
     TypeAliasType,
     Union,
@@ -135,8 +144,7 @@ def _structured(hint: object) -> bool:
 
 
 def taken_out[T](value: T, declared: object) -> T:
-    """`value`, declared as the type `declared`, without its marked fields (the module's docstring); `value` itself when
-    it holds none."""
+    """A copy of `value`, declared as the type `declared`, without its marked fields (the module's docstring)."""
     return _Walk().of(declared)(value)
 
 
@@ -164,7 +172,7 @@ def is_cleaned(model: BaseModel) -> frozenset[str] | None:
 
 
 type _Clean = Callable[[Any], Any]
-"""A value of one declared type, cleaned; `CannotClean` when it is not of that type."""
+"""A copy of a value of one declared type, cleaned; `CannotClean` when it is not of that type."""
 
 
 @dataclasses.dataclass(slots=True)
@@ -178,7 +186,7 @@ class _Walk:
         if hint is JsonValue:
             return _json
         leaves = _leaves(hint)
-        if leaves:
+        if leaves is not None:
             return partial(_leaf, leaves, _name(hint))
         if isinstance(hint, TypeAliasType):
             return partial(self.alias, hint)
@@ -210,20 +218,19 @@ class _Walk:
         if fields is None:
             gone = marked(cls)
             fields = self.classes[cls] = {n: _gone if n in gone else self.of(h) for n, h in _hints(cls).items()}
-        held = value.__dict__ if issubclass(cls, BaseModel) else {name: getattr(value, name) for name in fields}
+        if issubclass(cls, BaseModel):
+            held = dict(value.__dict__)
+        else:
+            held = {name: getattr(value, name, dataclasses.MISSING) for name in fields}
         new: dict[str, Any] = {}
-        same = True
         for name, clean in fields.items():
-            if name not in held:
+            one = held.get(name, dataclasses.MISSING)
+            if one is dataclasses.MISSING:
                 raise CannotClean(None, "a missing field").within(name)
-            old = held[name]
             try:
-                now = new[name] = clean(old)
+                new[name] = clean(one)
             except CannotClean as e:
                 raise e.within(name)  # noqa: B904 (the same exception, told where)
-            same = same and now is old
-        if same:
-            return value
         return _model(cls, new) if issubclass(cls, BaseModel) else _details(cls, new)
 
 
@@ -258,86 +265,108 @@ def _name(hint: object) -> str:
     return found.__name__ if isinstance(found, type) else str(found)
 
 
-def _leaves(hint: object) -> frozenset[type[Any]]:
-    """The exact types a value of `hint` may have when it holds nothing; none when it may hold something."""
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Leaves:
+    """What a value that holds nothing may be: of one of these exact types, one of these words of a `Literal`, or one
+    of these members of an enum."""
+
+    types: frozenset[type[Any]] = frozenset()
+    words: frozenset[tuple[type[Any], object]] = frozenset()
+    members: tuple[Enum, ...] = ()
+
+    def hold(self, value: Any) -> bool:
+        cls = cast("type[Any]", type(value))
+        return (
+            cls in self.types
+            or (cls in JSON_LEAVES and (cls, value) in self.words)
+            or any(value is m for m in self.members)
+        )
+
+
+def _leaves(hint: object) -> _Leaves | None:
+    """What a value of `hint` may be; None when it may hold something."""
     if isinstance(hint, TypeAliasType):
         return _leaves(hint.__value__)
     origin, args = get_origin(hint), get_args(hint)
     if origin is Annotated:
         return _leaves(args[0])
     if origin is Literal:
-        return frozenset(cast("type[Any]", type(a)) for a in args)
+        words = frozenset((cast("type[Any]", type(a)), a) for a in args if not isinstance(a, Enum))
+        return _Leaves(words=words, members=tuple(a for a in args if isinstance(a, Enum)))
     if origin in (Union, UnionType):
-        each = [_leaves(a) for a in args]
-        return frozenset[type[Any]]().union(*each) if all(each) else frozenset()
-    if isinstance(hint, type) and (hint in LEAVES or issubclass(hint, Enum)):
-        return frozenset({hint})
-    return frozenset()
+        each = [found for a in args if (found := _leaves(a)) is not None]
+        if len(each) < len(args):
+            return None
+        return _Leaves(
+            frozenset(t for one in each for t in one.types),
+            frozenset(w for one in each for w in one.words),
+            tuple(m for one in each for m in one.members),
+        )
+    if isinstance(hint, type) and hint in LEAVES:
+        return _Leaves(frozenset({hint}))
+    if isinstance(hint, type) and issubclass(hint, Enum):
+        return _Leaves(members=tuple(hint))
+    return None
 
 
-def _leaf(leaves: frozenset[type[Any]], declared: str, value: Any) -> Any:
-    if type(value) not in leaves:
+def _leaf(leaves: _Leaves, declared: str, value: Any) -> Any:
+    if not leaves.hold(value):
         raise CannotClean(value, declared)
     return value
 
 
 def _json(value: Any) -> Any:
     cls = cast("type[Any]", type(value))
+    if cls in JSON_LEAVES:
+        return value
     if cls is list:
-        for v in cast("list[Any]", value):
-            _json(v)
-    elif cls is dict:
-        for k, v in cast("dict[Any, Any]", value).items():
-            _leaf(JSON_LEAVES, "JsonValue", v) if type(v) in JSON_LEAVES else _json(v)
-            _key(k)
-    elif cls not in JSON_LEAVES:
-        raise CannotClean(value, "JsonValue")
-    return value
+        return [_json(v) for v in list(cast("list[Any]", value))]
+    if cls is dict:
+        return {_key(k): _json(v) for k, v in dict(cast("dict[Any, Any]", value)).items()}
+    raise CannotClean(value, "JsonValue")
 
 
-def _key(key: Any) -> None:
+def _key(key: Any) -> Any:
     if not isinstance(key, str):  # a `StrEnum`'s member is a text
         raise CannotClean(key, "a key of text")
+    return key
 
 
-def _list(leaves: frozenset[type[Any]], clean: _Clean, value: Any) -> Any:
+def _list(leaves: _Leaves | None, clean: _Clean, value: Any) -> Any:
     if type(value) is not list:
         raise CannotClean(value, "list")
-    old = cast("list[Any]", value)
-    if leaves and leaves.issuperset(map(type, old)):  # a query's row: no step of ours for each cell
-        return old
+    held = list(cast("list[Any]", value))
+    if leaves is not None and leaves.types.issuperset(map(type, held)):  # a query's row: no step of ours for each cell
+        return held
     try:
-        new = [clean(v) for v in old]
+        return [clean(v) for v in held]
     except CannotClean as e:
         raise e.within("each")  # noqa: B904
-    return new if _differ(new, old) else old
 
 
 def _dict(clean: _Clean, value: Any) -> Any:
     if type(value) is not dict:
         raise CannotClean(value, "dict")
-    old = cast("dict[Any, Any]", value)
-    for key in old:
+    held = dict(cast("dict[Any, Any]", value))
+    for key in held:
         _key(key)
     try:
-        new = {k: clean(v) for k, v in old.items()}
+        return {k: clean(v) for k, v in held.items()}
     except CannotClean as e:
         raise e.within("each")  # noqa: B904
-    return new if _differ(new.values(), old.values()) else old
 
 
 def _tuple(each: tuple[_Clean, ...], several: bool, value: Any) -> Any:
     if type(value) is not tuple:
         raise CannotClean(value, "tuple")
-    old = cast("tuple[Any, ...]", value)
-    cleans = each * len(old) if several else each
-    if len(cleans) != len(old):
-        raise CannotClean(old, f"a tuple of {len(cleans)}")
+    held = cast("tuple[Any, ...]", value)
+    cleans = each * len(held) if several else each
+    if len(cleans) != len(held):
+        raise CannotClean(held, f"a tuple of {len(cleans)}")
     try:
-        new = tuple(clean(v) for clean, v in zip(cleans, old, strict=True))
+        return tuple(clean(v) for clean, v in zip(cleans, held, strict=True))
     except CannotClean as e:
         raise e.within("each")  # noqa: B904
-    return new if _differ(new, old) else old
 
 
 def _branch(branches: tuple[_Clean, ...], declared: str, value: Any) -> Any:
@@ -350,10 +379,6 @@ def _branch(branches: tuple[_Clean, ...], declared: str, value: Any) -> Any:
             inside.append(e)
     deeper = [e for e in inside if e.place]  # the branch whose own type fitted says more than "none of these"
     raise deeper[0] if deeper else CannotClean(value, declared)
-
-
-def _differ(new: Iterable[Any], old: Iterable[Any]) -> bool:
-    return any(a is not b for a, b in zip(new, old, strict=True))
 
 
 # -- the schema an AI is offered ---------------------------------------------------------------------------------------
@@ -452,18 +477,19 @@ class _Look:
             self.at_class(cast("type[Any]", hint))
         elif not (isinstance(hint, type) and issubclass(hint, Enum) and {type(m.value) for m in hint} <= JSON_LEAVES):
             self.refuse(at, f"{hint!r}")
+        elif issubclass(hint, WindowOnly):
+            self.refuse(at, f"{hint!r}, an enum that is a mark")
 
     def at_metadata(self, metadata: Iterable[object], at: str) -> None:
         for m in metadata:
             if isinstance(m, FieldInfo):
                 self.at_field_info(m, at)
-                self.at_metadata(m.metadata, at)
-            elif any(hasattr(m, hook) for hook in OWN_SCHEMA):  # the mark too, which is not on the field itself here
-                self.refuse(at, f"{getattr(m, '__name__', type(m).__name__)} in its Annotated type")
+            elif type(m).__module__ not in LIMITS or any(hasattr(m, hook) for hook in OWN_SCHEMA):
+                self.refuse(at, f"{m!r} in its Annotated type")  # the mark too, which is not on the field itself here
 
     def at_field_info(self, field: FieldInfo, at: str) -> None:
         extra = field.json_schema_extra
-        if callable(extra) or WINDOW_ONLY_KEY in repr(extra):
+        if callable(extra) or WINDOW_ONLY_KEY in repr(extra) or field.exclude_if is not None:
             self.refuse(at, "a schema written by hand")
 
     def at_class(self, cls: type[Any]) -> None:
@@ -477,15 +503,14 @@ class _Look:
         if self.model is not None:
             self.at_model(cls)
         for parent in cls.__mro__[1:]:
-            if parent in BaseModel.__mro__:
+            if parent in BaseModel.__mro__ or parent is Generic:
                 continue
             if not _structured(parent):
-                if vars(parent).get("__annotations__"):
-                    self.refuse(
-                        at, f"fields of {parent.__name__}, which is no {'model' if self.model else 'dataclass'}"
-                    )
+                self.refuse(at, f"a parent, {parent.__name__}, that is no {'model' if self.model else 'dataclass'}")
             elif marked(parent) - marked(cls):
                 self.refuse(at, "a field its parent marks is declared again without the mark")
+        if self.model is None and any(f.metadata for f in dataclasses.fields(cls)):
+            self.refuse(at, "a field with metadata of its own")
         for name, hint in _hints(cls).items():
             where = f"{at}.{name}"
             if self.model is None and carries_mark(_metadata(hint)):
@@ -515,6 +540,8 @@ class _Look:
                 self.refuse(where, "a default, an alias or an excluded field")
 
 
+LIMITS: Final = frozenset({"annotated_types", "pydantic.types", "pydantic._internal._fields"})
+"""Where the additions that `Field(ge=1)` and `Strict` make to a field's `Annotated` type are defined."""
 OWN_SCHEMA: Final = ("__get_pydantic_core_schema__", "__get_pydantic_json_schema__", "model_json_schema")
 """What a class, or an addition to an `Annotated` type, defines to be read, written or described in its own way."""
 

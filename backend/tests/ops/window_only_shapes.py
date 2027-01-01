@@ -101,6 +101,10 @@ class OfRow(Enum):
     A = ROW
 
 
+class MarkedEnum(WindowOnly, Enum):
+    A = QUOTED
+
+
 Bound = TypeVar("Bound", bound=Row)
 
 
@@ -182,6 +186,14 @@ FIELDS: Final[dict[str, tuple[Any, Any]]] = {
     "an enum of a row": (OfRow, OfRow.A),
     "a tree of rows": (Tree, [[ROW], None]),
     "a tree of records": (RecordTree, ((RECORD,), None)),
+    "the key as a text": (Annotated[str, WINDOW_ONLY_KEY], QUOTED),
+    "the mark's name as a text": (Annotated[str, "WindowOnly"], QUOTED),
+    "the mark in a list": (Annotated[str, [WindowOnly]], QUOTED),
+    "the key in a dictionary": (Annotated[str, {WINDOW_ONLY_KEY: True}], QUOTED),
+    "the mark or null": (Annotated[str, WindowOnly | None], QUOTED),
+    "the key as a text, on an item": (list[Annotated[str, WINDOW_ONLY_KEY]], [QUOTED]),
+    "an enum that is a mark": (MarkedEnum, MarkedEnum.A),
+    "a field left out by a function": (Annotated[str, Field(exclude_if=bool)], QUOTED),
     "the one form, limited": (Annotated[str, Field(max_length=99, pattern="S"), WindowOnly], QUOTED),
     "the one form": (Annotated[str, WindowOnly], QUOTED),
     "the one form, a list": (Annotated[list[str], WindowOnly], [QUOTED]),
@@ -254,6 +266,10 @@ class MixedIn(Mixin, BaseModel):
 
 
 class MixedInAgain(Mixin, BaseModel):
+    raw: str
+
+
+class IsAMark(BaseModel, WindowOnly):
     raw: str
 
 
@@ -382,6 +398,7 @@ MODELS: Final[dict[type[BaseModel], BaseModel]] = {
     ByFunction: ByFunction(raw=QUOTED),
     MixedIn: MixedIn.model_construct(a=1, raw=QUOTED),
     MixedInAgain: MixedInAgain(raw=QUOTED),
+    IsAMark: IsAMark(raw=QUOTED),
     ParentDefault: ParentDefault(),
     Examples: Examples(raw=QUOTED),
     BoxedMark: BoxedMark.model_construct(g=Box[Annotated[str, WindowOnly]](v=QUOTED)),

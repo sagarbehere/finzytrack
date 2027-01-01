@@ -240,21 +240,24 @@ class Dispatcher:
         told the operation, the place and the two types (`op.not_as_declared`), never the value. Any other exception
         is a bug of ours and leaves as it was raised, its text not cleaned: an in-process caller answers it `INTERNAL`,
         as the MCP server does, and never shows its words to an AI."""
+        rid = request_id if request_id is not None else self.host.ids.new_id()
         try:
             try:
-                return await self._call(name, ws, payload, caller, request_id, encode, left)
+                return await self._call(name, ws, payload, caller, rid, encode, left)
             except DomainError as e:
                 if e.details is None or not is_ai_caller(caller):
                     raise
                 raise await self.offload(partial(_refusal, e)) from None
         except CannotClean as e:
-            raise await self.offload(partial(self._not_as_declared, name, e)) from None
+            raise await self.offload(partial(self._not_as_declared, name, ws, rid, e)) from None
 
-    def _not_as_declared(self, name: str, e: CannotClean) -> Exception:
+    def _not_as_declared(self, name: str, ws: str | None, rid: str, e: CannotClean) -> Exception:
         """What an AI's call ends with when its answer or refusal cannot be cleaned, told to the log; a strict
         dispatcher (tests) ends with the exception itself."""
         place, found, declared = (_word(part) for part in (e.place, e.found, e.declared))
-        self.host.log(OP_NOT_AS_DECLARED, op=name, place=place, found=found, declared=declared)
+        open_now = None if ws is None else self.host.workspace(ws)  # never the address as the caller wrote it
+        with bound_context(correlation_id=rid, ws=None if open_now is None else open_now.key):
+            self.host.log(OP_NOT_AS_DECLARED, op=name, place=place, found=found, declared=declared)
         return e if self.strict else error(ErrorCode.INTERNAL)
 
     async def _call(
@@ -263,7 +266,7 @@ class Dispatcher:
         ws: str | None,
         payload: BaseModel | Mapping[str, object],
         caller: Caller,
-        request_id: str | None,
+        rid: str,
         encode: Encoder,
         left: Callable[[], bool],
     ) -> Answered:
@@ -273,7 +276,6 @@ class Dispatcher:
         _allowed(op, caller, may)
         _addressed(op, ws)
         inp = _validated(op, payload)
-        rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
         ctx = OpContext(
             caller,
@@ -442,8 +444,8 @@ class Dispatcher:
 
 
 def _refusal(e: DomainError) -> DomainError:
-    """The refusal as an AI caller may have it, on a worker thread: its details without window-only fields (S1531);
-    `e` itself when there is nothing to take out. Never `e` changed: a shared run's callers all get the same one."""
+    """The refusal as an AI caller may have it, on a worker thread: another of its kind, its details a copy without
+    window-only fields (S1531). Never `e` changed: a shared run's callers all get the same one."""
     spec = spec_for(e.code)
     if spec is None or spec.details is None:
         raise CannotClean(e.details, "no details").within(str(e.code))
@@ -451,7 +453,7 @@ def _refusal(e: DomainError) -> DomainError:
         details = taken_out(e.details, spec.details)
     except CannotClean as wrong:
         raise wrong.within(str(e.code))  # noqa: B904 (the same exception, told where)
-    return e if details is e.details else type(e)(e.code, details, e.issues)
+    return type(e)(e.code, details, e.issues)
 
 
 def _word(text: str) -> str:

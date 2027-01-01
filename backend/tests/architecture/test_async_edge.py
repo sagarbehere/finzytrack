@@ -179,7 +179,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.ops_routes:watch_client", "task.cancel"): MEMORY,
     ("app.api.ops_routes:watch_client.watch", "gone.set"): MEMORY,
     ("app.ops.dispatcher:Dispatcher._call", "self.registry.get"): "a scan of the registry's tuple (memory)",
-    ("app.ops.dispatcher:Dispatcher._call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
+    ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
     ("app.ops.dispatcher:Dispatcher._call", "partial"): "builds a callable for the worker thread (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
     # S0307: a stage's queue keys, made from its input's ids (`app.importing.operations`: string formatting)
