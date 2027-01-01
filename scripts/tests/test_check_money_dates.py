@@ -171,6 +171,14 @@ class Money(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(any("exact_sum" in p for p in found(source)), found(source))
 
+    def test_a_minus_sign_before_an_amount_is_refused_where_amounts_are_worked_with(self) -> None:
+        # BR-27: `-line.amount` rounds at 28 digits. Must not pass: the same line in either folder.
+        source = "def f(a, b):\n    return b.amount == -a.amount\n"
+        for rel in ("backend/src/app/domain/match.py", "backend/src/app/importing/core/x.py"):
+            self.assertTrue(any("negated" in p for p in cmd.problems_in(source, rel)), rel)
+        self.assertEqual(cmd.problems_in(source, "backend/src/app/recipes/x.py"), [])
+        self.assertEqual(cmd.problems_in("x = a.amount - b.amount\ny = -a.days\nz = not a.amount\n", "backend/src/app/domain/x.py"), [])
+
     def test_the_mark_needs_a_reason(self) -> None:
         # Must not pass: an empty mark says nothing.
         self.assertTrue(found("x = float(v)  # not money:\n"))
