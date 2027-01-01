@@ -74,9 +74,9 @@ still reads; v0.3 ignored such keys silently. Values are taken as YAML types the
 and refused (v0.3's reader converted it).
 
 **A text UTF-8 cannot write** (half of a surrogate pair, which YAML's `"\\ud800"` gives) makes the rule invalid wherever
-it stands in what is read or told: a known key's text or list of texts, and a key's own name (BL-1565, S1532). Neither
-the ledger's mirror nor an answer can hold one. It is looked for once, before any key is read; the value of a
-top-level key the format does not know is not read, so it refuses nothing.
+a key reads it, as a text or in a list of texts (BL-1565, S1532): neither the ledger's mirror nor an answer can hold
+one. It is looked for once, before any key is read. What no key reads refuses nothing, and a refusal names its place by
+the format's own keys, never by the file's text.
 """
 
 from __future__ import annotations
@@ -266,6 +266,13 @@ _KEYS: Final = frozenset(
 )
 _NOT_TEXT: Final = "This holds half a character (such as \\ud800), which is not text. Write the character itself."
 _MATCH_KEYS: Final = ("file_name", "header")
+_TEXT_SUBKEYS: Final = (
+    ("match", "file_name"),
+    ("match", "header"),
+    ("dr_cr_values", "debit"),
+    ("dr_cr_values", "credit"),
+)
+"""The keys that read a text inside a mapping (`columns` reads only numbers)."""
 MATCH_TEXTS: Final = 16
 MATCH_TEXT: Final = 256
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
@@ -299,21 +306,19 @@ def read_rule(data: Mapping[str, object]) -> RuleRead | RuleInvalid:
 
 
 def _refuse_unwritable(data: Mapping[str, object]) -> None:
-    """Refuse a text UTF-8 cannot write (module docstring). A rule's texts stand at most three deep (a key, a key of its
-    mapping, a list), so nothing deeper is looked at: an alias inside itself ends here too."""
+    """Refuse a text UTF-8 cannot write where a key reads one (module docstring), naming the key as the format does."""
     for key, value in data.items():
-        if not _writable(key):
-            raise _Invalid(key.encode("utf-8", "replace").decode("utf-8"), _NOT_TEXT)
-        if key not in _KEYS:
-            continue
-        if isinstance(value, Mapping):
-            for sub, inner in cast("Mapping[object, object]", value).items():
-                if not _writable(sub):
-                    raise _Invalid(key, _NOT_TEXT)
-                if not _writable(inner):
-                    raise _Invalid(f"{key}.{sub}", _NOT_TEXT)
-        elif not _writable(value):
+        if key in _KEYS and not _writable(value):
             raise _Invalid(key, _NOT_TEXT)
+    for key, sub in _TEXT_SUBKEYS:
+        inner = data.get(key)
+        if isinstance(inner, Mapping) and not _writable(cast("Mapping[object, object]", inner).get(sub)):
+            raise _Invalid(f"{key}.{sub}", _NOT_TEXT)
+
+
+def _shown(key: object) -> str:
+    """A key of the file as a warning tells it: a `?` for each half of a character, which no answer can hold."""
+    return str(key).encode("utf-8", "replace").decode("utf-8")
 
 
 def _writable(value: object) -> bool:
@@ -330,7 +335,11 @@ def _writable(value: object) -> bool:
 
 def _read(data: Mapping[str, object]) -> RuleRead:
     _refuse_unwritable(data)
-    warnings = [RuleWarning(k, f"The key '{k}' is not a rule key, so it is not read.") for k in data if k not in _KEYS]
+    warnings = [
+        RuleWarning(_shown(k), f"The key '{_shown(k)}' is not a rule key, so it is not read.")
+        for k in data
+        if k not in _KEYS
+    ]
     name = data.get("name")
     if not isinstance(name, str) or not name.strip():
         raise _Invalid("name", "The rule needs a name.")
@@ -408,7 +417,7 @@ def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarni
         raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
     keys = cast("Mapping[object, object]", raw)
     warnings.extend(
-        RuleWarning(f"match.{k}", f"The key '{k}' is not a match key, so it is not read.")
+        RuleWarning(f"match.{_shown(k)}", f"The key '{_shown(k)}' is not a match key, so it is not read.")
         for k in keys
         if k not in _MATCH_KEYS
     )
@@ -442,7 +451,7 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         raise _Invalid("columns", "The rule needs its columns: at least the date and the amount.")
     cols = cast("Mapping[object, object]", raw)  # a YAML mapping: its keys are not known to be text
     warnings.extend(
-        RuleWarning(f"columns.{k}", f"The column '{k}' is not a rule column, so it is not read.")
+        RuleWarning(f"columns.{_shown(k)}", f"The column '{_shown(k)}' is not a rule column, so it is not read.")
         for k in cols
         if k not in _COLUMN_KEYS
     )

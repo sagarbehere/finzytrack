@@ -478,27 +478,36 @@ def test_a_text_utf_8_cannot_write_is_refused_by_its_key(key: str, value: Any, n
 
 
 @pytest.mark.parametrize(
-    ("changes", "named"),
+    "more",
     [
-        ({BROKEN: 1}, "x?"),
-        ({"columns": {"date": 1, "amount": 2, BROKEN: 3}}, "columns"),
-        ({"match": {"file_name": "a", BROKEN: "b"}}, "match"),
+        {"notes": BROKEN},
+        {BROKEN: 1},
+        {"columns": {"date": 1, "amount": 2, "zz": BROKEN}},
+        {"columns": {"date": 1, "amount": 2, BROKEN: 3}},
+        {"match": {"file_name": "a", "note": BROKEN}},
+        {"match": {"file_name": "a", BROKEN: "b"}},
     ],
 )
-def test_a_key_utf_8_cannot_write_is_refused(changes: dict[str, Any], named: str) -> None:
-    """A key the format does not know is told in a warning, which no answer could be written with."""
-    bad = refused(with_(MINIMAL, **changes))
-    assert bad.key == named
-    f"{bad.key}{bad.why}".encode()
+def test_what_no_key_reads_refuses_nothing(more: dict[str, Any]) -> None:
+    """S1532 V-1: a rule that read statements before still reads; the warning about the key can be written."""
+    (warning,) = read(with_(MINIMAL, **more)).warnings
+    f"{warning.key}{warning.message}".encode()
 
 
-def test_what_is_never_read_or_told_refuses_nothing() -> None:
-    """The near miss: a value under a key the format does not know is not read; other characters read as written."""
-    assert read(with_(MINIMAL, notes=BROKEN)).warnings[0].key == "notes"
-    assert (
-        read(with_(MINIMAL, default_account="Assets:\U0001f600\u00e9")).rule.default_account
-        == "Assets:\U0001f600\u00e9"
-    )
+@pytest.mark.parametrize("value", [BROKEN, {BROKEN * 9: BROKEN}, {"k" * 9: 1}, [BROKEN]])
+@pytest.mark.parametrize("key", [*RULE_KEYS, "k\ud800" * 9])
+def test_a_refusal_names_the_place_by_our_own_keys(key: str, value: Any) -> None:
+    """S1532 V-2: `RULE_INVALID` told a key of the file, of any length, to an AI app too."""
+    result = read_rule(with_(MINIMAL, **{key: value}))
+    if isinstance(result, RuleInvalid):
+        ours = {*RULE_KEYS, "date", "amount", "debit", "credit", "file_name", "header"}
+        assert set(result.key.split(".")) <= ours
+        f"{result.key}{result.why}".encode()
+
+
+def test_a_character_past_the_first_plane_reads_as_written() -> None:
+    account = "Assets:\U0001f600\u00e9"
+    assert read(with_(MINIMAL, default_account=account)).rule.default_account == account
 
 
 _VALUES = st.recursive(

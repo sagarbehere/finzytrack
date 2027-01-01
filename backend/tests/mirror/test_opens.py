@@ -52,9 +52,10 @@ def _reader(tmp: Path, currencies: object, ids: str | None = None) -> Reader:
     return Reader(str(path))
 
 
+@pytest.mark.parametrize("value", NO_LIST)
 @pytest.mark.parametrize("read", READS.values(), ids=list(READS))
-def test_every_read_refuses_what_is_no_list(tmp_path: Path, read: Callable[[Reader], object]) -> None:
-    assert isinstance(read(_reader(tmp_path, '{"EUR": 1}')), MirrorUnavailable)
+def test_every_read_refuses_what_is_no_list(tmp_path: Path, read: Callable[[Reader], object], value: object) -> None:
+    assert isinstance(read(_reader(tmp_path, value)), MirrorUnavailable)
 
 
 @pytest.mark.parametrize("read", READS.values(), ids=list(READS))
