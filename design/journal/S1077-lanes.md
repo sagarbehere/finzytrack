@@ -94,17 +94,34 @@ journals, the lane's roadmap row). Regeneration changed nothing.
 at its own lands commit, on this tree: 35 (`next` S1067, S1070-S1073, S1075, S1076, S2006, S2008; lane/import
 S1525-S1530; lane/dashboards S2519-S2531, S2533, S2534; lane/investments S3005-S3009), plus S2535 on lane/dashboards,
 not in this merge: 36. With the 10 lane slices landed before that time but on no tree the review read (S1521-S1524,
-S2518, S3000-S3004; S1072's count) 46. Either way below 60.
+S2518, S3000-S3004; S1072's count) 46. Either way below 60. With S1074, merged at the landing (below): 37, or 47.
+
+**Landing: the merge of `next` at `523ec159`** (verifier round 1 read `109dc1e5` and passed with no findings). `next`
+moved while the verifier read: S1074 lands (`5a9e93cc`, Θ9a: the draft's fold and save code, DataTable's `editing()`,
+the draft fold vectors, `transactions.check_steps`, `TRANSACTION_NOT_READ` in the error registry) and the records of
+2027-01-01 (`523ec159`: EP-33, BL-1201 reworded, BL-1203, roadmap's in-flight cell). Merge base `ff740788`; 13 files
+changed on both sides, each read:
+- Conflicts (2): roadmap §1's `next` row, written as the landed state (S1074 and S1077 built; in flight BL-1199 with
+  BL-1201 and BL-1202; the lanes' heads as merged; `next`'s Next column kept as `523ec159` wrote it); lane/import's row
+  kept as the lane wrote it (`next`'s copy was older). `openapi.ts` regenerated, not hand-merged.
+- Auto-merged, read: the error registry, its test and `contract.test.ts` (`next`'s `TRANSACTION_NOT_READ` beside the
+  lane's move of `PARAM_UNKNOWN` and `RUN_DEADLINE` to the recipes' issues, S2524); `containers.py` (`next`'s
+  `check_plan` beside the lane's `QueryRunner(path, today=...)`); `check_generated.py` (`next`'s draft fold vectors and
+  `steps.gen.ts` beside the lane's ledger step and prices vectors); `TransactionsPage.vue` (the TS19c comment beside
+  S1074's `TableFocus`); backlog and capabilities (union, no ID twice); `openapi.json`, `operations.json`,
+  `errors.gen.ts` (then regenerated: every `check_generated.GENERATORS` path in order; `check_generated --all` clean).
+- `uv sync --locked` (engine, backend) and `pnpm install --frozen-lockfile` clean.
+- The full gate and the whole Playwright suite at the lands commit: in the hand-off to the orchestrator.
 
 **Reflection (PROCESS.md §9.3):** `design/process/reflections/2027-01-01-S1070-S3009.md`, from `retro_tally.py`.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks added: none. Product code changed beyond the lanes' own: none (the conflicts were a generated file, an
   import-linter comment and documents; the one frontend edit is a comment).
-- Population: `git merge` listed 0, 1 and 4 conflicts; the files changed on both sides since each merge's base, 0 + 14
-  + 7, each read above.
+- Population: `git merge` listed 0, 1 and 4 conflicts, and 2 at the landing's merge of `next`; the files changed on
+  both sides since each merge's base, 0 + 14 + 7 + 13, each read above.
 - Self-mutation: none (no check changed).
 - The gates at the final head are reported in the hand-off to the orchestrator.
 
 ## Retro
-- Build 120 min, fix 0 min, 0 verifier rounds so far, findings 0H/0M/0L. Cheaper gate: three lanes in one merge, one full gate run.
+- Build 120 min, fix 0 min, 1 verifier round (PASS, no findings), findings 0H/0M/0L; the landing's merge of `next` 20 min. Cheaper gate: three lanes in one merge, one full gate run.
