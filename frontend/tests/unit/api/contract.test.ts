@@ -157,6 +157,7 @@ describe('[S0046] the generated API types', () => {
       | 'TARGET_CHANGED'
       | 'TARGET_AMBIGUOUS'
       | 'TARGET_NOT_EDITABLE'
+      | 'TRANSACTION_NOT_READ'
       | 'IDENTITY_KEY'
       | 'NOTHING_TO_CHANGE'
       | 'SWITCH_BROKEN'

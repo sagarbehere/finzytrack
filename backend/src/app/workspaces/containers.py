@@ -102,6 +102,17 @@ class Previews(Protocol):
         summary: Summary | None = None,
     ) -> Previewed | DomainError: ...
 
+    def check_plan(
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
+    ) -> DomainError | None: ...
+
 
 class Applies(Protocol):
     """How the open workspace's apply saves a kept plan and tells a change's status (`app.workspaces.applies.
@@ -368,6 +379,16 @@ class WorkspaceContainer:
             advise=advise,
             summary=summary,
         )
+
+    def check_plan(
+        self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
+    ) -> DomainError | None:
+        """Plan `mutator`'s `request` on generation `generation` as `preview` does and **keep nothing** (S1074,
+        `app.transactions.propose`'s search for the transaction an engine refusal names): None when the engine plans it,
+        else its refusal. Blocking, as `preview`; `ai`: an AI caller's check takes the AI slot (S1074 fix round 3)."""
+        if self.ledger is None or self.previews is None:
+            raise NoOpenedLedger(self.key)
+        return self.previews.check_plan(self.key, self.ledger, generation, mutator, request, ai=ai)
 
     def apply(
         self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: Caller

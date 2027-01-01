@@ -44,7 +44,17 @@ import { showToast, TOAST_DURATION_MS } from '../../../components/app/useToasts'
 import { useProposal, type ProposalFlow } from '../../changes'
 import { createKeptDraft, LOCKED, SaveRefused, SETTLED_ELSEWHERE, type KeptDraft, type KeptState } from './keptStore'
 import { formatCount } from '../../../domain/format'
-import { barWords, draftCount, heldKeys, lastSaveLine, mustSettle, remapKey, type BarWords } from './saveWords'
+import type { Draft } from './draft'
+import {
+  barWords,
+  draftCount,
+  heldKeys,
+  lastSaveLine,
+  mustSettle,
+  refusedSaveWords,
+  remapKey,
+  type BarWords,
+} from './saveWords'
 
 const GET = '/api/w/{ws}/ops/transactions.drafts.get' as const
 const STAGE = '/api/w/{ws}/ops/transactions.drafts.stage' as const
@@ -147,6 +157,16 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
+    /** S1074 fix round 5 (the owner's "2", 2027-01-01): `show` makes the refused transaction's row the active one, by
+     * the reference the server sends, when the user presses the bar's "Show it" (never on its own: the user may be
+     * typing elsewhere when the refusal arrives, RT5-1): true when shown, false when the grid does not hold the row,
+     * null when it did nothing because a cell's editor stays open (fix round 6, RT6-2: the grid never moves under an
+     * open editor). `hidden`: why the grid does not hold the row now, or null when it does (fix round 6, RT6-1,
+     * V6-F2: read as the rows, search and filters change, so the words are never the last press's answer kept). */
+    readonly reveal?: {
+      readonly show: (target: { readonly id: string; readonly content_hash: string }) => Promise<boolean | null>
+      readonly hidden: (target: { readonly id: string; readonly content_hash: string }) => string | null
+    }
   },
 ): DraftSave {
   const api = useApi()
@@ -163,6 +183,22 @@ export function useDraftSave(
   /** The plan just proposed: its `targets` pair each held row with the entry the save makes of it (the server's pairs
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
+  /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words and the transaction's
+   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged; `missed`: the last "Show it" found
+   * no row on screen, so the line also says why the grid does not hold it, for as long as it does not (fix round 6,
+   * RT6-1: read now, never kept), in the same line (a toast would cover the bar, as fix round 2 found for Save). */
+  const refusedSave = shallowRef<{
+    readonly text: string
+    readonly draft: Draft
+    readonly target: { readonly id: string; readonly content_hash: string }
+    readonly missed?: boolean
+  } | null>(null)
+  const refusedNow = (): string | null => {
+    const r = refusedSave.value
+    if (r === null || r.draft !== kept.state.value.draft) return null
+    const why = r.missed === true ? (page.reveal?.hidden(r.target) ?? null) : null
+    return why === null ? r.text : `${r.text} ${why}`
+  }
   const flow = useProposal(ws, {
     propose: async () => {
       let at: Awaited<ReturnType<KeptDraft['beginSave']>>
@@ -182,13 +218,25 @@ export function useDraftSave(
           })
         throw e instanceof SaveRefused ? clientError('CLIENT_ABORTED') : e
       }
+      refusedSave.value = null // fix round 4 (F2): a new save's answer replaces the last refusal's words
       try {
         return (lastPlan = (
           await api.post(PROPOSE, { path: { ws } }, { draft_id: at.draft_id, expected_revision: at.expected_revision })
         ).data)
       } catch (e) {
         void kept.settle() // a refused propose left the draft as it was; a lost one may have proposed it: ask
-        throw e
+        // S1074 fix rounds 2 and 3: a refusal the server names a transaction for says it, in the bar until the draft
+        // changes (no message over the bar: it would cover Save; no action: nothing in Activity belongs to it); the
+        // draft stays as it was
+        if (!(e instanceof AppError) || e.code !== 'TRANSACTION_NOT_READ') throw e
+        const named = transactionOf(e.details)
+        if (named === null) throw e
+        refusedSave.value = {
+          text: refusedSaveWords(named, e.message),
+          draft: kept.state.value.draft,
+          target: named.target,
+        }
+        throw clientError('CLIENT_ABORTED')
       }
     },
     screen: () => ({
@@ -245,6 +293,8 @@ export function useDraftSave(
   const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
     const s = kept.state.value
+    const refused = refusedNow()
+    if (refused !== null && !flow.calling.value) return { text: refused, tone: 'warning' }
     const tag = flow.state.value.tag
     if (s.phase === 'unsettled') return { text: s.problem ?? UNSETTLED_DRAFT, tone: 'warning' }
     if (tag === 'checking' || s.phase === 'checking') return { text: CHECKING, tone: 'muted' }
@@ -347,13 +397,34 @@ export function useDraftSave(
       discardDisabled: discardDisabled.value,
       status: st?.text ?? null,
       statusTone: st?.tone ?? 'muted',
-      action:
-        st?.tone === 'warning' ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) } : null,
+      action: actionOf(st),
       showChanges: page.showChanges?.value ?? false,
       draftOnly:
         (page.hidden?.value ?? 0) > 0 || page.draftOnly?.value === true ? page.draftOnly?.value === true : undefined,
     }
   })
+
+  /** The status line's action: "Show it" on a refused save's words (fix round 5, the owner's "2": the user moves to
+   * the row, nothing moves on its own), "Open in Activity" on any other warning. */
+  function actionOf(
+    st: { readonly text: string; readonly tone: string } | null,
+  ): { readonly label: string; readonly run: () => void } | null {
+    if (st?.tone !== 'warning') return null
+    const refused = refusedSave.value
+    if (st.text !== refusedNow()) return { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
+    const reveal = page.reveal
+    if (refused === null || reveal === undefined) return null
+    return {
+      label: 'Show it',
+      run: () =>
+        void reveal.show(refused.target).then((shown) => {
+          // the same refusal still shown (a new save's answer replaces it); a press the grid did not act on (an editor
+          // stays open, fix round 6: RT6-2) changes nothing
+          const now = refusedSave.value
+          if (shown !== null && now?.target === refused.target) refusedSave.value = { ...now, missed: !shown }
+        }),
+    }
+  }
 
   function save(): void {
     const why = saveDisabled.value
@@ -397,5 +468,27 @@ export function useDraftSave(
       if (why !== null) showToast({ tone: 'info', title: why })
     },
     make: (build) => kept.make(build),
+  }
+}
+
+/** The transaction `TRANSACTION_NOT_READ`'s details name, or null when they do not read as one. */
+function transactionOf(details: unknown): {
+  readonly target: { readonly id: string; readonly content_hash: string }
+  readonly date: string
+  readonly payee: string | null
+  readonly narration: string
+} | null {
+  if (details === null || typeof details !== 'object') return null
+  const d = details as Record<string, unknown>
+  const payee = d['payee']
+  const target = d['target'] as Record<string, unknown> | null | undefined
+  if (typeof d['date'] !== 'string' || typeof d['narration'] !== 'string') return null
+  if (payee !== null && typeof payee !== 'string') return null
+  if (typeof target?.['id'] !== 'string' || typeof target['content_hash'] !== 'string') return null
+  return {
+    target: { id: target['id'], content_hash: target['content_hash'] },
+    date: d['date'],
+    payee,
+    narration: d['narration'],
   }
 }

@@ -12,6 +12,8 @@
 // - **The end:** Enter, Done and a press outside keep (`changeOf`): an unchanged posting ends with no change; a refused
 //   box or part stays open with its line (a press outside then gives focus back to the editor). Esc, Cancel and Close
 //   end with nothing.
+// - **What Beancount or the engine would refuse is the server's to say, at the save** (S1074, BL-1178; the owner's
+//   OQ-1 "C" and fix round 2's "2", 2026-12-31): a change that reads is kept at once; the save names a refused posting.
 import { computed, reactive, ref } from 'vue'
 
 import type { CivilDate } from '../../../domain/brands'

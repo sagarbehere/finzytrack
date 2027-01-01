@@ -12886,6 +12886,7 @@
                 "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
+                "TRANSACTION_NOT_READ": "#/components/schemas/TransactionNotReadError",
                 "UNDO_ORDER_UNKNOWN": "#/components/schemas/UndoOrderUnknownError",
                 "UNDO_TOO_LARGE": "#/components/schemas/UndoTooLargeError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
@@ -13241,6 +13242,9 @@
               },
               {
                 "$ref": "#/components/schemas/TargetNotEditableError"
+              },
+              {
+                "$ref": "#/components/schemas/TransactionNotReadError"
               },
               {
                 "$ref": "#/components/schemas/IdentityKeyError"
@@ -29842,6 +29846,41 @@
         "title": "TransactionDetail",
         "type": "object"
       },
+      "TransactionDetails": {
+        "description": "The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference (as the\nmirror holds it), and its date, payee (None: no payee) and narration as the change's steps leave them (fix round 4,\nRT4-1: as the window draws the row), ledger text; so the window names it with no draft of its own at hand (after a\nreload too).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TargetRef"
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "payee",
+          "narration"
+        ],
+        "title": "TransactionDetails",
+        "type": "object"
+      },
       "TransactionFilters": {
         "additionalProperties": false,
         "description": "The filters of shared-layer §5; each selects whole transactions, and they combine with AND.",
@@ -30131,6 +30170,80 @@
           }
         },
         "title": "TransactionFilters",
+        "type": "object"
+      },
+      "TransactionNotReadError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRANSACTION_NOT_READ",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TransactionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "TransactionNotReadError",
         "type": "object"
       },
       "TransactionTotals": {

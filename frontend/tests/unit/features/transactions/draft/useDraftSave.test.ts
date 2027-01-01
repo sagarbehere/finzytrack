@@ -13,6 +13,7 @@ interface Flow {
   source: { propose(): Promise<unknown> }
   state: ShallowRef<{ tag: string }>
   calling: ShallowRef<boolean>
+  held: ShallowRef<boolean>
 }
 const H = vi.hoisted(() => ({
   calls: [] as { op: string; body: unknown }[],
@@ -24,6 +25,8 @@ const H = vi.hoisted(() => ({
   damaged: false,
   asked: [] as { body?: string }[],
   toasts: [] as string[],
+  /** S1074 fix round 5: the propose's answer (a refusal), or none (it never answers). */
+  propose: null as AppError | null,
 }))
 
 function refusal(code: string): AppError {
@@ -75,7 +78,8 @@ vi.mock('../../../../../src/api/client', () => ({
         return H.discardCode === null
           ? Promise.resolve({ data: { last_save: 'unknown' } })
           : Promise.reject(refusal(H.discardCode))
-      if (op.endsWith('propose_changes')) return new Promise(() => undefined)
+      if (op.endsWith('propose_changes'))
+        return H.propose === null ? new Promise(() => undefined) : Promise.reject(H.propose)
       return Promise.reject(new Error(`unexpected ${op}`))
     },
   }),
@@ -117,12 +121,17 @@ vi.mock('../../../../../src/features/changes', async () => {
 type Save = Awaited<
   ReturnType<typeof import('../../../../../src/features/transactions/draft/useDraftSave').useDraftSave>
 >
-async function page(ws: string) {
+async function page(
+  ws: string,
+  extra: Partial<
+    Parameters<typeof import('../../../../../src/features/transactions/draft/useDraftSave').useDraftSave>[1]
+  > = {},
+) {
   const { useDraftSave } = await import('../../../../../src/features/transactions/draft/useDraftSave')
   const out: { ds: Save | null } = { ds: null }
   const P = defineComponent({
     setup() {
-      out.ds = useDraftSave(ws, { root: shallowRef(null) })
+      out.ds = useDraftSave(ws, { root: shallowRef(null), ...extra })
       return () => h('div')
     },
   })
@@ -138,6 +147,7 @@ beforeEach(() => {
   H.noDraft = false
   H.damaged = false
   H.toasts = []
+  H.propose = null
 })
 
 describe('[CAP-TXN-SAVE] the settle outlives the page (round 1, V1, RT-C)', () => {
@@ -239,5 +249,158 @@ describe('[CAP-TXN-SAVE] a draft that cannot be read (round 2, V2-3)', () => {
     expect(H.asked).toHaveLength(1)
     expect(H.calls.at(-1)?.body).toMatchObject({ draft_id: 'd-damaged' })
     expect(a.ds().bar.value).toBeNull()
+  })
+})
+
+describe('[CAP-TXN-SAVE] [INV-33] a refused save\'s "Show it" (S1074 fix round 5, the owner\'s "2")', () => {
+  const TARGET = { id: 'a', content_hash: 'h' }
+  const notRead = () =>
+    new AppError({
+      code: 'TRANSACTION_NOT_READ',
+      errorClass: 'invalid',
+      message: 'Beancount would not read this transaction as the change asked for.',
+      dataSafe: true,
+      nextStep: '',
+      issues: [],
+      retryable: false,
+      retryAfterMs: null,
+      details: { target: TARGET, date: '2026-03-31', payee: 'Riverside Books', narration: 'Household items' },
+      correlationId: null,
+      status: 422,
+      outcome: null,
+    })
+  /** The grid's answer to a press (true: shown; false: not held; null: an editor is open, nothing moved), and
+   * (fix round 6) why it does not hold the row now, as the page derives it (null: it holds it). */
+  async function refused(ws: string, shown: boolean | null, hidden: () => string | null = () => 'Not held.') {
+    const asked: unknown[] = []
+    const a = await page(ws, {
+      reveal: {
+        show: (t) => {
+          asked.push(t)
+          return Promise.resolve(shown)
+        },
+        hidden,
+      },
+    })
+    H.propose = notRead()
+    await a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    return { a, asked }
+  }
+
+  it('must not pass: the refusal moves to the row on its own; "Show it" asks for the exact reference only when pressed', async () => {
+    const { a, asked } = await refused('ws-show', true)
+    expect(a.ds().bar.value?.status).toContain('Not saved. 2026-03-31 Riverside Books:')
+    expect(asked).toEqual([])
+    const action = a.ds().bar.value?.action
+    expect(action?.label).toBe('Show it')
+    action?.run()
+    await flushPromises()
+    expect(asked).toEqual([TARGET])
+    expect(H.toasts).toEqual([])
+  })
+
+  it('must not pass: "Show it" on a row the grid does not hold says nothing, or says it over the bar', async () => {
+    const WHY = 'That transaction is not in the rows shown. Clear the search or filters to see it.'
+    const { a } = await refused('ws-show-hidden', false, () => WHY)
+    a.ds().bar.value?.action?.run()
+    await flushPromises()
+    // in the bar's own line, after the refusal's words (a toast would cover the bar's buttons)
+    expect(a.ds().bar.value?.status).toMatch(
+      /^Not saved\. 2026-03-31 Riverside Books: .* That transaction is not in the rows shown\. Clear the search or filters to see it\.$/,
+    )
+    expect(H.toasts).toEqual([])
+    expect(a.ds().bar.value?.action?.label).toBe('Show it') // still offered, for after the search is cleared
+  })
+
+  it('must not pass: a "Show it" answered after a new save began brings the old refusal back', async () => {
+    let answer: (shown: boolean) => void = () => undefined
+    const a = await page('ws-show-late', {
+      reveal: {
+        show: () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve
+          }),
+        hidden: () => 'Not held.',
+      },
+    })
+    H.propose = notRead()
+    await a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    a.ds().bar.value?.action?.run() // pressed; the grid answers late
+    H.propose = null // the next propose is out, unanswered
+    void a.flow().source.propose()
+    await flushPromises()
+    answer(false)
+    await flushPromises()
+    expect(a.ds().bar.value?.status ?? '').not.toContain('Not saved.')
+  })
+
+  it('must not pass: another warning offers "Show it" (it keeps "Open in Activity")', async () => {
+    const a = await page('ws-held')
+    a.flow().held.value = true // a save whose outcome cannot be told: its words and Activity
+    await flushPromises()
+    expect(a.ds().bar.value?.statusTone).toBe('warning')
+    expect(a.ds().bar.value?.action?.label).toBe('Open in Activity')
+  })
+
+  // fix round 6 (RT6-1, V6-F1, V6-F4): the sentence is what the grid holds now, never the last press's answer kept
+  it('must not pass (RT6-1): the not-shown sentence stays once the grid holds the row (the search cleared)', async () => {
+    const why = shallowRef<string | null>(
+      'That transaction is not in the rows shown. Clear the search or filters to see it.',
+    )
+    const { a } = await refused('ws-show-cleared', false, () => why.value)
+    a.ds().bar.value?.action?.run()
+    await flushPromises()
+    expect(a.ds().bar.value?.status).toContain('Clear the search or filters to see it.')
+    // the words fit the cause as it changes (V6-F2): the filters now select it, only it is not loaded
+    why.value = 'That transaction is not loaded yet. Scroll the list to load more rows.'
+    await flushPromises()
+    expect(a.ds().bar.value?.status).toContain('Scroll the list to load more rows.')
+    expect(a.ds().bar.value?.status).not.toContain('Clear the search')
+    why.value = null // the search cleared: the grid holds the row
+    await flushPromises()
+    expect(a.ds().bar.value?.status).toMatch(/^Not saved\. 2026-03-31 Riverside Books: .* Change it and save again\.$/)
+    expect(a.ds().bar.value?.action?.label).toBe('Show it')
+  })
+
+  it('must not pass: a sentence before a press, or after a later press found the row, whatever the grid holds then', async () => {
+    const why = shallowRef<string | null>('That transaction is not in the rows shown.')
+    let shown = false
+    const a = await page('ws-show-found', {
+      reveal: { show: () => Promise.resolve(shown), hidden: () => why.value },
+    })
+    H.propose = notRead()
+    await a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    expect(a.ds().bar.value?.status).not.toContain('not in the rows shown') // never before a press
+    a.ds().bar.value?.action?.run() // missed
+    await flushPromises()
+    expect(a.ds().bar.value?.status).toContain('not in the rows shown')
+    why.value = null // the search cleared
+    shown = true
+    a.ds().bar.value?.action?.run() // found
+    await flushPromises()
+    why.value = 'That transaction is not in the rows shown.' // searched away again, with no press
+    await flushPromises()
+    expect(a.ds().bar.value?.status).not.toContain('not in the rows shown')
+  })
+
+  it('must not pass (RT6-2): a press the grid did not act on (an editor open) says the row is not shown', async () => {
+    const { a, asked } = await refused('ws-show-editing', null)
+    a.ds().bar.value?.action?.run()
+    await flushPromises()
+    expect(asked).toEqual([TARGET])
+    expect(a.ds().bar.value?.status).toMatch(/Change it and save again\.$/)
+    expect(H.toasts).toEqual([])
   })
 })
