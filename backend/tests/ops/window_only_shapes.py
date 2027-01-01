@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
-from enum import Enum
+from enum import Enum, Flag, IntFlag
 from types import MappingProxyType
 from typing import (
     Annotated,
@@ -99,6 +99,16 @@ type RecordTree = tuple[RecordTree, ...] | Record | None
 
 class OfRow(Enum):
     A = ROW
+
+
+class Bits(Flag):
+    R = 1
+    W = 2
+
+
+class IntBits(IntFlag):
+    R = 1
+    W = 2
 
 
 class MarkedEnum(WindowOnly, Enum):
@@ -193,6 +203,12 @@ FIELDS: Final[dict[str, tuple[Any, Any]]] = {
     "the mark or null": (Annotated[str, WindowOnly | None], QUOTED),
     "the key as a text, on an item": (list[Annotated[str, WINDOW_ONLY_KEY]], [QUOTED]),
     "an enum that is a mark": (MarkedEnum, MarkedEnum.A),
+    "a flag": (Bits, Bits.R | Bits.W),
+    "a whole-number flag": (IntBits, IntBits.R | IntBits.W),
+    "a Literal of bytes": (Literal[b"a"], b"a"),
+    "a Literal of a flag": (Literal[Bits.R], Bits.R),
+    "a Literal of an enum of a row": (Literal[OfRow.A], OfRow.A),
+    "a Literal of an enum that is a mark": (Literal[MarkedEnum.A], MarkedEnum.A),
     "a field left out by a function": (Annotated[str, Field(exclude_if=bool)], QUOTED),
     "the one form, limited": (Annotated[str, Field(max_length=99, pattern="S"), WindowOnly], QUOTED),
     "the one form": (Annotated[str, WindowOnly], QUOTED),

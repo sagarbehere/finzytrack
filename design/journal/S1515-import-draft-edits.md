@@ -78,6 +78,7 @@ B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is
 8. The marked field may stand on an output with no other model in it: the schema of such an output is filtered since S1531's fix round 1.
 9. The rows answered are finished, made for that answer, and nothing appends to them afterwards. The kernel writes only its own copy of what it judged (S1531's fix round 3), so a row added later is not sent; but the window gets the value itself, and an answer that still grows says nothing true to either.
 10. No id, key, digest or length made from a raw cell's text stands in an unmarked field: an unsalted hash of a short line can be guessed, and the frozen `h:` import key is such a hash.
+11. **Before P8's first line: BL-1583.** A refusal's `issues` are written as they are, so no row's text and no class of P8's own stands among them; each issue is to be judged as exactly `Issue` first. Open beside point 4 (`from_rejected`).
 
 **Order:** P1, P2, P3, P4, P5, P6, P7, P8. P1 and P2 wait for no answer. P5 may come before P3 if the AI path is wanted first. After P5 an AI app can stage a PDF it read; after P6 the table can be edited by hand.
 

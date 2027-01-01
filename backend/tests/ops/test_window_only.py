@@ -178,6 +178,26 @@ def test_a_change_during_the_walk_is_judged_or_not_there(monkeypatch: pytest.Mon
     assert all(row == {"row": 1} for row in shown["named"].values())
 
 
+@pytest.mark.parametrize("live", [[{"a": 1}], {"a": {"a": 1}}], ids=["a list", "a dictionary"])
+def test_json_is_read_whole_before_it_is_judged(monkeypatch: pytest.MonkeyPatch, live: Any) -> None:
+    import app.ops.window_only as module
+
+    was = json.loads(json.dumps(live))
+    key = module._key  # pyright: ignore[reportPrivateUsage]
+
+    def busy(k: Any) -> Any:
+        if len(live) < GROWS_TO:
+            if isinstance(live, dict):
+                live[f"k{len(live)}"] = 1
+            else:
+                live.append({"a": 1})
+        return key(k)
+
+    monkeypatch.setattr(module, "_key", busy)
+    assert cleaned(_free(live)).x == was
+    assert len(live) > 1
+
+
 def test_an_answer_filled_between_the_walk_and_the_encoder_goes_out_as_judged() -> None:
     """The red team's case through the dispatcher, its moment set by the test and not by a race of threads."""
     live = _mixed()
@@ -330,6 +350,7 @@ class Strictly(BaseModel):
     maybe: Literal["a"] | None
     member: Open_
     perhaps: Open_ | Literal[1] | None
+    textual: Text
     some: Literal[Open_.A]
     text: str
     number: int
@@ -344,6 +365,7 @@ def _strict(**given: Any) -> Strictly:
     sound: dict[str, Any] = {
         "word": "a", "words": ["a", "b"], "maybe": None, "member": Open_.A, "perhaps": Open_.A, "some": Open_.A,
         "text": "t", "number": 1, "ratio": 1.5, "flag": True, "by": {"a": 1}, "pair": (1, 2), "two": [Plain(row=1)],
+        "textual": Text.A,
     }  # fmt: skip
     return Strictly.model_construct(None, **{**sound, **given})
 
@@ -414,6 +436,8 @@ NOT_AS_DECLARED: dict[str, tuple[Any, str]] = {
     "a whole number for another number": (_strict(ratio=1), "ratio: int for float"),
     "a number for a boolean": (_strict(flag=1), "flag: int for bool"),
     "a text for an enum": (_strict(member="a"), "member: str for Open_"),
+    "a plain text for an enum's text": (_strict(textual="a"), "textual: str for Text"),
+    "a tuple too short": (_strict(pair=(1,)), "pair: tuple for a tuple of 2"),
     "a subclass of a list": (_strict(words=SubList(["a"])), "words: SubList for list"),
     "a subclass of a dictionary": (_strict(by=SubDict(a=1)), "by: SubDict for dict"),
     "a subclass of a tuple": (_strict(pair=SubTuple((1, 2))), "pair: SubTuple for tuple"),
@@ -782,7 +806,17 @@ class ByMetadata:
     raw: str = dataclasses.field(metadata={WINDOW_ONLY_KEY: True})
 
 
-@pytest.mark.parametrize("details", [FromPlainly, FromTheMark, ByMetadata])
+@dataclasses.dataclass(frozen=True)
+class ByDefault:
+    raw: str = cast("Any", WindowOnly)
+
+
+@dataclasses.dataclass(frozen=True)
+class ByFactory:
+    raw: str = dataclasses.field(default_factory=cast("Any", WindowOnly))
+
+
+@pytest.mark.parametrize("details", [FromPlainly, FromTheMark, ByMetadata, ByDefault, ByFactory])
 def test_details_have_no_other_way_to_say_the_mark(details: type[Any]) -> None:
     assert problems(details)
     assert problems(dataclasses.make_dataclass("Holds", [("rows", tuple[details, ...])]))

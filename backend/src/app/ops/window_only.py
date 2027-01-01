@@ -17,15 +17,18 @@ compared with it.
 built; what is not listed here is refused, a mark inside or not):
 
 - an output is a Pydantic model; details are a dataclass. Each field's type is made only of: text, a whole number, a
-  number that is not money, a boolean, null, a `datetime`, an enum of texts or numbers, a `Literal`, pydantic's
-  `JsonValue`; a model (in details a dataclass); a `list`, a `tuple`, a `dict` with text keys, a union of these; a plain
-  `type` alias of these;
-- `Annotated` may add a `Field` (with no function in it) and the limits a `Field` or `Strict` sets, and nothing else: no
-  validator, serializer or schema of its own, and no text, list or dictionary that only looks like the mark;
+  number that is not money, a boolean, null, a `datetime`, an enum of texts or numbers (no `Flag`, whose members
+  combine), a `Literal` of texts, numbers, booleans, null or such an enum's members, pydantic's `JsonValue`; a model (in
+  details a dataclass); a `list`, a `tuple`, a `dict` with text keys, a union of these; a plain `type` alias of these;
+- `Annotated` may add a `Field` and what is defined where pydantic defines its limits (`LIMITS`: `Field(ge=1)`,
+  `Strict`), and nothing else: no text, list or dictionary that only looks like the mark, and nothing with one of
+  pydantic's hooks to read, write or describe a value (`OWN_SCHEMA`: no validator, no serializer). A `Field` has no
+  function that changes its schema or leaves it out. A function that only tests a value or words its title
+  (`annotated_types.Predicate`, `field_title_generator`) passes: it changes nothing that is written, and is no mark;
 - **the mark has one form:** `name: Annotated[T, WindowOnly]`, on the field itself. Not on a list's item or a union's
-  branch, not through an alias, not by writing the schema's key by hand, not in a dataclass field's `metadata`, not as a
-  parent of the class. A class that declares a field again which its parent marks marks it too, and every parent is a
-  model (in details a dataclass), or `Generic`;
+  branch, not through an alias, not by writing the schema's key by hand, not in a dataclass field's `metadata` or
+  default, not as a parent of the class. A class that declares a field again which its parent marks marks it too, and
+  every parent is a model (in details a dataclass), or `Generic`;
 - in a union, where one branch leads to a marked field, no other is a `JsonValue` or a `dict`, or a list or a tuple of
   them: a dictionary in the model's place would pass for it;
 - an output's model computes nothing while it is written (no computed field, no serializer), has no alias, no default
@@ -43,8 +46,9 @@ not compared. The exception says where and which two types, never the value; the
 rest. The value given is never changed: a kept answer, or a run that several callers share, may be the window's too.
 
 **What was judged is what is written** (the security red team's RT3-2; no answer rests on timing): every record, list,
-dictionary and tuple of the copy is the walk's own, marks inside or not. Each of the value's is read once, whole, into a
-container nobody else holds, and only that is judged and kept. So whatever another thread does to the operation's value,
+dictionary and tuple of the copy is the walk's own, marks inside or not. Each of the value's is read whole into a
+container nobody else holds (in a union once for each branch that is tried), and the reading that was judged is the one
+that is kept. So whatever another thread does to the operation's value,
 during the walk or after it, the encoder writes what was judged or the call ends as `INTERNAL`.
 
 A model's field taken out cannot be read (`AttributeError`); in details, where a dataclass must stay printable, it holds
@@ -54,7 +58,9 @@ the mark itself (`is_out`).
 message, a cursor or a log line has sent it there itself, and its own tests hold that it does not (so a list is never
 sorted by a marked field: its cursor carries the sort keys). The same for a dictionary made from a marked model and
 answered as a `JsonValue` or a `dict` of texts. And the schema's own words are sent: a docstring, a title, a description
-or an example of a field that stays, if they quote or name the one that does not.
+or an example of a field that stays, if they quote or name the one that does not. So a mark misspelt inside a `Field` (a
+description that says "window only", a key in `json_schema_extra` that is not quite the mark's) is words and marks
+nothing: pyright refuses a keyword `Field` does not have, and the contract's diff shows such a key.
 """
 
 from __future__ import annotations
@@ -62,7 +68,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable, Iterator
-from enum import Enum
+from enum import Enum, Flag
 from functools import partial
 from types import NoneType, UnionType
 from typing import (
@@ -460,9 +466,15 @@ class _Look:
 
     def at_type(self, hint: object, at: str) -> None:
         origin, args = get_origin(hint), get_args(hint)
-        if hint is JsonValue or origin is Literal or hint is ... or (isinstance(hint, type) and hint in LEAVES):
+        if hint is JsonValue or hint is ... or (isinstance(hint, type) and hint in LEAVES):
             return
-        if isinstance(hint, TypeAliasType):
+        if origin is Literal:
+            for word in args:
+                if isinstance(word, Enum):
+                    self.at_type(type(word), at)
+                elif type(word) not in JSON_LEAVES:
+                    self.refuse(at, f"a Literal of {type(word).__name__}")
+        elif isinstance(hint, TypeAliasType):
             if hint not in self.seen:
                 self.seen.add(hint)
                 self.at_type(hint.__value__, at)
@@ -482,8 +494,8 @@ class _Look:
             self.at_class(cast("type[Any]", hint))
         elif not (isinstance(hint, type) and issubclass(hint, Enum) and {type(m.value) for m in hint} <= JSON_LEAVES):
             self.refuse(at, f"{hint!r}")
-        elif issubclass(hint, WindowOnly):
-            self.refuse(at, f"{hint!r}, an enum that is a mark")
+        elif issubclass(hint, (WindowOnly, Flag)):
+            self.refuse(at, f"{hint!r}, an enum that is a mark or whose members combine")
 
     def at_metadata(self, metadata: Iterable[object], at: str) -> None:
         for m in metadata:
@@ -514,8 +526,9 @@ class _Look:
                 self.refuse(at, f"a parent, {parent.__name__}, that is no {'model' if self.model else 'dataclass'}")
             elif marked(parent) - marked(cls):
                 self.refuse(at, "a field its parent marks is declared again without the mark")
-        if self.model is None and any(f.metadata for f in dataclasses.fields(cls)):
-            self.refuse(at, "a field with metadata of its own")
+        fields = dataclasses.fields(cls) if self.model is None else ()
+        if any(f.metadata or WindowOnly in (f.default, f.default_factory) for f in fields):
+            self.refuse(at, "a field with metadata of its own, or the mark as its default")
         for name, hint in _hints(cls).items():
             where = f"{at}.{name}"
             if self.model is None and carries_mark(_metadata(hint)):
