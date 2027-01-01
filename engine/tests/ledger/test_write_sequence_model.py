@@ -81,6 +81,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import errno
+import functools
 import hashlib
 import itertools
 import os
@@ -314,7 +315,9 @@ class Ref:
     plan: Plan | None = None
     needs_recovery: bool = False
     blocking: set[str] = field(default_factory=set[str])
-    unsynced: dict[str, bytes] = field(default_factory=dict[str, bytes])  # path -> its bytes a power loss may keep
+    unsynced: dict[str, list[bytes]] = field(default_factory=dict[str, list[bytes]])
+    """path -> the bytes before each outside edit no one synced since the file was last promised durable: a power loss
+    may keep any of them. By what the editor and the engine said, never by the disk's word (S1534 F6)."""
     swapped: dict[str, bytes] = field(default_factory=dict[str, bytes])
     """path -> what the last job's swap displaced, when that swap was its last effect: only then may a power loss undo
     it, since a swap's next effect is its folder's sync (engine-jobs §6.1 step 8.3, §8.1 step 3)."""
@@ -487,12 +490,21 @@ class WriteSequence(RuleBasedStateMachine):
     def _faults(self, fault: tuple[int, bool] | None) -> Generator[None]:
         self.steps, self.armed, self.fired = 0, fault, False
         self.fs.on_effect = self._tick
+        try:
+            with self._noted():
+                yield
+        finally:
+            self.fs.on_effect = None
+            self.armed = None
+
+    @contextlib.contextmanager
+    def _noted(self) -> Generator[None]:
+        """Every call of the engine that may act on the disk runs in this (`_faults`, or alone where no fault is drawn:
+        Keep, §6.6's reading of a dead save), so `Ref.swapped` follows all it did (S1534 F5)."""
         start = len(self.fs.effects)
         try:
             yield
         finally:
-            self.fs.on_effect = None
-            self.armed = None
             self._note_swap(self.fs.effects[start:])
 
     def _note_swap(self, effects: list[str]) -> None:
@@ -690,7 +702,8 @@ class WriteSequence(RuleBasedStateMachine):
                 out = sv.run(sp, sv.Ports(fs, lambda fp: self._observe(fp.ledger_set), FakeStore()), job)
         except (Crash, OSError) as e:
             TALLY[f"{'crash' if isinstance(e, Crash) else 'io'}:confirm"] += 1
-            facts = sv.outcome(fs, ALD, KEY, SESSION, job_id, changes)
+            with self._noted():
+                facts = sv.outcome(fs, ALD, KEY, SESSION, job_id, changes)
             TALLY[f"confirm:died:{facts.record}"] += 1
             if facts.record == "closed":
                 self._landed(name, pres, posts, plan, sp.fingerprint)
@@ -752,6 +765,8 @@ class WriteSequence(RuleBasedStateMachine):
     def _pending(
         self, name: str, pres: dict[str, bytes], posts: dict[str, bytes], plan: Plan, *, post_allowed: bool = True
     ) -> None:
+        for p in pres:  # the save synced its pre bytes before its record was `.open` (engine-jobs §6.1 step 8.1)
+            self.ref.unsynced.pop(p, None)
         keys_post = +(self.ref.keys + plan.delta_in - plan.delta_out)
         self.ref.pending = Pending(name, {p: (pres[p], posts[p]) for p in posts}, keys_post, post_allowed)
 
@@ -1020,14 +1035,12 @@ class WriteSequence(RuleBasedStateMachine):
             if data == pend.files[path][1] != ref.files[path]:  # the editor edited the unfinished save's post bytes
                 ref.keys = Counter(pend.keys_post)
             pend.displaced.add(path)
-        synced = fs.synced_file(path)
         if durable:
             fs.outside_write(path, new)
             ref.unsynced.pop(path, None)
         else:
             fs.outside_write_unsynced(path, new)
-            # what its last sync left: an earlier unsynced edit's bytes, once a save flushed them as its pre bytes
-            ref.unsynced[path] = synced if synced is not None else b""
+            ref.unsynced.setdefault(path, []).append(data)
         ref.apply(path, new, plus, minus)
         ref.saved_post.pop(path, None)
         self._same_bytes(path)
@@ -1156,13 +1169,14 @@ class WriteSequence(RuleBasedStateMachine):
             if i >= pick:
                 break
         assert chosen is not None
+        unfinished = ref.pending is not None and record_state(old, ref.pending.name) is State.OPEN
         for p in FILES:
             now = chosen.file(p)
             ok = allowed(ref, p)
-            if p in ref.swapped:
+            if p in ref.swapped and unfinished:
                 ok = ok | {ref.swapped[p]}
             if p in ref.unsynced:
-                ok = ok | {ref.unsynced[p], *tears(old.file(p) or b"")}
+                ok = ok | {*ref.unsynced[p], *tears(old.file(p) or b"")}
             assert now is not None, f"a power loss removed {p}"
             assert now in ok, f"a power loss left {p} at bytes no state allows: {now!r}"
             if now not in allowed(ref, p):  # the editor's unsynced save lost: the reference takes what the disk kept
@@ -1247,7 +1261,8 @@ class WriteSequence(RuleBasedStateMachine):
         pend = self.ref.pending
         if self.ref.needs_recovery or pend is None or pend.name not in self.ref.blocking:
             return
-        out = ra.keep(self.fs, JD, pend.name)
+        with self._noted():
+            out = ra.keep(self.fs, JD, pend.name)
         TALLY[f"keep:{type(out).__name__}"] += 1
         if isinstance(out, ra.Done):
             assert record_state(self.fs, pend.name) is State.KEPT, "Keep said done, but the record is not `.kept`"
@@ -1834,7 +1849,7 @@ def test_an_edit_that_writes_the_unfinished_save_s_post_bytes_counts_as_the_save
             m.do_outside_put(path, post)
             if not durable:
                 m.fs.outside_unsynced(path, synced=pre if cut == "open" else post)
-                m.ref.unsynced[path] = pre if cut == "open" else post
+                m.ref.unsynced[path] = [pre if cut == "open" else post]
             m.check_all()
             assert pend.displaced == set()
             if lose_power:
@@ -1846,45 +1861,106 @@ def test_an_edit_that_writes_the_unfinished_save_s_post_bytes_counts_as_the_save
             assert m.fs.file(path) == pre
 
 
+def _every_loss(make: Callable[[], WriteSequence | None]) -> int:
+    """Every state a power loss may leave of the model `make` gives (None: nothing to try), then recover-all with Keep:
+    the model's checks after each. It draws nothing, so a fault it meets is met in every run. How many it tried."""
+    for pick in itertools.count():
+        m = make()
+        if m is None:
+            return pick
+        m.check_all()
+        last = pick + 1 == sum(1 for _ in m.fs.power_loss_states())
+        m.power_loss(pick)
+        m.check_all()
+        m.recover(then_keep=True)
+        m.check_all()
+        if last:
+            return pick + 1
+    raise AssertionError
+
+
+def _cut_at(k: int, io: bool, edit: bool | None) -> WriteSequence | None:
+    """A save that dies (or meets an I/O error) at its step `k`, or lands; its file then edited: not, unsynced, synced.
+    None: no unfinished save to edit."""
+    m = booted()
+    m.do_preview("insert", 0, SPARE, None)
+    m.do_confirm((k, io))
+    m.check_all()
+    if edit is not None:
+        if m.ref.pending is None:
+            return None
+        m.edit_unfinished("comment", 0, SPARE, durable=edit)
+    return m
+
+
 def _every_cut_and_loss(*, edits: tuple[bool | None, ...] = (None, True), io: tuple[bool, ...] = (False, True)) -> int:
-    """A save that dies (or meets an I/O error, `io`) at each of its steps, or lands; its file then edited (`edits`:
-    not, unsynced, synced); every state a power loss may leave; recover-all with Keep: the model's checks after each.
-    It draws nothing, so a fault it meets is met in every run. How many sequences ran."""
+    cuts = itertools.product(range(LENGTH["confirm"] + 1), io, edits)
+    return sum(_every_loss(functools.partial(_cut_at, *c)) for c in cuts)
+
+
+def _swap_steps() -> list[int]:
+    """The steps that cut a first save past its swap with its record `.open`; at the first, the swap is not synced."""
+    steps = range(LENGTH["confirm"])
+    return [k for k in steps if (m := _cut_at(k, False, None)) is not None and at_post(m.fs, m.ref)]
+
+
+def _every_recovery_cut_and_loss() -> int:
+    """A save cut past its swap, a recover-all that dies at each of its steps, the file then edited and synced."""
+    k = _swap_steps()[0]
+
+    def died(step: int) -> WriteSequence | None:
+        m = _cut_at(k, False, None)
+        assert m is not None
+        m.do_recover((step, False))
+        if not m.ref.needs_recovery:
+            return None
+        m.do_outside_edit(TX, "comment", 0, SPARE, durable=True)
+        return m
+
     ran = 0
-    for k, fails, edit in itertools.product(range(LENGTH["confirm"] + 1), io, edits):
-        for pick in itertools.count():
-            m = booted()
-            m.do_preview("insert", 0, SPARE, None)
-            m.do_confirm((k, fails))
-            m.check_all()
-            if edit is not None:
-                if m.ref.pending is None:
-                    break
-                m.edit_unfinished("comment", 0, SPARE, durable=edit)
-            more = pick + 1 < sum(1 for _ in m.fs.power_loss_states())
-            m.power_loss(pick)
-            m.check_all()
-            m.recover(then_keep=True)
-            m.check_all()
-            ran += 1
-            if not more:
-                break
-    return ran
+    for step in itertools.count():
+        tried = _every_loss(functools.partial(died, step))
+        if not tried:
+            return ran
+        ran += tried
+    raise AssertionError
+
+
+def _every_loss_after_keep() -> int:
+    """A save cut past its swap, its file edited, recover-all, which stops at the edit, and Keep."""
+
+    def kept(k: int, durable: bool) -> WriteSequence:
+        m = _cut_at(k, False, durable)
+        assert m is not None
+        m.restart_and_recover(True)
+        assert m.ref.pending is None
+        return m
+
+    return sum(_every_loss(functools.partial(kept, k, durable)) for k in _swap_steps() for durable in (False, True))
 
 
 def test_a_save_cut_at_any_step_and_any_power_loss_hold_the_model() -> None:
     assert _every_cut_and_loss() > 100
 
 
-def _skip_a_sync_after(monkeypatch: pytest.MonkeyPatch, effect: str) -> None:
-    """Plants a fault in the save: the ledger folder's sync is left out where the folder's last effect was `effect`."""
-    real = writer.ledger_sync
+def test_a_recovery_cut_at_any_step_then_an_edit_and_any_power_loss_hold_the_model() -> None:
+    assert _every_recovery_cut_and_loss() > 50
+
+
+def test_any_power_loss_after_keep_holds_the_model() -> None:
+    assert _every_loss_after_keep() > 5
+
+
+def _skip_a_sync_after(monkeypatch: pytest.MonkeyPatch, effect: str, where: Any = writer) -> None:
+    """Plants a fault in the save (or in `where`, the module): the ledger folder's sync is left out where the last
+    effect was `effect`."""
+    real = where.ledger_sync
 
     def sync(h: Any) -> None:
         if not h._fs.effects[-1].startswith(effect):
             real(h)
 
-    monkeypatch.setattr(writer, "ledger_sync", sync)
+    monkeypatch.setattr(where, "ledger_sync", sync)
 
 
 def test_the_model_fails_an_engine_that_does_not_sync_the_folder_after_its_swap(
@@ -1918,6 +1994,41 @@ def test_the_model_fails_a_recovery_that_deletes_an_outside_edit_at_a_temp_name(
     monkeypatch.setattr(rs, "classify_temp", ours)
     with pytest.raises(AssertionError, match="synced outside edit"):
         _every_cut_and_loss(edits=(True,), io=(False,))
+
+
+def test_the_model_fails_a_recovery_that_does_not_sync_the_folder_after_its_swap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1534, the second look (`x_rec_swap_unsynced`)."""
+    _skip_a_sync_after(monkeypatch, "swap ", rs)
+    with pytest.raises(AssertionError, match="a power loss left"):
+        _every_recovery_cut_and_loss()
+
+
+def test_the_model_fails_a_keep_that_does_not_sync_the_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1534 F5 (`keep_no_folder_sync`; engine-jobs §8.1): Keep promises the files as they are now, so the save's swap
+    is durable under `.kept`."""
+    _skip_a_sync_after(monkeypatch, "sync_file ", ra)
+    with pytest.raises(AssertionError, match="a power loss left"):
+        _every_loss_after_keep()
+
+
+def test_the_model_holds_the_save_to_the_edit_it_flushed() -> None:
+    """S1534 F6 (`save_no_presync`; engine-jobs §6.1 step 8.1): once the record is `.open`, an unsynced edit made before
+    the save is its synced pre bytes. A power loss to the bytes before that edit is the engine's fault, also when a
+    later unsynced edit follows."""
+    for later in (False, True):
+        m = booted()
+        m.do_outside_edit(TX, "comment", 0, SPARE, durable=False)
+        m.do_open(None)
+        m.do_preview("insert", 0, SPARE, None)
+        m.do_confirm((ONCE_JOURNAL_OPEN, False))
+        m.fs.outside_unsynced(TX, synced=INITIAL[TX])  # as if the save had not synced it
+        if later:
+            m.edit_unfinished("comment", 0, SPARE, durable=False)
+        pick = next(i for i, state in enumerate(m.fs.power_loss_states()) if state.file(TX) == INITIAL[TX])
+        with pytest.raises(AssertionError, match="a power loss left"):
+            m.power_loss(pick)
 
 
 def test_the_model_fails_a_recovery_that_resolves_over_an_edited_file(monkeypatch: pytest.MonkeyPatch) -> None:
