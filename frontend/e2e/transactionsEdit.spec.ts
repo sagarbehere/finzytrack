@@ -18,22 +18,34 @@ import { shortcutKeys } from './keys'
 
 test.use({ ownRun: true })
 
-/** The stage calls sent and not yet answered, by page (S1074 fix round 4, F3: `discardDraft` waits for them). */
-const stagesOut = new WeakMap<Page, Set<unknown>>()
-function trackStages(page: Page): void {
-  if (stagesOut.has(page)) return
-  const out = new Set<unknown>()
-  stagesOut.set(page, out)
+/** The calls of the ops below sent and not yet answered, by page (S1074 fix round 4): `discardDraft` waits for the
+ * stages (F3), and a posting edit is kept once the editor's commodity list was answered (closing the editor earlier
+ * ends that read, which the harness counts as a failed request). */
+const TRACKED = ['transactions.drafts.stage', 'commodities.list'] as const
+const callsOut = new WeakMap<Page, Map<string, Set<unknown>>>()
+function trackCalls(page: Page): void {
+  if (callsOut.has(page)) return
+  const out = new Map<string, Set<unknown>>(TRACKED.map((op) => [op, new Set()]))
+  callsOut.set(page, out)
+  const opOf = (url: string) => TRACKED.find((op) => url.includes(`/ops/${op}`))
   page.on('request', (r) => {
-    if (r.url().includes('/ops/transactions.drafts.stage')) out.add(r)
+    const op = opOf(r.url())
+    if (op !== undefined) out.get(op)?.add(r)
   })
-  const done = (r: unknown) => out.delete(r)
+  const done = (r: { url(): string }) => {
+    const op = opOf(r.url())
+    if (op !== undefined) out.get(op)?.delete(r)
+  }
   page.on('requestfinished', done)
   page.on('requestfailed', done)
 }
+/** Waits until no call of `op` the page sent is unanswered. */
+async function answered(page: Page, op: (typeof TRACKED)[number]): Promise<void> {
+  await expect.poll(() => callsOut.get(page)?.get(op)?.size ?? 0, { timeout: 30_000 }).toBe(0)
+}
 
 async function openTransactions(page: Page): Promise<void> {
-  trackStages(page)
+  trackCalls(page)
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/dashboard')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
@@ -327,6 +339,7 @@ async function priceOf(page: Page, editor: Locator, value: string): Promise<void
   const radio = editor.getByRole('radio', { name: 'Per unit @' })
   if (await radio.isChecked()) {
     await editor.getByRole('textbox', { name: 'Price Per unit' }).fill(value)
+    await answered(page, 'commodities.list')
     return
   }
   await radio.focus()
@@ -339,6 +352,7 @@ async function priceOf(page: Page, editor: Locator, value: string): Promise<void
   await page.keyboard.press('Enter') // picks the currency
   await expect(editor.getByRole('button', { name: 'Price currency: USD' })).toBeFocused()
   await editor.getByRole('textbox', { name: 'Price Per unit' }).focus() // so Enter keeps
+  await answered(page, 'commodities.list')
 }
 /** The ops the page sends, in order, with each staged step's action kinds. */
 function opsOf(page: Page): string[] {
@@ -359,7 +373,7 @@ function opsOf(page: Page): string[] {
 async function discardDraft(page: Page, bar: Locator): Promise<void> {
   // F3 (fix round 4): a Discard pressed while the draft's first stage is unanswered ends nothing on the server, and the
   // step comes back in the next test (BL-1199); the stages sent are answered first
-  await expect.poll(() => stagesOut.get(page)?.size ?? 0, { timeout: 30_000 }).toBe(0)
+  await answered(page, 'transactions.drafts.stage')
   const ask = page.getByRole('alertdialog', { name: 'Discard the draft?' })
   for (let i = 0; i < 4; i += 1) {
     await bar.getByRole('button', { name: /^Discard/ }).click()
