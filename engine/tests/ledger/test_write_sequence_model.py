@@ -58,7 +58,8 @@ Hypothesis or Python, or a job of the product that answers otherwise still gives
 rules therefore never rests on the draws: `crash_prepared_preview`, `crash_recover`, `crash_loading_open` and
 `crash_loading_rebuild` land inside their job at every step they can draw, and `confirm_beside_unfinished` cuts its
 save once the journal is `.open`, whatever the step (BL-0404, S1014). `mirror_stale`, `ledger_changed` and `keep:Done`
-are also reached by self-tests that draw nothing (S1534).
+are also reached by self-tests that draw nothing (S1534), and `_every_cut_and_loss` walks a save's every step, an edit
+of its file and every power loss without a draw: the planted engine faults it must meet are self-tests too.
 
 **What the bounded run does not catch** (seeded mutants, S0121 journal; each killed by the per-effect suites):
 - recovery skipping its flush of a file found at pre (`restore-skips-the-flush`): it needs an unsynced outside edit, a
@@ -927,15 +928,15 @@ class WriteSequence(RuleBasedStateMachine):
     @precondition(lambda self: self._ready())
     @rule()
     def confirm(self) -> None:
-        """The plan in hand, or an insert's when there is none (S1534: with the plan as its precondition, a run of other
-        draws reached this rule once)."""
-        held = self.ref.plan is not None
-        if not held:
-            self.do_preview("insert", 0, SPARE, None)
+        """The plan in hand, held since an earlier rule (`confirm:plan_held`). With none, an insert is previewed and its
+        plan is left in hand for a later rule (S1534: with the plan as a precondition, a run of other draws got here
+        once). A plan confirmed at once is `write`'s."""
         if self.ref.plan is None:
+            TALLY["confirm:previewed_only"] += 1
+            self.do_preview("insert", 0, SPARE, None)
             return
         TALLY["rule:confirm"] += 1
-        TALLY[f"confirm:plan_{'held' if held else 'of_its_own'}"] += 1
+        TALLY["confirm:plan_held"] += 1
         self.do_confirm(None)
 
     @precondition(lambda self: self._ready() and self.ref.hint is not None)
@@ -1252,6 +1253,22 @@ class WriteSequence(RuleBasedStateMachine):
             self.ref.blocking.discard(pend.name)
             self._settle("keep")
 
+    @precondition(lambda self: self._ready() and self._preview_prepares())
+    @rule(text=txn_text(), durable=st.booleans())
+    def keep_an_edited_save(self, text: str, durable: bool) -> None:
+        """A save cut once its journal is `.open`, its file then edited, a restart, recover-all, which stops at the edit
+        (`foreign`), and Keep: so Keep is reached whatever the draws, over a synced edit and one that is not (S1534: in
+        runs of other draws `keep:Done` came down to 7, and one did not see a Keep that syncs nothing)."""
+        self.do_preview("insert", 0, SPARE, None)
+        if self.ref.plan is None:
+            return
+        self.do_confirm((ONCE_JOURNAL_OPEN, False))
+        if self.ref.pending is None:
+            return
+        TALLY["rule:keep_an_edited_save"] += 1
+        self.edit_unfinished("rewrite", 0, text, durable=durable)
+        self.restart_and_recover(True)
+
     @precondition(lambda self: self._ready() and not open_journals(self.fs))
     @rule(text=txn_text())
     def confirm_beside_unfinished(self, text: str) -> None:
@@ -1372,6 +1389,7 @@ REACHED: Final = (
     "confirm:Refused:ledger_changed",
     "confirm:Refused:mirror_stale",
     "rule:read_mirror",
+    "rule:keep_an_edited_save",
     "keep:Done",
     "rule:crash_prepared_preview",
     "rule:crash_recover",
@@ -1646,16 +1664,24 @@ def _cut_past_its_swap(setup: Callable[[WriteSequence], None], *, synced: bool =
 
 
 def test_keep_on_an_edited_unfinished_save_always_settles_it() -> None:
-    """S1534: `keep:Done` whatever is drawn: a save cut past its swap, its file then edited by the user, a restart,
-    recover-all (which meets the edit and leaves the journal blocking) and Keep."""
+    """S1534: `keep:Done` whatever is drawn, before the swap (`keep_an_edited_save`) and past it, with a synced edit and
+    one that is not: what Keep kept is durable (`_settle`)."""
     for setup in SETUPS:
-        m = _cut_past_its_swap(setup)
-        m.edit_unfinished("add", 0, SPARE, durable=True)
-        TALLY.clear()
-        m.restart_and_recover(True)
-        assert TALLY["keep:Done"] == 1, (setup.__name__, sorted(TALLY.items()))
-        assert m.ref.pending is None, setup.__name__
-        m.check_all()
+        for durable in (False, True):
+            m = booted()
+            setup(m)
+            TALLY.clear()
+            m.keep_an_edited_save('2026-07-01 * "Shop"\n  Expenses:Food  1.00 EUR\n  Assets:Bank\n', durable)
+            assert TALLY["keep:Done"] == 1, (setup.__name__, durable, sorted(TALLY.items()))
+            assert m.ref.pending is None, setup.__name__
+            m.check_all()
+            m = _cut_past_its_swap(setup)
+            TALLY.clear()
+            m.edit_unfinished("comment", 0, SPARE, durable=durable)
+            m.restart_and_recover(True)
+            assert TALLY["keep:Done"] == 1, (setup.__name__, durable, sorted(TALLY.items()))
+            assert m.ref.pending is None, setup.__name__
+            m.check_all()
 
 
 def test_an_edit_after_a_died_recovery_resolved_the_record_is_the_editor_s_to_sync() -> None:
@@ -1819,30 +1845,34 @@ def test_an_edit_that_writes_the_unfinished_save_s_post_bytes_counts_as_the_save
             assert m.fs.file(path) == pre
 
 
-def _edit_lose_power_and_recover(until: int) -> int:
-    """A save cut at each step from its swap on (`until`: steps tried), its file then edited and synced, every state a
-    power loss may leave, recover-all: the model's checks after each. How many sequences ran."""
+def _every_cut_and_loss(*, edits: tuple[bool | None, ...] = (None, True), io: tuple[bool, ...] = (False, True)) -> int:
+    """A save that dies (or meets an I/O error, `io`) at each of its steps, or lands; its file then edited (`edits`:
+    not, unsynced, synced); every state a power loss may leave; recover-all with Keep: the model's checks after each.
+    It draws nothing, so a fault it meets is met in every run. How many sequences ran."""
     ran = 0
-    for k in range(until):
-        pick, more = 0, True
-        while more:
+    for k, fails, edit in itertools.product(range(LENGTH["confirm"] + 1), io, edits):
+        for pick in itertools.count():
             m = booted()
             m.do_preview("insert", 0, SPARE, None)
-            m.do_confirm((k, False))
-            if m.ref.pending is None or not at_post(m.fs, m.ref):
-                break
-            m.edit_unfinished("comment", 0, SPARE, durable=True)
+            m.do_confirm((k, fails))
+            m.check_all()
+            if edit is not None:
+                if m.ref.pending is None:
+                    break
+                m.edit_unfinished("comment", 0, SPARE, durable=edit)
             more = pick + 1 < sum(1 for _ in m.fs.power_loss_states())
             m.power_loss(pick)
             m.check_all()
             m.recover(then_keep=True)
             m.check_all()
-            ran, pick = ran + 1, pick + 1
+            ran += 1
+            if not more:
+                break
     return ran
 
 
-def test_a_synced_edit_after_the_swap_survives_every_power_loss_and_recovery() -> None:
-    assert _edit_lose_power_and_recover(LENGTH["confirm"]) > 10
+def test_a_save_cut_at_any_step_and_any_power_loss_hold_the_model() -> None:
+    assert _every_cut_and_loss() > 100
 
 
 def _skip_a_sync_after(monkeypatch: pytest.MonkeyPatch, effect: str) -> None:
@@ -1862,7 +1892,7 @@ def test_the_model_fails_an_engine_that_does_not_sync_the_folder_after_its_swap(
     """S1534 F1 (the verifier's `save_no_swap_sync`): a step later the undone swap is the engine's fault."""
     _skip_a_sync_after(monkeypatch, "swap ")
     with pytest.raises(AssertionError, match="a power loss left"):
-        _edit_lose_power_and_recover(LENGTH["confirm"])
+        _every_cut_and_loss(edits=(True,), io=(False,))
 
 
 def test_the_model_fails_an_engine_that_does_not_sync_its_temp_s_name_before_the_swap(
@@ -1871,7 +1901,7 @@ def test_the_model_fails_an_engine_that_does_not_sync_its_temp_s_name_before_the
     """S1534 F1 (`save_no_stage_sync`): the power loss then takes the user's synced edit with the temp's name."""
     _skip_a_sync_after(monkeypatch, "rename ")
     with pytest.raises(AssertionError, match="synced outside edit"):
-        _edit_lose_power_and_recover(LENGTH["confirm"])
+        _every_cut_and_loss(edits=(True,), io=(False,))
 
 
 def test_the_model_fails_a_recovery_that_deletes_an_outside_edit_at_a_temp_name(
@@ -1886,7 +1916,7 @@ def test_the_model_fails_a_recovery_that_deletes_an_outside_edit_at_a_temp_name(
 
     monkeypatch.setattr(rs, "classify_temp", ours)
     with pytest.raises(AssertionError, match="synced outside edit"):
-        _edit_lose_power_and_recover(LENGTH["confirm"])
+        _every_cut_and_loss(edits=(True,), io=(False,))
 
 
 def test_the_model_fails_a_recovery_that_resolves_over_an_edited_file(monkeypatch: pytest.MonkeyPatch) -> None:
