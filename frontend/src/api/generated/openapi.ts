@@ -12561,7 +12561,7 @@ export interface components {
             /** Next Step */
             next_step: string;
             /** Outcome */
-            outcome: "not_saved" | null;
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */

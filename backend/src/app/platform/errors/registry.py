@@ -2272,8 +2272,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused while planning: nothing was written
             next_step="Nothing was saved. Check what you changed in it (the amounts, prices, costs and names), then "
             "save again.",
-            details=TransactionDetails,
-            outcome="not_saved",
+            details=TransactionDetails,  # a propose's refusal: no save was asked, so no outcome of a save
         ),
         # S1013 (INV-21 (c), B-J19): an identity key is set, removed, or removed with its posting
         ErrorSpec(

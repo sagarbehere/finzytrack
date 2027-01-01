@@ -304,7 +304,7 @@ export const serverErrorOutcomes = {
   TRAIL_SET_ASIDE_FAILED: [],
   TRAIL_UNAVAILABLE: ['not_saved'],
   TRAIL_UNREADABLE: [],
-  TRANSACTION_NOT_READ: ['not_saved'],
+  TRANSACTION_NOT_READ: [],
   UNDO_ORDER_UNKNOWN: [],
   UNDO_TOO_LARGE: [],
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: ['not_saved'],

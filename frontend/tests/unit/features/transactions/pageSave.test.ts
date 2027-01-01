@@ -232,7 +232,7 @@ function sidecar(server: ListServer) {
                     narration: row.narration,
                   },
                   correlation_id: 'c',
-                  outcome: 'not_saved',
+                  outcome: null,
                 },
                 meta: meta(),
               },
