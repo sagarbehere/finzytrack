@@ -256,13 +256,18 @@ def test_each_cell_is_0_a_number_or_empty_as_b4_says(answers: list[Answer]) -> N
 
 
 def test_every_row_with_an_amount_is_there_and_none_of_zeros_alone(answers: list[Answer]) -> None:
-    """Whatever an account holds, by the day and the currency, B.4's model says it has a row, or the row is there."""
+    """Each row has an amount that is not 0, or one that is not known; and what has no row has neither, by B.4."""
     left_out = 0
     for one in answers:
         measures = one.spec["measure"]
-        for row in one.rows:
-            amounts_of = [row[name] for name in measures]
-            assert any(amount(cell) != 0 for cell in amounts_of), (one.book, one.spec, row)
+        for row in (*one.own, *one.rows):
+            held = one.book.held(row, measures)
+            says = [
+                name
+                for name in measures
+                if (amount(row[name]) != 0 if row[name] else not unsaid(held, row["currency"], name))
+            ]
+            assert says, (one.book, one.spec, row)
         ends = {end[:7]: end for end in ENDS} if "every" in one.spec else {None: LAST}
         there = {(row.get("period"), row["account"], row["currency"]) for row in one.rows}
         for period, day in ends.items():

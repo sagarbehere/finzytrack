@@ -415,8 +415,7 @@ class _Rows:
             """The next period's rows, up to one past the limit; whether the periods after it are wanted."""
             self.tick()
             period, flow = next(left)
-            spoken = [group for group, one in worths.items() if _speaks(self.ask, one)]
-            for group in self._ordered({*flow, *balances, *spoken, *kept}) if len(out) <= limit else ():
+            for group in self._ordered({*flow, *balances, *worths, *kept}) if len(out) <= limit else ():
                 self._look()
                 one = worths.get(group)
                 cells = self._cells(flow.get(group), balances.get(group), one)
@@ -676,15 +675,6 @@ type Found = tuple[Period | None, Group, tuple[str | int | None, ...]]
 def _named_elsewhere(day: date, parts: Sequence[Part]) -> tuple[date, int, tuple[tuple[str, str, str], ...]]:
     holdings = {(part.account, part.commodity) for part in parts}
     return day, len(holdings), tuple(sorted({(part.commodity, part.paid_in[0], part.currency) for part in parts}))
-
-
-def _speaks(ask: Ask, one: Worth) -> bool:
-    """Whether a measure asked for says something of `one`, be it that a figure is not known."""
-    return (
-        ("value" in ask.measures and one.value is not None)
-        or ("cost" in ask.measures and not one.no_cost)
-        or "unrealized_gain" in ask.measures
-    )
 
 
 def _unlike_zero(ask: Ask, cells: Iterable[Cell], one: Worth | None) -> bool:
