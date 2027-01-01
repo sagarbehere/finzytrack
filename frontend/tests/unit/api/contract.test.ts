@@ -75,6 +75,7 @@ describe('[S0046] the generated API types', () => {
       | 'PAD_NOT_OFFERED' // S2000 (BL-0645): a pad asked on an account that holds or allows a security
       | 'EARLIER_PAD_FILLS_SECURITY' // S2000 round 3: an earlier, still active pad would fill the check with a security
       | 'PAD_AMBIGUOUS' // S2006 fix round 2: another pad of the account has the same date and source
+      | 'PAD_FILLS_UNKNOWN' // S1070: what a pad fills is not told (a shared place, no check there, a reshaped padding)
       | 'CHECK_DOES_NOT_AGREE' // S2003 (ADR-0076 decision 5): an AI's balance check the ledger does not agree with
       | 'ACK_UNEXPECTED'
       | 'WRITE_REFUSED_UNINTENDED_CHANGE'

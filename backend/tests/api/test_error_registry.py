@@ -117,6 +117,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "PAD_NOT_OFFERED": ErrorClass.CONTRACT_REFUSED,  # S2000 (BL-0645): a policy refusal before any plan
         "EARLIER_PAD_FILLS_SECURITY": ErrorClass.CONTRACT_REFUSED,  # S2000 round 3: as PAD_NOT_OFFERED
         "PAD_AMBIGUOUS": ErrorClass.CONTRACT_REFUSED,  # S2006 fix round 2: a policy refusal before any plan
+        "PAD_FILLS_UNKNOWN": ErrorClass.CONTRACT_REFUSED,  # S1070: what a pad fills is not told, before any plan
         "CHECK_DOES_NOT_AGREE": ErrorClass.CONTRACT_REFUSED,  # S2003: an AI's failing balance check (ADR-0076 d5)
         "EDIT_SENT_TO_ADD": ErrorClass.INVALID,  # S0333: the wrong tool, told before the input is read
         "ACK_UNEXPECTED": ErrorClass.CONTRACT_REFUSED,  # S0117 round 1 (verifier V2)

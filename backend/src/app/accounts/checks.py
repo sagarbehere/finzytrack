@@ -432,6 +432,7 @@ PROPOSE_CHECK = Op(
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.PAD_NOT_OFFERED,
         ErrorCode.EARLIER_PAD_FILLS_SECURITY,
+        ErrorCode.PAD_FILLS_UNKNOWN,
         ErrorCode.CHECK_DOES_NOT_AGREE,
         ErrorCode.WORKSPACE_NOT_READY,
         ErrorCode.WRITES_PAUSED,

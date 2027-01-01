@@ -47,6 +47,9 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
     with no targets named (the engine's answer does not say which: `app.transactions.propose` names them when its own
     check finds them first), `identity_key` is `IDENTITY_KEY` and `nothing_to_change` is `NOTHING_TO_CHANGE`;
     `targets_unread` (rows that could not be read) stays `WRITE_REFUSED_CHECK_FAILED {plan}` (INV-22);
+  - what the plan's pads fill, which only the balance checks' mutators ask for (`FILLS`; S1070, broad review BR-8):
+    `errors`' `fills_unknown` (Beancount's padding cannot say which check a fill the plan needs is for) is
+    `PAD_FILLS_UNKNOWN`; from any other mutator, which never asks, it stays `WRITE_REFUSED_CHECK_FAILED {errors}`;
   - any other engine refusal, an answer that cannot be decoded or does not hold together: `INTERNAL`, never a plan.
 An engine death ends the job as any waited-for read's (§5.3: `ENGINE_STOPPED`, from the scheduler); a Cancel ends it
 with nothing to undo (§4).
@@ -121,6 +124,10 @@ PLAIN_CODES: Final[tuple[tuple[tuple[str, str], ErrorCode], ...]] = (
     (("plan", "nothing_to_change"), ErrorCode.NOTHING_TO_CHANGE),
 )
 """`txn.batch`'s refusals of the request that carry no details (S1013)."""
+FILLS: Final = frozenset({"balance.add", "balance.edit", "balance.delete"})
+"""The mutators whose producers ask the engine for what the plan's pads fill (S1070: `Produced.watch`)."""
+FILLS_UNKNOWN: Final = ("errors", "fills_unknown")
+"""The engine's refusal of a fill such a producer needs and Beancount's padding does not tell (S1070)."""
 HINTED: Final[frozenset[str]] = frozenset({"not_fresh"})
 """The `stale` reasons that may carry a hint and queue the rebuild (BL-0255, S0118 round 1): a generation of this
 ledger that no longer describes the disk; it carries one only when its stamp is this ledger's and can be read."""
@@ -243,6 +250,8 @@ def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
         for pair, code in PLAIN_CODES:
             if (step, reason) == pair:
                 return _not_prepared(code)
+    if mutator in FILLS and (step, reason) == FILLS_UNKNOWN:
+        return _not_prepared(ErrorCode.PAD_FILLS_UNKNOWN)
     if (step, reason) in ENCRYPTED:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
     if (step, reason) == BAD_REQUEST:

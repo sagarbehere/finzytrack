@@ -601,6 +601,24 @@ def test_a_batchs_refusals_have_their_codes_and_another_mutators_do_not(
     assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan"))
 
 
+@pytest.mark.parametrize("mutator", ["balance.add", "balance.edit", "balance.delete"])
+def test_a_fill_the_engine_cannot_tell_is_pad_fills_unknown_for_the_mutators_that_ask(make: Any, mutator: str) -> None:
+    """S1070 (broad review BR-8): only the balance checks' producers ask what the plan's pads fill; the engine's
+    `fills_unknown` from them is `PAD_FILLS_UNKNOWN` (refused before any plan: nothing written), never a check that
+    could not run, and from any other mutator (which never asks) it stays the failed check it would be."""
+    rig = make({"preview": [refused("errors", "fills_unknown")] * 2})
+    order = PreviewOrder(generation=3, mutator=mutator, request={})
+    assert error_of(undo_preview(rig, order)) == (ErrorCode.PAD_FILLS_UNKNOWN, None)
+    assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("errors"))
+
+
+def test_another_errors_refusal_of_a_balance_mutator_keeps_its_code(make: Any) -> None:
+    """The near miss: a fault in step `errors` of a balance check's preview is still a check that could not run."""
+    rig = make({"preview": [refused("errors", "fault")]})
+    order = PreviewOrder(generation=3, mutator="balance.add", request={})
+    assert error_of(undo_preview(rig, order)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("errors"))
+
+
 @pytest.mark.parametrize(
     "bad",
     [
