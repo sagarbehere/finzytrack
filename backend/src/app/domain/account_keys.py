@@ -60,6 +60,7 @@ __all__ = [
     "Recognised",
     "Requires",
     "applies_to",
+    "read_as",
     "recognised",
 ]
 
@@ -378,6 +379,15 @@ def _folded(value: str) -> str:
 def _known(spelling: str) -> AccountKey | None:
     """The `open` key a spelling names (a commodity's or a transaction's key is never an account's)."""
     return next((k for k in KEYS if spelling in k.spellings and applies_to(k.applies).directive == "open"), None)
+
+
+def read_as(key: str) -> tuple[tuple[str, ...], FieldKind | None]:
+    """How a key written on an `open`, a transaction or a posting is read: its spellings, `key` itself first, and its
+    kind; a key that is none of the registry's (or only a commodity's) has its own name and no kind."""
+    known = next((k for k in KEYS if key in k.spellings and applies_to(k.applies).directive != "commodity"), None)
+    if known is None:
+        return (key,), None
+    return (key, *(one for one in known.spellings if one != key)), known.kind
 
 
 def recognised(

@@ -337,3 +337,38 @@ def test_pads_finzytrack_cannot_tell_apart_are_refused_through_beancount(twins: 
         assert refused.value.code == ErrorCode.PAD_AMBIGUOUS, args
     plan = call(twins, "reconcile.propose_check_edit", key, {"target": t, "set": {"number": "160.00"}}).envelope.data
     assert [e for e in plan.new_errors if e.advice] == []
+
+
+def _usd(user: main.UserContainer, key: str, day: str) -> dict[str, Decimal]:
+    """Every account's own USD balance at the end of `day` (`accounts.balances`)."""
+    page = call(user, "accounts.balances", key, {"as_of": day, "limit": 1000}).envelope.data
+    return {i.name: Decimal(c.units) for i in page.items for c in i.commodities if c.commodity == "USD"}
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_an_edit_gives_no_advice_about_a_pad_whose_source_is_the_edited_account(copy: main.UserContainer) -> None:
+    """S1070 verifier round 3, V3-1: another account's check padded FROM the checking account (an ordinary pattern),
+    then the checking account's own padded check edited. The other pad's fill does not change (Beancount pads that
+    account by its own balance), and the watched pads are those on the edited account or above it, as the sidecar's
+    `padding_of` reads them: the edit gives no advice, as the plain amount edit above."""
+    key = key_of(copy)
+    declared = {a.name for a in call(copy, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared}
+    held = _usd(copy, key, "2026-11-30")
+    other = next(
+        n
+        for n in sorted(held)
+        if n in declared and n.startswith("Assets:") and not n.startswith(BANK) and not BANK.startswith(n)
+    )
+    inp: dict[str, Any] = {
+        "account": other,
+        "day_end": "2026-11-30",
+        "amounts": [{"number": f"{held[other] + Decimal('25.00'):.2f}", "commodity": "USD"}],
+        "pad_from": BANK,
+    }
+    plan = call(copy, "reconcile.propose_check", key, inp).envelope.data
+    assert apply(copy, key, plan, ack=True).status == "applied"
+    figure = balance(copy, key, "2026-10-31") + Decimal("60.00")
+    add(copy, key, "2026-10-31", figure, pad=True)
+    edit = {"target": target_of(copy, key, "2026-10-31"), "set": {"number": f"{figure + 10}"}}
+    plan = call(copy, "reconcile.propose_check_edit", key, edit).envelope.data
+    assert plan.new_errors == []

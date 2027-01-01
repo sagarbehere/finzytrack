@@ -64,7 +64,7 @@ B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is
 | P4 | **The `needs` filter** (BL-1503) | Light: verifier | P3 | 0.5 |
 | P5 | **`stage_rows`**, with `read_by` and the statement check `agent` | Full: verifier, finance and security red teams, mutants | P1; Q1 | 2 |
 | P6 | **Lines by hand and posting edits.** `add_blank` without `from_rejected`; a hand line's date, amount, account, currency and its removal; posting `set`, `add`, `remove` by index; hand lines matched like any line (A-J26) | Full: verifier, data-safety and finance red teams, mutants | P1-P3 | 2 |
-| P7 | **Window-only fields** (BL-0498 part 3) in the kernel; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
+| P7 | **Window-only fields** (BL-0498 part 3) in the kernel, built in S1531; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
 | P8 | **The row file.** Every row that is no line kept beside its source and listed by a paged query, `raw_line` to the window only; `from_rejected` | Full: verifier, data-safety and security red teams, mutants | P1, P6, P7 | 2 |
 
 **What P8 must keep to** (S1531's security red team; the mark cannot catch these):

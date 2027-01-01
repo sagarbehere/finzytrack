@@ -9,31 +9,51 @@ passed (`app.mirror.schema_only.Passed.params`), the `{{params.…}}` tokens of 
 arguments, and the parameters its period names, wherever `{{period.…}}` or `:period_from` and `:period_to` stand. A
 card with a statement the gate did not pass, or a `bql` step (nothing names its parameters before BC17), has no known
 list. A shared step runs once, with the dashboard's values, whatever a card's own parameter of the same name says.
+A parameter called `period_from` or `period_to` is what SQL of that name reads, never the period (`params.bind`).
 
 `param_deps` names the dashboard's parameters only: a card's own parameter re-runs that card anyway. A card's own
-parameter hides the dashboard's of its name, unless it `inherits` it.
+parameter hides the dashboard's of its name, unless it `inherits` it: then the card depends on the dashboard's, read or
+not, since a parameter without a value stops its card.
 
-Read on a document of the right shape; a reference to nothing and a circle (stage 3's errors) end the walk there. Pure.
+Read on a document whose broken parts hold their id or name alone (`app.recipes.usecases.check`, S2524);
+a reference to nothing and a circle (stage 3's errors) end the walk there. Pure.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Container, Iterator, Mapping
+from functools import partial
 from typing import Final, cast
 
-from app.recipes.core.issues import Parts
+from app.recipes.core.issues import Each, Parts, plainly
 from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.core.walk import texts
 
-__all__ = ["NOT_BUILT", "input_places", "not_built", "order", "param_deps", "reads", "shared_steps", "step_at"]
+__all__ = [
+    "NOT_BUILT",
+    "dimension",
+    "input_places",
+    "ledger_names",
+    "not_built",
+    "order",
+    "param_deps",
+    "period_names",
+    "reads",
+    "shared_steps",
+    "step_at",
+]
 
 NOT_BUILT: Final = (
-    ("step_kinds", "ledger"),  # BC12a
     ("step_kinds", "bql"),  # BC17
-    ("functions", "groupBy"),  # BC8, with the three below
-    ("functions", "appendTotal"),
-    ("functions", "runningSum"),
-    ("functions", "pivot"),
+    ("measures", "value"),  # BC13, with the two below
+    ("measures", "cost"),
+    ("measures", "unrealized_gain"),
+    ("measures", "budget"),  # BC14, with the one below and "goal"
+    ("measures", "budget_actual"),
+    ("measures", "balance_check"),  # BC12d
+    ("dimensions", "goal"),
+    ("ledger_keys", "convert"),  # BC12b
+    ("ledger_keys", "tree"),  # B-boards' BB0
     ("functions", "joinBudgetActual"),  # BC14, BC15a and BC15b, with the rest
     ("functions", "joinByPeriod"),
     ("functions", "joinBudgetActualByPeriod"),
@@ -46,7 +66,10 @@ NOT_BUILT: Final = (
     ("sources", "budgetTotals"),  # BC14
 )
 """What the catalog names and a run does not do yet (`NOT_BUILT_YET`), by section: the slice that builds one takes it
-out (a test holds this equal to the catalog minus what runs)."""
+out (a test holds this equal to the catalog minus what runs). `ledger_keys` are the keys of a `ledger` step's spec that
+the format has and no slice has built."""
+META: Final = "meta."
+"""How a metadata dimension starts: `meta.<key>`."""
 
 type Json = object
 type Obj = Mapping[str, Json]
@@ -60,19 +83,49 @@ def _list(value: Json) -> list[Obj]:
     return cast("list[Obj]", value) if isinstance(value, list) else []
 
 
-def not_built(step: Obj) -> str | None:
-    """The name in `step` a run does not do yet (`NOT_BUILT`), or None."""
-    kind, fn = step.get("kind"), step.get("fn")
-    if ("step_kinds", kind) in NOT_BUILT:
-        return cast("str", kind)
-    return cast("str", fn) if kind == "fn" and ("functions", fn) in NOT_BUILT else None
+def not_built(step: Obj) -> tuple[Parts, str] | None:
+    """The first name in `step` a run does not do yet (`NOT_BUILT`), with its place in the step, or None."""
+    return next(((at, name) for at, section, key, name in _names(step) if (section, key) in NOT_BUILT), None)
+
+
+def _names(step: Obj) -> Iterator[tuple[Parts, str, str, str]]:
+    """What `step` names of the catalog: each name's place, its section, its key there, and as it is written."""
+    kind = cast("str", step.get("kind"))
+    yield ("kind",), "step_kinds", kind, kind
+    if kind == "fn":
+        fn = cast("str", step.get("fn"))
+        yield ("fn",), "functions", fn, fn
+    if kind != "ledger":
+        return
+    spec = cast("Obj", step["ledger"])
+    for at, section, name in ledger_names(spec):
+        yield ("ledger", *at), section, dimension(name) if section == "dimensions" else name, name
+    for key in spec:
+        yield ("ledger", key), "ledger_keys", key, key
+
+
+def ledger_names(spec: Obj) -> Iterator[tuple[Parts, str, str]]:
+    """The measures and dimensions a `ledger` spec names: each one's place in it, its section and its name."""
+    for key, section in (("measure", "measures"), ("by", "dimensions")):
+        named = spec.get(key)
+        if isinstance(named, str) and key == "measure":
+            yield (key,), section, named
+        for i, name in enumerate(cast("list[Json]", named) if isinstance(named, list) else []):
+            if isinstance(name, str):
+                yield (key, i), section, name
+
+
+def dimension(name: str) -> str:
+    """The catalog's entry for the dimension `name`: `meta` for a `meta.<key>` with a key."""
+    return "meta" if name.startswith(META) and len(name) > len(META) else name
 
 
 def _steps_of(doc: Obj, widget: int | None) -> dict[str, Parts]:
     """The places of the shared steps, or of a card's own, by id."""
     at: Parts = ("steps",) if widget is None else ("widgets", widget, "steps")
     holder = doc if widget is None else _list(doc.get("widgets"))[widget]
-    return {cast("str", step["id"]): (*at, i) for i, step in enumerate(_list(holder.get("steps")))}
+    steps = enumerate(_list(holder.get("steps")))
+    return {cast("str", step["id"]): (*at, i) for i, step in steps if "id" in step}
 
 
 def shared_steps(doc: Obj) -> dict[str, Parts]:
@@ -141,12 +194,16 @@ def _tokens(value: Json) -> Iterator[str]:
                 yield _PERIOD
 
 
-def _step_names(step: Obj, asked: tuple[str, ...] | None) -> frozenset[str] | None:
-    """What one step reads; None when nobody can say."""
+def _step_names(step: Obj, asked: tuple[str, ...] | None, given: Container[str]) -> frozenset[str] | None:
+    """What one step reads; None when nobody can say. `given`, the parameters it has a value of."""
     if step.get("kind") == "bql":
         return None
     if step.get("kind") == "sql":
-        return None if asked is None else frozenset(asked).union(_PERIOD for n in asked if n in _SQL_PERIOD)
+        return (
+            None
+            if asked is None
+            else frozenset(asked).union(_PERIOD for n in asked if n in _SQL_PERIOD and n not in given)
+        )
     return frozenset(_tokens({key: step.get(key) for key in ("args", "ledger")}))
 
 
@@ -157,33 +214,75 @@ def _with_period(names: frozenset[str], period: Json) -> frozenset[str]:
     return (names - {_PERIOD}).union(named)
 
 
-def param_deps(doc: Obj, asked: Mapping[Parts, tuple[str, ...] | None]) -> dict[str, tuple[str, ...] | None]:
-    """Each card's id with the dashboard's parameters it depends on, or None when that is not known; `asked` holds the
-    parameter names of each `sql` step's statement by the step's place, None for one the gate did not pass."""
+def _named(params: Json) -> frozenset[str]:
+    return frozenset(cast("str", p["name"]) for p in _list(params) if "name" in p)
+
+
+def _hidden(card: Obj) -> frozenset[str]:
+    """The names a card's own parameters hide of the dashboard's."""
+    return _named([p for p in _list(card.get("params")) if p.get("inherits") is not True])
+
+
+def period_names(
+    doc: Obj, shared: Mapping[str, Parts], widget: int, asked: Mapping[Parts, tuple[str, ...]]
+) -> frozenset[str]:
+    """The names the dashboard's period gives that the card needs of the dashboard: all of them through a shared step,
+    and in its own texts and steps, when it states no period, those its own parameters do not hide. `asked`, the
+    parameter names of each passed `sql` step's statement, by the step's place."""
+    card, dashboard = _list(doc["widgets"])[widget], _named(doc.get("params"))
+    own_given = dashboard | _named(card.get("params"))
+    mine = _PERIOD in _tokens({key: value for key, value in card.items() if key != "steps"})
+    lent = False
+    for place in reads(doc, shared, widget):
+        given = dashboard if len(place) == 2 else own_given
+        if _PERIOD in (_step_names(step_at(doc, place), asked.get(place), given) or ()):
+            lent, mine = lent or len(place) == 2, mine or len(place) != 2
+    names = _with_period(frozenset((_PERIOD,)), doc.get("period"))
+    if lent:
+        return names
+    return names - _hidden(card) if mine and not card.get("period") else frozenset()
+
+
+def param_deps(
+    doc: Obj,
+    asked: Mapping[Parts, tuple[str, ...] | None],
+    broken: Container[Parts] = (),
+    each: Each = plainly,
+) -> dict[str, tuple[str, ...] | None]:
+    """Each card's id with the dashboard's parameters it depends on, or None when that is not known (a card of the
+    parts `broken`, or one that reads such a step); `asked` holds the parameter names of each `sql` step's statement by
+    the step's place, None for one the gate did not pass. A card without an id has no line, and of two with one id the
+    first has it."""
     shared = _steps_of(doc, None)
-    dashboard = {cast("str", p["name"]) for p in _list(doc.get("params"))}
+    dashboard = _named(doc.get("params"))
     names: dict[Parts, frozenset[str] | None] = {}
     out: dict[str, tuple[str, ...] | None] = {}
-    for i, card in enumerate(_list(doc.get("widgets"))):
+
+    def card_deps(i: int, card: Obj, wid: str) -> None:
         period = card.get("period") or doc.get("period")
         texts_of_card = {key: value for key, value in card.items() if key != "steps"}
         own_names: set[str] = set(_with_period(frozenset(_tokens(texts_of_card)), period))
         shared_names: set[str] = set()
-        known = True
+        own_given = dashboard | _named(card.get("params"))
         for place in reads(doc, shared, i):
             if place not in names:  # a shared step is read once, whatever the cards that name it
-                names[place] = _step_names(step_at(doc, place), asked.get(place))
+                given = dashboard if len(place) == 2 else own_given
+                names[place] = None if place in broken else _step_names(step_at(doc, place), asked.get(place), given)
             found = names[place]
             if found is None:
-                known = False
-                break
+                return
             if len(place) == 2:
                 shared_names |= _with_period(found, doc.get("period"))
             else:
                 own_names |= _with_period(found, period)
-        hidden = {cast("str", p["name"]) for p in _list(card.get("params")) if p.get("inherits") is not True}
-        wid = cast("str", card["id"])
-        out[wid] = (
-            tuple(sorted(dashboard & (shared_names | (own_names - hidden)))) if known and wid not in out else None
-        )
+        hidden = _hidden(card)
+        inherited = _named(card.get("params")) - hidden
+        out[wid] = tuple(sorted(dashboard & (shared_names | inherited | (own_names - hidden))))
+
+    for i, card in enumerate(_list(doc.get("widgets"))):
+        wid = card.get("id")
+        if isinstance(wid, str) and wid not in out:
+            out[wid] = None
+            if ("widgets", i) not in broken:
+                each(("widgets", i), partial(card_deps, i, card, wid))
     return out

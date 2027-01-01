@@ -34,9 +34,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from typing import Final, Protocol, cast
 
 from app.domain.accounts import KINDS
+from app.domain.dates import MONTHS, is_date
 from app.domain.money import plain
 from app.recipes.core.issues import Code, Issue, Parts, issue
 
@@ -51,7 +53,6 @@ __all__ = [
     "Resolved",
     "Value",
     "bind",
-    "is_date",
     "option_list",
     "period_of",
     "resolve",
@@ -60,6 +61,7 @@ __all__ = [
 
 type Value = str | int | Decimal | bool
 type Json = object
+type Contain = Callable[[str, Parts, Callable[[], Resolved]], Resolved]
 
 ALL: Final = "*"
 """The value of "All" (`allowAll`)."""
@@ -72,10 +74,6 @@ MAX_EXACT_DIGITS: Final = 15
 """The digits, and the places, of a number with a fraction: what a recipe's JSON number holds exactly."""
 MAX_NUMBER_CHARS: Final = 40
 """The longest number read: 64 bits take 20 characters, an exact fraction fewer than 40."""
-MONTHS: Final = (
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-)  # fmt: skip
 LABELS: Final = (
     ("currentYear", "Current year"),
     ("currentMonth", "Current month"),
@@ -189,19 +187,24 @@ def resolve(
     inherited: Mapping[str, Resolved] | None = None,
     lists: dict[str, tuple[Option, ...]] | None = None,
     wrong: Mapping[str, Issue] | None = None,
+    contain: Contain | None = None,
 ) -> dict[str, Resolved]:
     """The values of `params` (the dashboard's, or a card's with the dashboard's as `inherited`), declared at `at`.
     `lists` holds the options made so far, for a run to make each list once (S2514); `wrong`, the checker's error of
-    each parameter that has one: it is not read, and has no value for that reason."""
+    each parameter that has one: it is not read, and has no value for that reason; `contain`, what works out each one of
+    the dashboard's and answers for one our own code fails on (S2524). A parameter without a name is passed over."""
     lists = {} if lists is None else lists
     out: dict[str, Resolved] = {}
     for i, declared in enumerate(params):
         param = cast("dict[str, Json]", declared)
-        name = cast("str", param["name"])
+        name = param.get("name")
+        if not isinstance(name, str):
+            continue
         if wrong is not None and name in wrong:
             out[name] = Resolved(name, None, problem=wrong[name])
             continue
-        out[name] = _one(param, name, given.get(name), today, ledger, (*at, i), inherited or {}, lists)
+        work = partial(_one, param, name, given.get(name), today, ledger, (*at, i), inherited or {}, lists)
+        out[name] = work() if contain is None else contain(name, (*at, i), work)
     return out
 
 
@@ -288,14 +291,6 @@ def _rule(param: Mapping[str, Json]) -> str:
             return "a value is a text of at most 1,000 characters, or a number of at most 15 digits with its fraction"
         case _:
             return "a number is whole, or has at most 15 digits with its fraction"
-
-
-def is_date(text: str) -> bool:
-    """Whether `text` is a day of the calendar written `YYYY-MM-DD`."""
-    try:
-        return date.fromisoformat(text).isoformat() == text
-    except ValueError:
-        return False
 
 
 def _number(raw: Json) -> int | Decimal | None:

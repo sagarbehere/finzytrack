@@ -107,7 +107,7 @@ def _one_child(
     monotonic: Callable[[], float],
 ) -> bool:
     """One child prepares from `len(out)` on, appending to `out`; False when no later child would do better."""
-    child = Apart.start("prepare", str(budget.heap_bytes), children, monotonic)
+    child = Apart.start("prepare", [str(budget.heap_bytes)], children, monotonic)
     if child is None:
         return False
     try:

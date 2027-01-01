@@ -7393,7 +7393,16 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -7689,7 +7698,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -8096,7 +8106,7 @@
       "output": {
         "$defs": {
           "CardParams": {
-            "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
+            "description": "The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a\nstep whose SQL did not pass the check): run that card again on every change.",
             "properties": {
               "widget": {
                 "title": "Widget",
@@ -8160,7 +8170,16 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -8353,7 +8372,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -8848,7 +8868,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -9119,12 +9140,19 @@
             "type": "string"
           },
           "CardOut": {
-            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
+            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in\nthe document's order.",
             "properties": {
               "id": {
-                "title": "Id",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
               },
               "status": {
                 "enum": [
@@ -9220,7 +9248,16 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9266,24 +9303,43 @@
                   }
                 ],
                 "title": "Currency Column"
+              },
+              "day_column": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Day Column"
+              },
+              "additive": {
+                "title": "Additive",
+                "type": "boolean"
               }
             },
             "required": [
               "name",
               "type",
-              "currency_column"
+              "currency_column",
+              "day_column",
+              "additive"
             ],
             "title": "FrameColumn",
             "type": "object"
           },
           "FrameOut": {
-            "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+            "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s\ntable is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each\ntotal, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.",
             "properties": {
               "shape": {
                 "enum": [
                   "rows",
                   "row",
-                  "scalar"
+                  "scalar",
+                  "pivot"
                 ],
                 "title": "Shape",
                 "type": "string"
@@ -9294,6 +9350,16 @@
                 },
                 "title": "Columns",
                 "type": "array"
+              },
+              "pivot": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PivotOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "rows": {
                 "items": {
@@ -9324,6 +9390,7 @@
             "required": [
               "shape",
               "columns",
+              "pivot",
               "rows",
               "truncated"
             ],
@@ -9349,16 +9416,52 @@
             "title": "Generated",
             "type": "object"
           },
+          "HelpLine": {
+            "description": "One line of a card, its sign turned.",
+            "properties": {
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "title": "HelpLine",
+            "type": "object"
+          },
           "HelpOut": {
             "properties": {
               "template": {
                 "title": "Template",
                 "type": "string",
                 "x-ft-type": "UntrustedText"
+              },
+              "lines_negated": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/HelpLine"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines Negated"
               }
             },
             "required": [
-              "template"
+              "template",
+              "lines_negated"
             ],
             "title": "HelpOut",
             "type": "object"
@@ -9431,6 +9534,206 @@
               "label"
             ],
             "title": "OptionOut",
+            "type": "object"
+          },
+          "PivotCell": {
+            "properties": {
+              "column": {
+                "title": "Column",
+                "type": "integer"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "column",
+              "value"
+            ],
+            "title": "PivotCell",
+            "type": "object"
+          },
+          "PivotColumn": {
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key",
+                "x-ft-untrusted-cells": true
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Label",
+                "x-ft-untrusted-cells": true
+              },
+              "first_day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "First Day"
+              },
+              "last_day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Day"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "first_day",
+              "last_day"
+            ],
+            "title": "PivotColumn",
+            "type": "object"
+          },
+          "PivotLine": {
+            "description": "A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.",
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key",
+                "x-ft-untrusted-cells": true
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              },
+              "cells": {
+                "items": {
+                  "$ref": "#/$defs/PivotCell"
+                },
+                "title": "Cells",
+                "type": "array"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "key",
+              "currency",
+              "cells",
+              "total"
+            ],
+            "title": "PivotLine",
+            "type": "object"
+          },
+          "PivotOut": {
+            "description": "A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/PivotColumn"
+                },
+                "title": "Columns",
+                "type": "array"
+              },
+              "rows": {
+                "items": {
+                  "$ref": "#/$defs/PivotLine"
+                },
+                "title": "Rows",
+                "type": "array"
+              },
+              "totals": {
+                "items": {
+                  "$ref": "#/$defs/PivotLine"
+                },
+                "title": "Totals",
+                "type": "array"
+              },
+              "row_totals": {
+                "title": "Row Totals",
+                "type": "boolean"
+              },
+              "column_totals": {
+                "title": "Column Totals",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "rows",
+              "totals",
+              "row_totals",
+              "column_totals"
+            ],
+            "title": "PivotOut",
             "type": "object"
           },
           "RecipeIssue": {
@@ -9672,11 +9975,9 @@
         "FORMAT_NEWER",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
-        "PARAM_UNKNOWN",
         "RECIPE_INVALID",
         "RECIPE_TOO_LARGE",
         "RUN_BUSY",
-        "RUN_DEADLINE",
         "TOO_MANY_DASHBOARDS",
         "VALIDATION_FAILED",
         "WIDGET_UNKNOWN",
@@ -9783,7 +10084,16 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS",
+              "NOT_ADDITIVE",
+              "UNKNOWN_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9901,7 +10211,7 @@
             "type": "object"
           }
         },
-        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or\nparameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole.",
         "properties": {
           "issues": {
             "items": {
@@ -13844,11 +14154,11 @@
             "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
             "properties": {
               "kind": {
-                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances sent with the rows (stated), or none. How many lines were compared with them is `checked_rows`.",
                 "enum": [
                   "balance_column",
                   "ofx",
-                  "agent",
+                  "stated",
                   "none"
                 ],
                 "title": "Kind",
@@ -15809,11 +16119,11 @@
             "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
             "properties": {
               "kind": {
-                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances sent with the rows (stated), or none. How many lines were compared with them is `checked_rows`.",
                 "enum": [
                   "balance_column",
                   "ofx",
-                  "agent",
+                  "stated",
                   "none"
                 ],
                 "title": "Kind",
@@ -18538,6 +18848,7 @@
         "LEDGER_CHANGING",
         "LEDGER_FILE_TOO_LARGE",
         "MIRROR_UNAVAILABLE",
+        "PAD_FILLS_UNKNOWN",
         "PAD_NOT_OFFERED",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
@@ -19223,6 +19534,7 @@
         "MIRROR_UNAVAILABLE",
         "NOTHING_TO_CHANGE",
         "PAD_AMBIGUOUS",
+        "PAD_FILLS_UNKNOWN",
         "PAD_NOT_OFFERED",
         "TARGET_AMBIGUOUS",
         "TARGET_CHANGED",
@@ -19979,6 +20291,7 @@
         "MIRROR_UNAVAILABLE",
         "NOTHING_TO_CHANGE",
         "PAD_AMBIGUOUS",
+        "PAD_FILLS_UNKNOWN",
         "PAD_NOT_OFFERED",
         "TARGET_AMBIGUOUS",
         "TARGET_CHANGED",
@@ -28758,6 +29071,7 @@
         "TARGET_AMBIGUOUS",
         "TARGET_CHANGED",
         "TARGET_NOT_EDITABLE",
+        "TRANSACTION_NOT_READ",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_NOT_READY",
@@ -29542,6 +29856,7 @@
         "TARGET_AMBIGUOUS",
         "TARGET_CHANGED",
         "TARGET_NOT_EDITABLE",
+        "TRANSACTION_NOT_READ",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_NOT_READY",
@@ -31011,6 +31326,7 @@
         "TARGET_AMBIGUOUS",
         "TARGET_CHANGED",
         "TARGET_NOT_EDITABLE",
+        "TRANSACTION_NOT_READ",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_NOT_READY",

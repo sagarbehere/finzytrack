@@ -118,6 +118,10 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.mirror.planted", "import app.categorizer\n", "Kernel layers"),
         ("app.categorizer.core.planted", "import app.mirror.reader\n", "Every slice core is pure"),
         ("app.workspaces.planted", "import app.boot\n", "Kernel layers"),
+        # S2522 (F9, T36): the dashboards' measures sit below the slices and above `ops`; they import no slice.
+        ("app.measures.planted", "import app.accounts\n", "Kernel layers"),
+        ("app.measures.planted", "from app.recipes.core import frames\n", "Kernel layers"),
+        ("app.ops.planted", "import app.measures\n", "Kernel layers"),
         # §2.3, ADR-0022, EP-10: content (the demo generator) is pure, with no clock, randomness or file system.
         ("app.content.demo.planted", "import random\n", "content is pure"),
         ("app.content.demo.planted", "import time\n", "content is pure"),
@@ -141,7 +145,11 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.platform.adapters.planted", "from sqlite3 import connect\n", "SQLite only in the mirror package"),
         ("app.workspaces.planted", "import sqlite3\n", "SQLite only in the mirror package"),
         # The stand-in entry keeps the entry's own HTTP imports, so `http-at-the-edge`'s ignores still match.
-        ("app.main", "import fastapi\nimport uvicorn\nimport sqlite3\n", "SQLite only in the mirror package"),
+        (
+            "app.main",
+            "import fastapi\nimport uvicorn\nimport socket\nimport sqlite3\n",
+            "SQLite only in the mirror package",
+        ),
         # S0103 round 1 (verifier F2): default-deny, so a package the contract does not name is held too.
         ("app.services.planted", "import sqlite3\n", "SQLite only in the mirror package"),
         ("app.selfcheck_twin", "import sqlite3\n", "SQLite only in the mirror package"),
@@ -168,6 +176,23 @@ def test_contracts_hold_on_the_tree() -> None:
         ),
         ("app.importing.planted", "import anthropic\n", "The AI libraries only in the Llm adapter"),
         ("app.platform.adapters.planted", "import httpx2\n", "The AI libraries only in the Llm adapter"),
+        # S3008 round 1: the outgoing HTTP library only in its adapter, the adapter only from the composition root.
+        ("app.prices.planted", "import httpx\n", "httpx only in the Http adapter"),
+        ("app.platform.adapters.planted", "from httpcore import Request\n", "httpx only in the Http adapter"),
+        ("app.planted", "import certifi\n", "httpx only in the Http adapter"),
+        (
+            "app.prices.planted",
+            "import app.platform.adapters.http\n",
+            "The Http adapter only from the composition root",
+        ),
+        ("app.mcp.planted", "import app.prices.lookups\n", "The edge never reaches the price clients"),
+        ("app.api.planted", "import app.prices.lookups\n", "The edge never reaches the price clients"),
+        ("app.prices.planted", "import socket\n", "Sockets only where they are used"),
+        (
+            "app.platform.planted",
+            "from http.client import HTTPSConnection\n",
+            "Sockets only where they are used",
+        ),
         # The named exception (BL-1064): the boot's core still imports no I/O module itself.
         ("app.boot.core", "import os\n", "The boot core imports no I/O itself"),
         ("app.boot.core", "import app.platform.adapters.fs\n", "The boot core imports no I/O itself"),
@@ -263,7 +288,7 @@ def test_each_forbidden_entry_is_enforced(tree: Path, source: str, forbidden: st
 def test_a_stale_ignore_fails_the_contract_run(tree: Path) -> None:
     """S0103 round 1: an ignore that matches no import is an error, never a warning, so a default-deny contract
     cannot keep an exemption the code no longer needs (the entry without its HTTP imports)."""
-    plant(tree, "app.main", "")
+    plant(tree, "app.main", "import socket\n")  # its sockets kept (S3008 round 1): that contract's ignores match
     r = lint_imports(tree)
     assert r.returncode != 0
     assert "No matches for ignored import app.main -> fastapi" in r.stdout + r.stderr
@@ -338,8 +363,8 @@ def _lines(value: str) -> list[str]:
 
 def layered(text: str) -> tuple[set[str], set[str]]:
     """Every module the `kernel-layers` contract names (optional ones without their parentheses), and the slices' line:
-    the line of independent packages (`a | b`) just below `app.mcp` (S2006: `app.builders` now sits between it and
-    `app.ops`)."""
+    the line of independent packages (`a | b`) just below `app.mcp` (S2006, S2522: `app.builders | app.measures` sits
+    between it and `app.ops`)."""
     layers = _lines(_contract(text, "kernel-layers")["layers"])
     names = {m.strip().strip("()") for line in layers for m in line.split("|")}
     slices = {m.strip() for m in layers[layers.index("app.mcp") + 1].split("|")}

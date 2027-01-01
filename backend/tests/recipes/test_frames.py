@@ -54,14 +54,14 @@ def test_an_untyped_column_says_only_what_sqlite_says_of_its_cells(
     cells: list[Any], wanted: str | None, out: list[Any]
 ) -> None:
     got = good(["amount"], [(c,) for c in cells])
-    assert got.columns == (Column("amount", wanted),)  # pyright: ignore[reportArgumentType]
+    assert got.columns == (Column("amount", wanted, adds="unstated"),)  # pyright: ignore[reportArgumentType]
     assert [r[0] for r in got.rows] == out
     assert not any(isinstance(r[0], float) for r in got.rows)
 
 
 def test_money_goes_out_as_written_with_its_currency_column() -> None:
     got = good(["amount", "currency"], [("-10.50", "INR"), (None, None)], amount="money:currency")
-    assert got.columns == (Column("amount", "money", "currency"), Column("currency", "text"))
+    assert got.columns == (Column("amount", "money", "currency"), Column("currency", "text", adds="unstated"))
     assert got.rows == (("-10.50", "INR"), (None, None))
 
 
@@ -136,5 +136,5 @@ def test_each_wrong_column_is_one_issue() -> None:
 @pytest.mark.parametrize("text", ["money", "money:", "units", "number:x", "Money:c", "text_list", "cash", ""])
 def test_a_type_is_one_of_the_words(text: str) -> None:
     assert column_type(text) is None
-    assert column_type("money:a:b") == ("money", "a:b")  # a column's name may hold a colon
-    assert column_type("bool") == ("bool", None)
+    assert column_type("money:a:b") == ("money", "a:b", None)  # a column's name may hold a colon
+    assert column_type("bool") == ("bool", None, None)

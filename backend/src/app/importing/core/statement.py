@@ -76,7 +76,8 @@ given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines a
 case 2, option 1: stated). An unreadable LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance"
 (`no_balance`).
 
-**The balances an AI app states** (`check_stated`; `import.stage_rows`, S1518, JA-9): an opening and a closing, each in
+**The balances the caller states** (`check_stated`, the source `stated`, whoever calls: the source's `read_by` says who;
+`import.stage_rows`, S1518, JA-9): an opening and a closing, each in
 the rows' own sign and each with what the statement calls it, money owed or money held (owner, 2026-12-29: "Ask what the
 statement says (recommended)"). Three things contradict the declared sign, and then nothing is staged (`Contradiction`):
 an opening or a closing that is owed but not negative in the ledger's sign, or held but not positive; and rows that lead
@@ -132,7 +133,7 @@ __all__ = [
     "proves_sign",
 ]
 
-type Source = Literal["balance_column", "ofx", "agent", "none"]
+type Source = Literal["balance_column", "ofx", "stated", "none"]
 type Contradiction = Literal["opening", "closing", "rows"]
 """What contradicts the declared sign (`check_stated`)."""
 type NotCheckedWhy = Literal["opening", "after_last_balance"]
@@ -354,7 +355,7 @@ def check_stated(
         expected = opening.amount + lines_sum
         breaks = (Break(None, as_of, closing.amount, expected, closing.amount - expected),)
     return Statement(
-        source="agent",
+        source="stated",
         opening=None if opening is None else opening.amount,
         closing=None if closing is None else closing.amount,
         as_of=as_of,

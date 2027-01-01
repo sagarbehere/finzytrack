@@ -59,7 +59,7 @@ import itertools
 import json
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
@@ -70,11 +70,14 @@ from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
+from app.mirror.opens import ids_of_set, open_currencies
 
 __all__ = [
     "AMOUNT_KEY_CHARS",
     "BANK_ID_KEYS",
+    "FEW_DAYS",
     "IDENTITY_KEYS",
+    "LOOK_EVERY",
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
     "AccountDetail",
@@ -87,6 +90,7 @@ __all__ = [
     "CloseFacts",
     "CommodityFacts",
     "Counts",
+    "DatedAmount",
     "DirectiveList",
     "Docs",
     "DocumentRow",
@@ -96,6 +100,7 @@ __all__ = [
     "Listing",
     "MarkPage",
     "MatchRow",
+    "MeasuredAccounts",
     "MetaEntry",
     "NoteRow",
     "Off",
@@ -120,6 +125,9 @@ __all__ = [
     "balances_after",
     "choices",
     "commodities_page",
+    "dated_amounts",
+    "dated_counts",
+    "held_over",
     "holdings_facts",
     "in_subtree",
     "last_prices",
@@ -127,6 +135,8 @@ __all__ = [
     "lot_postings",
     "mark_page",
     "match_candidates",
+    "measured_accounts",
+    "open_meta",
     "passed_assertions",
     "posting_amounts",
     "searched_amount",
@@ -768,11 +778,12 @@ _NAMES: Final = (
 derives them with the engine's account grammar, S0243), each with a row unique across both."""
 
 
-BANK_ID_KEYS: Final = ("account_number", "ofx-bank-id")
+OFX_BANK_ID: Final = "ofx-bank-id"
+"""The `open`'s key holding a set of OFX account ids (ADR-0026 amendment of 2026-12-11; `opens.ids_of_set`)."""
+BANK_ID_KEYS: Final = ("account_number", OFX_BANK_ID)
 """The `open` metadata keys that name a bank account (ADR-0026: the released `account_number`, and `ofx-bank-id`, a
 set of OFX account ids separated by spaces since its amendment of 2026-12-11): `accounts.list`'s `bank_ids` and what
 its `text` searches besides the name (S0325, A-accounts T20)."""
-_ID_SET_KEY: Final = "ofx-bank-id"
 
 
 def accounts_page(
@@ -1258,7 +1269,7 @@ def listed(con: sqlite3.Connection, rows: Sequence[AccountRow]) -> dict[str, Lis
         bank: tuple[tuple[UntrustedText, UntrustedText], ...] = ()
         found = _run(con, _OPEN_COLUMNS, (name,)) if row.declared else []
         if found:
-            currencies = _currencies(found[0][0])
+            currencies = open_currencies(found[0][0])
             bank = _bank_ids(_meta_entries(con, found[0][1]))
         up = parents.get(name)
         out[name] = Listed(currencies, _last_line(con, name), bank, up, segment_of(name, up))
@@ -1282,23 +1293,11 @@ def _bank_ids(meta: Sequence[MetaEntry]) -> tuple[tuple[UntrustedText, Untrusted
     for e in meta:
         if e.key.text not in BANK_ID_KEYS or e.value is None:
             continue
-        if e.key.text == _ID_SET_KEY:  # a set of ids, separated by spaces (ADR-0026, 2026-12-11)
-            out.extend((e.key, UntrustedText(part)) for part in e.value.text.split())
+        if e.key.text == OFX_BANK_ID:
+            out.extend((e.key, UntrustedText(part)) for part in ids_of_set(e.value.text))
         else:
             out.append((e.key, e.value))
     return tuple(out)
-
-
-def _currencies(value: object) -> tuple[str, ...] | None:
-    """The `open`'s currencies (`currencies_json`, a JSON array of codes; `[]`: any currency, None here)."""
-    try:
-        items: object = json.loads(_text(value), parse_float=Decimal)
-    except ValueError as e:
-        raise _bad(value) from e
-    if not isinstance(items, list):
-        raise _bad(items)
-    codes = tuple(_text(c) for c in cast("list[object]", items))
-    return codes or None
 
 
 def _meta_entries(con: sqlite3.Connection, value: object) -> tuple[MetaEntry, ...]:
@@ -1544,7 +1543,7 @@ def _open_close(con: sqlite3.Connection, name: str) -> tuple[OpenFacts | None, C
     open_date, currencies, booking, meta, open_digest, close_date, close_digest, close_meta = found[0]
     opened = OpenFacts(
         _text(open_date),
-        _currencies(currencies),
+        open_currencies(currencies),
         _opt_text(booking),
         _meta_entries(con, meta),
         _opt_text(open_digest),
@@ -2306,13 +2305,9 @@ def knows_currency(con: sqlite3.Connection, code: str) -> bool:
         return True
     try:
         code.encode()
-    except UnicodeEncodeError:  # a lone surrogate (a rule file can hold one): no ledger has it, and SQLite takes none
+    except UnicodeEncodeError:  # a lone surrogate: no ledger has it, and SQLite takes none
         return False
     return bool(_run(con, _STATED_CODES, (code, _AMOUNT_TYPE)))
-
-
-OFX_BANK_ID: Final = "ofx-bank-id"
-"""The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
 
 
 def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
@@ -2324,17 +2319,7 @@ def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
     if not rows:
         return None
     n, kind, opened, closed, codes = rows[0]
-    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), _codes(codes))
-
-
-def _codes(value: object) -> tuple[str, ...]:
-    """An `open`'s currencies as the mirror keeps them (a JSON list of codes; none or empty: any)."""
-    if not isinstance(value, str):
-        return ()
-    codes: object = json.loads(value, parse_float=Decimal)
-    if not isinstance(codes, list):
-        return ()
-    return tuple(c for c in cast("list[object]", codes) if isinstance(c, str))
+    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), open_currencies(codes) or ())
 
 
 def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:
@@ -2347,7 +2332,7 @@ def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[s
         " WHERE metadata_json IS NOT NULL AND json_valid(metadata_json)"
         " AND json_type(metadata_json, '$.\"ofx-bank-id\"') = 'text' ORDER BY name"
     )
-    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids.split(" "))
+    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids_of_set(ids))
 
 
 def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
@@ -2521,7 +2506,7 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     allowed: list[str] = []
     opens = f"SELECT name, currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
     for _, value in _run(con, opens, (account, account, account)):
-        allowed += _currencies(value) or ()
+        allowed += open_currencies(value) or ()
     children = _pad_reaches_a_sub_account(con, account, date)
     allowed_codes = tuple(dict.fromkeys(allowed))
     posted = _posted(con, account)
@@ -2531,6 +2516,273 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# -- the dashboards' `ledger` step (S2522, BC12a): kept apart from the reads above --------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredAccounts:
+    """The ledger's accounts as the dashboards' measures read them, all of one generation:
+
+    - `parent`: each name (declared, a parent no `open` names, or only posted to) with its parent, None for a root;
+    - `kinds`: each one's canonical kind; a name the mirror gives none is absent;
+    - `closed`: the accounts with a `close`, at any date (as `accounts.balances`' "closed now");
+    - `first`: the date of each account's own first posting in each commodity.
+
+    A mirror whose postings are out of date order has none (`_day_cuts`): no day of it could be cut."""
+
+    parent: Mapping[str, str | None]
+    kinds: Mapping[str, str]
+    closed: frozenset[str]
+    first: Mapping[tuple[str, str], str]
+
+
+@dataclass(frozen=True, slots=True)
+class DatedAmount:
+    """One posting a flow sums: its account, its date, its commodity and its amount as the ledger's decimal text; the
+    ordinal of its transaction, and of the facts asked for (`Facts`) the payee (None also for an empty one), the tags,
+    and for each key what the posting or its transaction says."""
+
+    account: str
+    date: str
+    commodity: str
+    amount: str
+    transaction: int = 0
+    payee: str | None = None
+    tags: tuple[str, ...] = ()
+    meta: tuple[MetaValue | None, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MetaValue:
+    """A metadata value as the mirror holds it (README "Metadata JSON"): `text` (Beancount's text, number, date,
+    account, tag or currency, which the mirror does not tell apart), `yes_no` (`TRUE` or `FALSE`) or `other` (an amount,
+    `10.50 USD`, or what a plugin set); `text` None is a key written with no value."""
+
+    kind: Literal["text", "yes_no", "other"]
+    text: str | None
+
+
+type Named = tuple[str, ...]
+"""The spellings one key is read under, the first before the others."""
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """The facts `dated_amounts` reads beside each amount."""
+
+    payee: bool = False
+    tags: bool = False
+    keys: tuple[Named, ...] = ()
+
+
+_FIRSTS: Final = (
+    "SELECT account, currency, MAX(account_kind), MIN(transaction_date) FROM m_postings WHERE amount IS NOT NULL"
+    " GROUP BY account, currency ORDER BY account, currency"
+)
+_DATED: Final = (
+    " FROM m_postings p WHERE p.amount IS NOT NULL AND p.transaction_date >= ? AND p.transaction_date <= ?"
+    " AND p.account IN (SELECT value FROM json_each(?)) AND "
+)
+FEW_DAYS: Final = 12
+"""The most days `held_over` reads by the index: a year of months; more cost more than the one pass."""
+LOOK_EVERY: Final = 10_000
+_HELD_ROWS: Final = (
+    "SELECT account, commodity, posting_id, units, cleared_units FROM m_running_balances NOT INDEXED"
+    " WHERE posting_id > ? AND posting_id <= ? AND account IN (SELECT value FROM json_each(?)) ORDER BY rowid"
+)
+"""The rows as the build wrote them, in the load's order (README "Running balances"), so nothing is sorted; `held_over`
+checks that order as it reads."""
+
+
+def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
+    """The ledger's `MeasuredAccounts`. A posting without units (Beancount leaves none only on an error) is no
+    posting here, as in `posting_amounts`."""
+    for table in ("m_postings", "m_accounts", "m_account_parents", "m_running_balances"):
+        require_table(con, table)
+    kinds: dict[str, str | None] = {}
+    first: dict[tuple[str, str], str] = {}
+    for account, commodity, kind, date in _run(con, _FIRSTS, ()):
+        kinds[_text(account)] = _opt_text(kind)
+        first[_text(account), _text(commodity)] = _text(date)
+    kinds |= {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
+    names = sorted(kinds.keys() | _holding_accounts(con))
+    _day_cuts(con)
+    return MeasuredAccounts(
+        parent=_parents(con, names),
+        kinds={name: kind for name, kind in kinds.items() if kind is not None},
+        closed=frozenset(_text(n) for n, _ in _run(con, _CLOSED, ())),
+        first=first,
+    )
+
+
+def dated_amounts(
+    con: sqlite3.Connection,
+    accounts: Sequence[str],
+    start: str,
+    end: str,
+    only: TxnFilter | None = None,
+    facts: Facts | None = None,
+    look: Callable[[], None] | None = None,
+) -> tuple[DatedAmount, ...]:
+    """Every posting of exactly `accounts` dated from `start` to `end`, both included, whose transaction meets `only`
+    (the Transactions page's filters, by the one `_selection`), in the load's order, with `facts`. `look`, which may
+    raise to end it, is called every `LOOK_EVERY` rows once they are fetched."""
+    require_table(con, "m_postings")
+    params: list[object] = [start, end, json.dumps(list(accounts), ensure_ascii=False)]
+    where = _selection(only or TxnFilter(), params)
+    facts = facts or Facts()
+    columns = "p.account, p.transaction_date, p.currency, p.amount, p.transaction_ordinal"
+    columns += ", p.transaction_payee" if facts.payee else ", NULL"
+    columns += ", p.transaction_tags" if facts.tags else ", NULL"
+    sought = [f'"{one}"' for spellings in facts.keys for one in spellings]
+    for column in ("p.posting_metadata_json", "p.transaction_metadata_json"):  # only the few that hold a key asked for
+        held = " OR ".join(f"instr({column}, ?)" for _ in sought)
+        columns += f", CASE WHEN {held} THEN {column} END" if sought else ", NULL"
+    sql = f"SELECT {columns}{_DATED}{where} ORDER BY p.posting_id"
+    out: list[DatedAmount] = []
+    for n, row in enumerate(_run(con, sql, (*sought, *sought, *params)), start=1):
+        if look is not None and n % LOOK_EVERY == 0:
+            look()
+        account, date, commodity, amount, transaction, payee, tags, posting, whole = row
+        out.append(
+            DatedAmount(
+                _text(account),
+                _text(date),
+                _text(commodity),
+                _amount(amount),
+                _int(transaction),
+                _opt_text(payee) or None,
+                () if tags in (None, "[]") else tuple(_tags(tags)),
+                _said((posting, whole), facts.keys),
+            )
+        )
+    return tuple(out)
+
+
+def _json(value: object) -> object:
+    try:
+        return json.loads(_text(value), parse_float=str)
+    except ValueError as e:
+        raise _bad(value) from e
+
+
+def _tags(value: object) -> list[str]:
+    found = _json(value)
+    if not isinstance(found, list):
+        raise _bad(value)
+    return [_text(one) for one in cast("list[object]", found)]
+
+
+def _said(places: Sequence[object], keys: Sequence[Named]) -> tuple[MetaValue | None, ...]:
+    """What the first of `places` (metadata JSON, or None) that has each of `keys` says of it; None when none has."""
+    if not keys or all(one is None for one in places):
+        return (None,) * len(keys)
+    held = [_meta_of(one) for one in places if one is not None]
+    return tuple(next((v for one in held if (v := _value_of(one, spellings)) is not None), None) for spellings in keys)
+
+
+def _meta_of(text: object) -> dict[str, object]:
+    found = _json(text)
+    if not isinstance(found, dict):
+        raise _bad(text)
+    return cast("dict[str, object]", found)
+
+
+def _value_of(meta: Mapping[str, object], spellings: Named) -> MetaValue | None:
+    """The value under the first spelling that has one; a key there with none is a `MetaValue` of no text."""
+    there = [meta[one] for one in spellings if one in meta]
+    if not there:
+        return None
+    match next((one for one in there if one is not None), None):
+        case None:
+            return MetaValue("text", None)
+        case str() as text:
+            return MetaValue("text", text)
+        case bool() as said:
+            return MetaValue("yes_no", "TRUE" if said else "FALSE")
+        case [str() as number, str() as commodity]:  # an amount
+            return MetaValue("other", f"{number} {commodity}")
+        case other:
+            return MetaValue("other", json.dumps(other, ensure_ascii=False))
+
+
+def open_meta(con: sqlite3.Connection, keys: Sequence[Named]) -> tuple[Mapping[str, MetaValue], ...]:
+    """For each of `keys`, what each account's own `open` says of it, by the account; one that has none is absent."""
+    require_table(con, "m_accounts")
+    out: list[dict[str, MetaValue]] = [{} for _ in keys]
+    for name, meta in _run(con, "SELECT name, metadata_json FROM m_accounts WHERE metadata_json IS NOT NULL", ()):
+        for found, one in zip(out, _said((meta,), keys), strict=True):
+            if one is not None:
+                found[_text(name)] = one
+    return tuple(out)
+
+
+def dated_counts(
+    con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str, only: TxnFilter | None = None
+) -> tuple[int, int]:
+    """How many postings `dated_amounts` gives, and of how many transactions."""
+    require_table(con, "m_postings")
+    params: list[object] = [start, end, json.dumps(list(accounts), ensure_ascii=False)]
+    where = _selection(only or TxnFilter(), params)
+    sql = f"SELECT COUNT(*), COUNT(DISTINCT p.transaction_ordinal){_DATED}{where}"
+    ((postings, transactions),) = _run(con, sql, params)
+    return _int(postings), _int(transactions)
+
+
+def held_over(
+    con: sqlite3.Connection,
+    accounts: Sequence[str],
+    days: Sequence[str],
+    each: Callable[[Mapping[tuple[str, str], HeldAt]], bool],
+    look: Callable[[], None],
+) -> None:
+    """Gives `each`, for each of `days` (in order, none twice), the running sums of `accounts` at its end, by account
+    and commodity; one that did not change since the day before may be left out. It stops once `each` answers False.
+    Up to `FEW_DAYS` days are read by the index, a few steps an account and day; more in one pass over the table, a
+    row at a time: only the last sums of one day are held, and `look`, which may raise to end it, is called every
+    `LOOK_EVERY` rows."""
+    require_table(con, "m_running_balances")
+    dates, lasts = _day_cuts(con)
+    cuts = [_last_by(dates, lasts, day, inclusive=True) for day in days]
+    for cut in cuts if len(cuts) <= FEW_DAYS else cuts[:1]:
+        if not each({(name, one.commodity): one for name in accounts for one in _held(con, name, cut, None)}):
+            return
+    if len(cuts) <= FEW_DAYS:
+        return
+    changed: dict[tuple[str, str], tuple[object, ...]] = {}
+    before, at = cuts[0], 1
+    names = json.dumps(list(accounts), ensure_ascii=False)
+    for n, (account, commodity, *sums) in enumerate(con.execute(_HELD_ROWS, (cuts[0], cuts[-1], names)), start=1):
+        if n % LOOK_EVERY == 0:
+            look()
+        posting_id = _int(sums[0])
+        if posting_id < before:
+            msg = "the running balances are not in the load's order: no day of them can be cut"
+            raise NotAMirrorError(msg)
+        before = posting_id
+        while posting_id > cuts[at]:
+            if not each(_last_sums(changed)):
+                return
+            changed.clear()
+            at += 1
+        changed[account, commodity] = tuple(sums)
+    for _ in cuts[at:]:
+        if not each(_last_sums(changed)):
+            return
+        changed.clear()
+
+
+def _last_sums(changed: Mapping[tuple[str, str], tuple[object, ...]]) -> dict[tuple[str, str], HeldAt]:
+    out: dict[tuple[str, str], HeldAt] = {}
+    for (account, commodity), (posting_id, units, cleared) in changed.items():
+        for text in (units, cleared):  # as `_sums_at`
+            if _AMOUNT.fullmatch(_text(text)) is None:
+                raise _bad(text)
+        sums = Sums(_int(posting_id), _text(units), _text(cleared))
+        out[_text(account), _text(commodity)] = HeldAt(_text(commodity), sums, None)
+    return out
 
 
 # ---- a balance check's edit and delete (S2006, A-accounts AC4b) ---------------------------------------------------
@@ -2697,7 +2949,7 @@ def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
             name=_text(name),
             open_date=_day(opened),
             close_date=None if closed is None else _day(closed),
-            currencies=_currencies(currencies),
+            currencies=open_currencies(currencies),
             booking=_opt_text(booking),
             meta=_meta_entries(con, meta),
             held=tuple(held.get(_text(name), ())),

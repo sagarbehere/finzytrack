@@ -10,7 +10,7 @@ import socket
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -21,12 +21,14 @@ from app.query.operations import AGENT_MAX_BYTES, AGENT_MAX_ROWS
 from app.recipes import agent_answer, run_operation
 from app.recipes.agent_answer import AgentLimits
 from app.recipes.core.issues import Code, Issue, issue
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.run import RunLimits
 from tests.api.served_support import DEADLINE, ask_as_agent, served
 from tests.api.support import body, client, create_app
 from tests.mcp.support import Agent, data_of, error_of
 from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
 from tests.mirror.support import publish
+from tests.recipes.contained_support import bare
 from tests.recipes.run_support import GEN1, GEN2, V1, V2, K, Rig, board, card, codes, fn, make, sql
 
 pytestmark = [
@@ -58,13 +60,6 @@ def called(rig: Rig, doc: dict[str, Any], **more: Any) -> dict[str, Any]:
 def ran(rig: Rig, doc: dict[str, Any], **more: Any) -> dict[str, Any]:
     """The answer's data, each marked text bare."""
     return bare(data_of(called(rig, doc, **more)))
-
-
-def bare(value: Any) -> Any:
-    if isinstance(value, dict):
-        pairs = cast("dict[str, Any]", value)
-        return pairs["untrusted"] if pairs.keys() == {"untrusted"} else {k: bare(v) for k, v in pairs.items()}
-    return [bare(one) for one in cast("list[Any]", value)] if isinstance(value, list) else value
 
 
 def numbers(n: int, cell: str = "x") -> str:
@@ -253,18 +248,27 @@ def test_long_option_lists_are_cut_and_say_so(tmp_path: Path) -> None:
     assert len(got["widgets"][1]["frame"]["rows"]) > 300  # the lists leave the figures their part
 
 
-@pytest.mark.error_code("ANSWER_TOO_LARGE")
-def test_what_cannot_be_cut_is_refused_when_it_leaves_no_room(rig: Rig) -> None:
-    """Help texts and values are whole or not there: past half of the answer they leave the figures none."""
+def test_cards_whose_texts_leave_no_room_are_set_aside_and_the_others_kept(rig: Rig) -> None:
+    """Help texts and values are whole or not there: past half of the answer they leave the figures none (S2524)."""
     long = {"name": "p", "type": "select", "default": "x" * 1000}
     doc = board(
         *(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x"), helpText="{{params.p}}" * 40) for i in range(20)), params=[long]
     )
     assert rig.run(doc)["widgets"][0]["status"] == "ok"
-    error = error_of(called(rig, doc))
+    got = ran(rig, doc)["widgets"]
+    kept_ = sum(one["status"] == "ok" for one in got)
+    assert 10 < kept_ < 20
+    assert [(one["status"], codes(one)) for one in got[kept_:]] == [("error", ["TOO_MANY"])] * (20 - kept_)
+    assert len(ran(rig, doc, widgets=["c0", "c1"])["widgets"]) == 2
+
+
+@pytest.mark.error_code("ANSWER_TOO_LARGE")
+def test_the_dashboards_own_values_are_refused_when_they_leave_no_room(rig: Rig) -> None:
+    names = [f"p{i}" for i in range(100)]
+    doc = board(card("a", sql("s", "SELECT 1 AS x")), params=[{"name": n, "type": "select"} for n in names])
+    error = error_of(called(rig, doc, params=dict.fromkeys(names, "\u0001" * 1000)))
     assert error["code"] == "ANSWER_TOO_LARGE"  # V4: no mistake of the recipe's, and nothing for the checker to find
     assert (error["see"], "`widgets`" in error["next_step"]) == (None, True)
-    assert len(ran(rig, doc, widgets=["c0", "c1"])["widgets"]) == 2
 
 
 LONG = "\u0001" * 130
@@ -326,22 +330,22 @@ def test_the_ledgers_notices_are_listed_whatever_the_cards_say(rig: Rig, monkeyp
 
 def test_the_ledgers_notices_are_paid_from_the_issues_part(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """R2-1. Must not pass: a cap moved by the notices' own bytes. Exact bytes, without the marks, at many budgets."""
-    asked: list[tuple[Any, Any]] = []
+    asked: list[tuple[Any, Any, Any]] = []
     real = run_operation.shortened
 
-    def seen(out: Any, doc: Any, limits: AgentLimits) -> Any:
-        asked.append((out, doc))
-        return real(out, doc, limits)
+    def seen(out: Any, doc: Any, places: Any, limits: AgentLimits, contained: Contained) -> Any:
+        asked.append((out, doc, places))
+        return real(out, doc, places, limits, contained)
 
     monkeypatch.setattr(run_operation, "shortened", seen)
     with_errors(rig, 2)
     wrong = {"type": "table", "columns": [{"key": LONG, "label": "x"}]}
     cards = [card(f"c{i}", sql("s", "SELECT 1 AS n"), title=LONG, visualization=wrong) for i in range(99)]
     called(rig, board(*cards, card("last", sql("s", numbers(1000, "hex(zeroblob(99))")))))
-    ((out, doc),) = asked
+    ((out, doc, places),) = asked
     monkeypatch.setattr(agent_answer, "MARK", 0)
     for budget in range(200_000, 204_000, 50):
-        got = real(out, doc, AgentLimits(answer_bytes=budget))
+        got = real(out, doc, places, AgentLimits(answer_bytes=budget), Contained())
         assert len(got.model_dump_json().encode()) <= budget
         listed = [one for one in (*got.issues, *(one for card in got.widgets[:-1] for one in card.issues))]
         assert sum(len(one.model_dump_json().encode()) + 1 for one in listed) <= budget // 4
@@ -432,7 +436,6 @@ def test_ai_apps_never_hold_both_places_of_the_window(rig: Rig, monkeypatch: pyt
     thread.join(SOON)
 
 
-@pytest.mark.error_code("RUN_DEADLINE")
 def test_an_ai_apps_run_ends_at_the_runs_deadline_and_gives_its_slot_back(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -440,8 +443,8 @@ def test_an_ai_apps_run_ends_at_the_runs_deadline_and_gives_its_slot_back(
     app = app_of(rig)
     with monkeypatch.context() as short:
         short.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(run_s=1.0))
-        error = error_of(Agent(app).call("dashboards_run", {"workspace": K, "document": SLOW}))
-        assert (error["code"], error["retryable"]) == ("RUN_DEADLINE", False)
+        got = bare(data_of(Agent(app).call("dashboards_run", {"workspace": K, "document": SLOW})))
+        assert {(one["status"], *codes(one)) for one in got["widgets"]} == {("error", "RUN_DEADLINE")}
     assert wait_until(lambda: Agent(app).call(*QUERY)["isError"] is False)
 
 

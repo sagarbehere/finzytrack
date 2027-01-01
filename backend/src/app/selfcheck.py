@@ -34,6 +34,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import date
 from decimal import Decimal
 from importlib.util import find_spec
 from pathlib import Path
@@ -232,7 +233,7 @@ def sql_child_error() -> str | None:
     probe = UserSql("SELECT account FROM r_postings")
     got = prepare_apart([(probe, ()), (UserSql("PRAGMA x"), ())])
     nowhere = str(Path(sys.prefix).resolve() / "no-such-mirror.db")
-    with RunSql(nowhere, SqlChildren(), time.monotonic) as run:
+    with RunSql(nowhere, date.min, SqlChildren(), time.monotonic) as run:
         until = time.monotonic() + VIEW_HANG_SECONDS
         ran = run.query(Passed(probe, ()), {}, rows=1, room=1024, timeout_s=VIEW_HANG_SECONDS, until=until)
     good = got == [Passed(probe, ()), Refused("PRAGMA")]

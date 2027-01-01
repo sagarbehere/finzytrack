@@ -136,17 +136,20 @@ class Bl0023(unittest.TestCase):
                       "corpora/workspaces/goldens.json",
                       "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5c.pending.json",
                       "corpora/trail/format-1/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json",
-                      "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json.json"):
+                      "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json.json",
+                      "corpora/vectors/draft_fold/draft_fold.json.txt", "corpora/vectors/draft_fold/other.json",
+                      "corpora/vectors/draft_fold.json", "corpora/vectors/draft_fold/sub/draft_fold.json"):
             with self.subTest(near=other):  # a near or longer name is not exempt
                 self.assertTrue(cs.check([other], blobs({other: STATEMENT})))
 
     def test_the_synthetic_assets_are_exactly_the_approved_paths(self) -> None:
         # Each entry exempts a path from the statement sniff: a new one is a loosening (the third: owner, 2026-11-10,
-        # S0095, IMP-0058; the fourth: owner, 2026-12-07, S0256, IMP-0112).
+        # S0095, IMP-0058; the fourth: owner, 2026-12-07, S0256, IMP-0112; the fifth: owner, 2026-12-31, S1074, IMP-0156).
         self.assertEqual(cs.SYNTHETIC_ASSETS, ("corpora/ledgers/inv21/goldens.json",
                                                "corpora/ledgers/oracle/nasty-cases.json",
                                                "corpora/workspaces/legacy/goldens.json",
-                                               "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json"))
+                                               "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json",
+                                               "corpora/vectors/draft_fold/draft_fold.json"))
 
     def test_a_reviewed_statement_in_corpora_passes(self) -> None:
         path = "corpora/imports/statement.txt"

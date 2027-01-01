@@ -24,7 +24,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from app.domain.minor_units import fits_minor_unit, minor_unit
 from app.domain.money import negated, plain
@@ -128,7 +128,7 @@ class StageRows(BaseModel, frozen=True, extra="forbid"):
     session_id: SessionId | None = Field(
         default=None, description="Your open import to add to; leave it out to start a new import."
     )
-    expected_revision: int | None = Field(
+    expected_revision: StrictInt | None = Field(
         default=None,
         ge=1,
         le=10**15,

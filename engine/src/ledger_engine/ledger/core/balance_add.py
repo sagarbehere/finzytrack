@@ -208,7 +208,7 @@ def _plan(snapshot: se.Snapshot, texts: Sequence[str], root: str) -> sd.Produced
         inserts.append(insert)
         keys.append(sd.Insertion(insert.path, key))
     plan = se.EditPlan.of(snapshot, {i.path for i in inserts}, inserts)
-    return sd.Produced(plan, sd.IntendedChange(inserts=tuple(keys)))
+    return sd.Produced(plan, sd.IntendedChange(inserts=tuple(keys)), frozenset())  # its fills (S1070)
 
 
 def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> sd.Produced | se.Refusal:

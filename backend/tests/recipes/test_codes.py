@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from app.recipes.core.issues import Code, Issue, holes, issue, specs
+from app.recipes.core.issues import Code, Issue, Words, holes, issue, specs
 from app.recipes.usecases.check import check_text
 from tests.recipes.support import month, text_of
 
@@ -54,6 +54,14 @@ def test_an_issue_must_fill_exactly_its_templates_holes() -> None:
         issue(Code.MISSING_KEY, ("x",))
     with pytest.raises(ValueError, match="holes"):
         issue(Code.MISSING_KEY, ("x",), key="x", extra="y")
+
+
+def test_only_a_text_of_ours_goes_out_whole() -> None:
+    """S2530. Must not pass: a recipe's long name repeated in full by each of its issues."""
+    theirs = issue(Code.BAD_VALUE, (), rule="x" * 300).args["rule"]
+    assert theirs == "x" * 119 + "…"
+    ours = issue(Code.BAD_VALUE, (), rule=Words("x" * 300)).args["rule"]
+    assert (ours, type(ours)) == ("x" * 300, str)
 
 
 def test_an_issue_carries_its_template_and_args_never_a_composed_message() -> None:

@@ -19,16 +19,17 @@
 //   engine never touches a part not asked). A cost or a price that changed is sent whole: the cost with its date and
 //   label (the engine replaces a cost whole). None clears it. A new cost's date is left empty, never the transaction's:
 //   Beancount gives a new lot that date anyway, and on a sale a written date narrows the lots matched. Refused, with one
-//   line: a price without an amount or currency (the step needs both), units without a commodity, a label over
-//   `LABEL_MAX` (IMP-0146); and (fix round 1, RT1-5) what Beancount or the engine would refuse: a negative price, a
-//   total cost with no amount, zero units under a total, units left out under a total. A label written empty (`""`) is
-//   kept as written, distinct from no label (RT1-2).
+//   line, only what a step cannot be built without: a price without an amount or currency (the step needs both), units
+//   without a commodity, a label over `LABEL_MAX` (IMP-0146). **What Beancount or the engine would refuse is the
+//   server's to say** (S1074, BL-1178; the owner's OQ-1 "C", 2026-12-31): the editor asks it at a kept edit
+//   (`usePostingEditor`), so no rule of theirs is copied here. A label written empty (`""`) is kept as written, distinct
+//   from no label (RT1-2).
 // - **The boxes' texts** (fix round 1, V1, V2; `readBoxes`, `shownForm`): a kept edit reads each box's whole text, as
 //   the box would; one that does not read refuses the edit. **A switch of form** (`switchCost`, `switchPrice`; owner,
 //   2026-12-29: "Clear the number (Rec.)") empties that part's numbers, the `# total` part too.
 import { parseCivilDate, type CivilDate } from '../../../domain/brands'
 import { formatAmount, groupingFor } from '../../../domain/format'
-import { parseTypedAmount, signOf, type Money } from '../../../domain/money'
+import { parseTypedAmount, type Money } from '../../../domain/money'
 import { perUnitCost, perUnitPrice, shownFigure } from '../../../domain/perUnit'
 import { postingText, type WrittenCost, type WrittenPrice } from '../../../domain/written'
 
@@ -37,12 +38,6 @@ export const LABEL_MAX = 1024
 const LABEL_TOO_LONG = 'Too long: at most 1,024 characters.'
 export const PRICE_NEEDS = 'A price needs an amount and a currency.'
 const UNITS_NEED = 'Choose a commodity for the units.'
-const NEGATIVE_PRICE = 'A price cannot be negative.'
-const TOTAL_COST_NEEDS = 'A total cost needs an amount.'
-const ZERO_UNDER_TOTAL = 'Units cannot be zero under a total.'
-const UNITS_UNDER_TOTAL = 'Fill in the units: a total needs them.'
-const ZERO_WITH_COST = 'Units cannot be zero with a cost.'
-const NEGATIVE_COST = 'A cost cannot be negative.'
 
 /** A booked row as `transactions.list` answers it (the fields the editor reads; the page's `TransactionPosting`). */
 export interface BookedPosting {
@@ -253,36 +248,7 @@ export function changeOf(f: PostingFacts, form: PostingForm): PostingOutcome {
     else set.price = { form: price.form, number: price.amount, currency: price.commodity }
   }
   if (Object.keys(set).length === 0 && clear.length === 0) return { kind: 'unchanged' }
-  const broken = refusalOf(form)
-  if (broken !== null) return { kind: 'refused', part: broken.part, message: broken.message }
   return { kind: 'change', change: { kind: 'posting', source_index: f.sourceIndex, set, clear } }
-}
-
-/** What Beancount or the engine would refuse in the posting the form writes (RT1-5), or null. */
-function refusalOf(form: PostingForm): { part: 'units' | 'price' | 'cost'; message: string } | null {
-  const p = form.price
-  if (p.form !== 'none' && p.amount !== null && signOf(p.amount) < 0) return { part: 'price', message: NEGATIVE_PRICE }
-  const c = form.cost
-  if (c.form === '{{}}' && c.amount === null) return { part: 'cost', message: TOTAL_COST_NEEDS }
-  const total = p.form === '@@' || (c.form === '{{}}' && c.amount !== null) || (c.form === '{}' && c.total !== null)
-  if (total && form.units === null) return { part: 'units', message: UNITS_UNDER_TOTAL }
-  if (total && form.units !== null && signOf(form.units) === 0) return { part: 'units', message: ZERO_UNDER_TOTAL }
-  if (c.form === 'none') return null
-  // fix round 2, A9: Beancount's booking refuses a cost on zero units ("Amount is zero") and a negative cost of one
-  // unit ("Cost is negative"; booking_full, its check after booking)
-  if (form.units !== null && signOf(form.units) === 0) return { part: 'units', message: ZERO_WITH_COST }
-  const each = costOfOne(form)
-  return each !== null && signOf(each) < 0 ? { part: 'cost', message: NEGATIVE_COST } : null
-}
-
-/** The cost of one unit the form writes, when its written numbers state it (else null: booking works it out). */
-function costOfOne(form: PostingForm): Money | null {
-  const c = form.cost
-  const per = c.form === '{}' ? c.amount : null
-  const total = c.form === '{{}}' ? c.amount : c.total
-  if (total === null) return per
-  if (c.form === '{}' && per === null) return null
-  return form.units === null ? null : perUnitCost(form.units, total, per)
 }
 
 const each = (value: Money, currency: string | null): string => {

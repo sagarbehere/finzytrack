@@ -10,7 +10,7 @@ any stage walks a value (`app.recipes.usecases.check`).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import cast
 
 __all__ = ["texts"]
@@ -26,9 +26,10 @@ def _children(node: object) -> Iterator[tuple[Part, object]] | None:
     return None
 
 
-def texts(value: object, *, keys: bool = False) -> Iterator[tuple[list[Part], str, bool]]:
-    """Each string in `value` as `(place, text, is_key)`, in the document's order (the module's docstring)."""
-    place: list[Part] = []
+def texts(value: object, *, keys: bool = False, start: Sequence[Part] = ()) -> Iterator[tuple[list[Part], str, bool]]:
+    """Each string in `value` as `(place, text, is_key)`, in the document's order (the module's docstring); `start`, the
+    place of `value` itself."""
+    place: list[Part] = list(start)
     if isinstance(value, str):
         yield place, value, False
         return

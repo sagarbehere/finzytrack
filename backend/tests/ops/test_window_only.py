@@ -178,6 +178,13 @@ def test_a_change_during_the_walk_is_judged_or_not_there(monkeypatch: pytest.Mon
     assert all(row == {"row": 1} for row in shown["named"].values())
 
 
+def grow(live: Any) -> None:
+    if type(live) is list:
+        cast("list[Any]", live).append({"a": 1})
+    else:
+        live[f"k{len(live)}"] = 1
+
+
 @pytest.mark.parametrize("live", [[{"a": 1}], {"a": {"a": 1}}], ids=["a list", "a dictionary"])
 def test_json_is_read_whole_before_it_is_judged(monkeypatch: pytest.MonkeyPatch, live: Any) -> None:
     import app.ops.window_only as module
@@ -187,10 +194,7 @@ def test_json_is_read_whole_before_it_is_judged(monkeypatch: pytest.MonkeyPatch,
 
     def busy(k: Any) -> Any:
         if len(live) < GROWS_TO:
-            if isinstance(live, dict):
-                live[f"k{len(live)}"] = 1
-            else:
-                live.append({"a": 1})
+            grow(live)
         return key(k)
 
     monkeypatch.setattr(module, "_key", busy)

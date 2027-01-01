@@ -100,6 +100,12 @@ def render(spec: dict) -> str:
         out.append(f"- **`{f['name']}`** ({f['status']}, {f['milestone']}; {cell(f['cites'])}): served by {f['served_by']} "
                    f"Deprecation message: \"{f['message']}\" {f['located']}")
     out.append("")
+    out.append("## SQL helpers (ADR-0016)")
+    out.append("")
+    for h in spec["helper"]:
+        out.append(f"- **`{h['name']}({', '.join(h['args'])})`** → {h['returns']} ({h['status']}; {cell(h['cites'])}): "
+                   f"{h['meaning']}")
+    out.append("")
     out.append("## Dropped (v0.3.0 only)")
     out.append("")
     for d in spec["dropped"]:

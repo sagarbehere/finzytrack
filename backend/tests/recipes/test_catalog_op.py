@@ -78,7 +78,7 @@ def refused(params: dict[str, str]) -> str:
 
 @pytest.mark.error_code("CATALOG_SECTION_UNKNOWN")
 def test_an_unknown_section_is_refused() -> None:
-    assert refused({"section": "measures"}) == "CATALOG_SECTION_UNKNOWN"  # the ledger step's own (BC12a)
+    assert refused({"section": "templates"}) == "CATALOG_SECTION_UNKNOWN"
 
 
 @pytest.mark.error_code("CATALOG_ENTRY_UNKNOWN")

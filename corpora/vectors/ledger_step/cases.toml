@@ -1,0 +1,98 @@
+# The dashboards' `ledger` step against Beancount's own sums (S2522; INV-02; B-core B.4 "Oracles"): each case is a step's
+# spec and the bean-query that states the same figure, written by hand from the spec, over a ledger of
+# corpora/vectors/balances/. `columns` names the step's columns the query's stand for, in its order.
+#
+# scripts/oracle/gen_ledger_step_vectors.py runs each query and writes ledger_step.json beside this file (rows of zero
+# left out, as the step leaves them); backend/tests/recipes/test_ledger_oracle.py runs each spec through the real engine
+# and dashboards.run, and compares every row.
+
+[[case]]
+id = "spending-of-november"
+ledger = "household"
+spec = { measure = "flow", accounts = { kind = ["Expenses"] }, from = "2026-11-01", to = "2026-11-30" }
+columns = ["currency", "flow"]
+bql = "SELECT currency, sum(number) WHERE account ~ '^Expenses:' AND date >= 2026-11-01 AND date <= 2026-11-30 GROUP BY currency"
+
+[[case]]
+id = "spending-by-account-and-month-later-entries-too"
+ledger = "household"
+spec = { measure = "flow", by = ["account"], every = "month", accounts = { kind = ["Expenses"] }, from = "2026-01-01", to = "2027-12-31" }
+columns = ["period_year", "period_month", "account", "currency", "flow"]
+bql = "SELECT year, month, account, currency, sum(number) WHERE account ~ '^Expenses:' AND date >= 2026-01-01 AND date <= 2027-12-31 GROUP BY year, month, account, currency"
+
+[[case]]
+id = "every-kind-by-quarter"
+ledger = "household"
+spec = { measure = "flow", by = ["account"], account_level = 1, every = "quarter", as_of = "2027-12-31" }
+columns = ["period", "account", "currency", "flow"]
+bql = "SELECT quarter(date), root(account, 2), currency, sum(number) WHERE date <= 2027-12-31 GROUP BY 1, 2, 3"
+
+[[case]]
+id = "weeks-start-on-monday"
+ledger = "household"
+spec = { measure = "flow", every = "week", accounts = { under = ["Assets:Bank"] }, from = "2026-11-02", to = "2026-11-29" }
+columns = ["period_from", "currency", "flow"]
+bql = "SELECT date_trunc('week', date), currency, sum(number) WHERE account ~ '^Assets:Bank(:|$)' AND date >= 2026-11-02 AND date <= 2026-11-29 GROUP BY 1, 2"
+
+[[case]]
+id = "balances-by-account-at-the-end-of-november"
+ledger = "household"
+spec = { measure = "balance", by = ["account"], as_of = "2026-11-30" }
+columns = ["account", "currency", "balance"]
+bql = "SELECT account, currency, sum(number) WHERE date <= 2026-11-30 GROUP BY account, currency"
+
+[[case]]
+id = "the-bank-with-the-scheduled-rent"
+ledger = "household"
+spec = { measure = "balance", accounts = { under = ["Assets:Bank"] }, as_of = "2027-01-31" }
+columns = ["currency", "balance"]
+bql = "SELECT currency, sum(number) WHERE account ~ '^Assets:Bank(:|$)' AND date <= 2027-01-31 GROUP BY currency"
+
+[[case]]
+id = "what-the-bank-itself-holds"
+ledger = "household"
+spec = { measure = "balance", accounts = { under = ["Assets:Bank"], self_only = true }, as_of = "2026-12-31" }
+columns = ["currency", "balance"]
+bql = "SELECT currency, sum(number) WHERE account = 'Assets:Bank' AND date <= 2026-12-31 GROUP BY currency"
+
+[[case]]
+id = "what-closed-accounts-hold-of-the-bank"
+ledger = "household"
+spec = { measure = "balance", accounts = { under = ["Assets:Bank"] }, as_of = "2026-12-31" }
+columns = ["currency", "closed_included"]
+bql = "SELECT currency, sum(number) WHERE account ~ '^Assets:Bank:' AND date <= 2026-12-31 AND close_date(account) IS NOT NULL GROUP BY currency"
+
+[[case]]
+id = "assets-and-debts-but-the-broker-negated"
+ledger = "household"
+spec = { measure = "balance", accounts = { kind = ["Assets", "Liabilities"], not_under = ["Assets:Brokerage"] }, sign = "negated", as_of = "2026-12-31" }
+columns = ["currency", "balance"]
+bql = "SELECT currency, neg(sum(number)) WHERE account ~ '^(Assets|Liabilities):' AND NOT account ~ '^Assets:Brokerage(:|$)' AND date <= 2026-12-31 GROUP BY currency"
+
+[[case]]
+id = "an-income-accounts-balance-and-flow"
+ledger = "household"
+spec = { measure = ["balance", "flow"], accounts = { kind = ["Income"] }, as_of = "2026-11-29", to = "2026-11-29" }
+columns = ["currency", "balance", "flow"]
+bql = "SELECT currency, sum(number), sum(number) WHERE account ~ '^Income:' AND date <= 2026-11-29 GROUP BY currency"
+
+[[case]]
+id = "custom-roots-by-kind"
+ledger = "custom-roots"
+spec = { measure = "flow", accounts = { kind = ["Expenses"] }, every = "month", from = "2026-01-01", to = "2026-12-31" }
+columns = ["period_month", "currency", "flow"]
+bql = "SELECT month, currency, sum(number) WHERE account ~ '^Ausgaben:' AND year = 2026 GROUP BY month, currency"
+
+[[case]]
+id = "custom-roots-the-pending-line-counts"
+ledger = "custom-roots"
+spec = { measure = "balance", accounts = { kind = ["Liabilities"] }, as_of = "2026-03-02" }
+columns = ["currency", "balance"]
+bql = "SELECT currency, sum(number) WHERE account ~ '^Schulden:' AND date <= 2026-03-02 GROUP BY currency"
+
+[[case]]
+id = "tree-by-day-in-march"
+ledger = "tree"
+spec = { measure = "flow", by = ["account"], every = "day", from = "2026-03-01", to = "2026-03-31" }
+columns = ["period", "account", "currency", "flow"]
+bql = "SELECT date, account, currency, sum(number) WHERE date >= 2026-03-01 AND date <= 2026-03-31 GROUP BY date, account, currency"

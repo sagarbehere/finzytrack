@@ -59,7 +59,8 @@ size (`500.00 Dr` for a stored +500 shown so, `1000.00 Cr` for a stored -1000 sh
 it, and the tabular reader reads it as it reads the text: Dr money out, Cr money in, under any rule `sign`; so a
 number shown `500.00 Dr` and the text `500.00 Dr` read alike, and a bank's CSV and XLSX read alike with the same
 rule. A format's `Db`, `Debit` and `Credit` are read as Dr and Cr, where the amount parser takes only Dr and Cr and
-lists a CSV text `500.00 Debit` as not a number (loud; A-import IR13 c). A word is alone
+lists a CSV text `500.00 Debit` as not a number (loud; A-import IR13 c; the one list of the words is
+`app.domain.parse`'s). A word is alone
 when every other word the section shows is a currency mark the amount parser takes (`Rs.`, `INR`); a debit or credit
 word among other words (`"Debit Card "`) is judged as a sign, against the value before any flip, so a mismatch is
 listed (RT3-2: loud, never a wrong amount). **A section showing two signs**, a debit or credit word with a minus,
@@ -114,7 +115,16 @@ from typing import Final
 
 from app.domain.dates import wall_day
 from app.domain.money import plain
-from app.domain.parse import AMOUNT_TWO_SIGNS, DecimalMark, Unreadable, is_currency_word, write_date
+from app.domain.parse import (
+    AMOUNT_TWO_SIGNS,
+    DecimalMark,
+    Unreadable,
+    credit_word_in,
+    debit_word_in,
+    is_currency_word,
+    is_side_word,
+    write_date,
+)
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
 from app.importing.rules.model import DebitCredit, TabularRule
@@ -270,9 +280,6 @@ _LAST_SERIAL: Final = 2958465  # 9999-12-31, Excel's last day
 MAX_FORMAT: Final = 255  # Excel's longest number format
 _NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")  # a double's exponent: 3 digits (RT3-1)
 _CONDITION: Final = re.compile(r"\[\s*[<>=]")
-_DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db|debit)(?![a-z])")
-_CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(cr|credit)(?![a-z])")
-_SIDE_WORD: Final = re.compile(r"(?i)dr|db|debit|cr|credit")
 _LETTERS: Final = re.compile(r"[^\W\d_]+")
 _EXPONENT: Final = re.compile(r"[Ee][+-]")
 _DATE_LETTERS: Final = re.compile(r"[dmhysDMHYS]")
@@ -574,7 +581,7 @@ def _unchecked_side(code: str) -> bool:
     if not any(_CONDITION.search(s) for s in sections):
         return False
     shown = " ".join(" ".join(_pieces(s)) for s in sections)
-    return bool(_DEBIT_WORD.search(shown) or _CREDIT_WORD.search(shown))
+    return debit_word_in(shown) or credit_word_in(shown)
 
 
 def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
@@ -590,11 +597,11 @@ def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
         return (-1, False)  # one section: Excel writes the minus itself, the number's own sign
     minus = ("(" in shown and ")" in shown) or "-" in shown
     plus = "+" in shown
-    debit, credit = bool(_DEBIT_WORD.search(shown)), bool(_CREDIT_WORD.search(shown))
+    debit, credit = debit_word_in(shown), credit_word_in(shown)
     negative, positive_mark = minus or debit, plus or credit
     if negative == positive_mark:
         return None
-    alone = all(_SIDE_WORD.fullmatch(w) or is_currency_word(w) for w in _LETTERS.findall(shown))
+    alone = all(is_side_word(w) or is_currency_word(w) for w in _LETTERS.findall(shown))
     return (-1 if negative else 1), not (minus or plus) and alone
 
 
@@ -618,7 +625,7 @@ def _two_signs(code: str, *, positive: bool) -> bool:
     if section is None:
         return False
     shown, excels_minus = section
-    word = bool(_DEBIT_WORD.search(shown) or _CREDIT_WORD.search(shown))
+    word = debit_word_in(shown) or credit_word_in(shown)
     sign = excels_minus or ("(" in shown and ")" in shown) or "-" in shown or "+" in shown
     return word and sign
 

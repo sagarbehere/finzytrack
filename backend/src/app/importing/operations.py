@@ -547,10 +547,10 @@ class StatementUnlisted(BaseModel, frozen=True):
 class StatementCheck(BaseModel, frozen=True):
     """The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against."""
 
-    kind: Literal["balance_column", "ofx", "agent", "none"] = Field(
+    kind: Literal["balance_column", "ofx", "stated", "none"] = Field(
         description=(
-            "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI "
-            "app stated (agent), or none. How many lines were compared with them is `checked_rows`."
+            "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances sent "
+            "with the rows (stated), or none. How many lines were compared with them is `checked_rows`."
         )
     )
     opening: Money | None

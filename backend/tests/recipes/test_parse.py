@@ -115,7 +115,7 @@ def test_a_recipe_over_the_cap_is_refused_as_a_whole_and_one_at_the_cap_is_read(
         check_value(doc)
 
 
-def test_a_document_nested_past_the_limit_stops_at_stage_1() -> None:
+def test_a_part_or_a_document_nested_past_the_limit_stops_at_stage_1() -> None:
     doc = month()
     deep: dict[str, object] = {}
     node = deep
@@ -124,6 +124,9 @@ def test_a_document_nested_past_the_limit_stops_at_stage_1() -> None:
         node["x"] = child
         node = child
     doc["widgets"][0]["steps"][0] = {"id": "main", "kind": "fn", "fn": "x", "args": deep}
+    (one,) = check_value(doc).issues
+    assert (one.code.value, one.path) == ("BAD_VALUE", "/widgets/0")  # S2524: that card alone
+    doc["title"] = deep
     (one,) = check_value(doc).issues
     assert (one.code.value, one.path) == ("BAD_VALUE", "")
 

@@ -1,11 +1,13 @@
 """The workspace's colour themes, read (B-core B.9, B.10 "Pristine", B.11 `dashboard_themes.list`; S2513, BC18).
 
 The shipped themes and the `.json` files of `.finzytrack/dashboard-themes/`, by the dashboards store's rules
-(`app.recipes.usecases.store`): a file is its own `id`; of two files with one id `<id>.json` counts; a file with a
-shipped id is that theme's edited copy, unless it is pristine (its canonical text is a shipped version's,
-[OWN-THEMES]), when the shipped one is served and the file left as it is. Each file is read, checked
+(`app.recipes.usecases.store`): a file is its own `id`; of two files with one id the undamaged one counts, else
+`<id>.json`; a file with a shipped id is that theme's edited copy, unless it is pristine (its canonical text is a
+shipped version's, [OWN-THEMES]), when the shipped one is served and the file left as it is. Each file is read, checked
 (`app.recipes.usecases.check.check_theme`) and let go before the next; nothing is kept between calls: a theme is small
 (at most `MAX_THEME_BYTES`) and its check runs no SQL.
+
+An exception nobody expected on one theme lists that one as not shown (`failed`, S2524), and the others go on.
 
 A theme with a mistake has no `document`, so nothing can draw with it; the shipped Quiet Slate is always given beside
 the list as what to draw with instead (B.9, [UX-D25]). Which theme is in use is a setting nothing reads before BC10.
@@ -13,12 +15,17 @@ the list as what to draw with instead (B.9, [UX-D25]). Which theme is in use is 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 from app.recipes.core.shipped import Pack
 from app.recipes.usecases.check import Checked, check_theme
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import (
+    FINE,
+    HIDDEN,
     Facts,
     Folder,
     FolderEntry,
@@ -31,7 +38,16 @@ from app.recipes.usecases.store import (
     why_unreadable,
 )
 
-__all__ = ["FALLBACK", "MAX_THEME_BYTES", "MAX_THEME_ISSUES", "THEMES", "ThemeEntry", "fallback", "list_themes"]
+__all__ = [
+    "FALLBACK",
+    "MAX_THEME_BYTES",
+    "MAX_THEME_ISSUES",
+    "THEMES",
+    "ThemeEntry",
+    "fallback",
+    "list_themes",
+    "theme_failed",
+]
 
 THEMES: Final = (".finzytrack", "dashboard-themes")
 """The workspace's themes folder, inside the workspace folder (B.10)."""
@@ -62,14 +78,28 @@ class ThemeEntry:
     not_shown: NotShown | None = None
 
 
-def list_themes(pack: Pack, folder: Folder) -> tuple[ThemeEntry, ...]:
+def _failed() -> Unreadable:
+    return "failed"
+
+
+def theme_failed(path: str | None, fid: str | None = None) -> ThemeEntry:
+    """A theme our own code failed on: it is not shown."""
+    words = NotShown("FILE_UNREADABLE", (("why", why_unreadable("failed")),))
+    return ThemeEntry(fid, None, path, None, unreadable="failed", not_shown=words)
+
+
+def list_themes(pack: Pack, folder: Folder, contained: Contained | None = None) -> tuple[ThemeEntry, ...]:
     """Every theme by id, then the files that are not shown, by file name (`TooManyFiles` past the folder's bound)."""
-    shown = {fid: _shipped(pack, fid) for fid in pack.ids("theme")}
+    contained = Contained() if contained is None else contained
+    shown = {
+        fid: contained.run("file", (), partial(_shipped, pack, fid), partial(theme_failed, None, fid))
+        for fid in pack.ids("theme")
+    }
     others: list[ThemeEntry] = []
     groups: dict[str, list[tuple[Facts, Checked]]] = {}
     for file in folder.names():
         name = display_name(file.name)
-        found = _read(folder, file, name)
+        found = contained.run("file", (), partial(_read, folder, file, name), _failed)
         if isinstance(found, str):
             words = NotShown("FILE_UNREADABLE", (("why", why_unreadable(found, TOO_LARGE)),))
             others.append(ThemeEntry(None, None, name, None, unreadable=found, not_shown=words))
@@ -81,10 +111,13 @@ def list_themes(pack: Pack, folder: Folder) -> tuple[ThemeEntry, ...]:
         else:
             groups.setdefault(facts.id, []).append((facts, checked))
     for fid, group in groups.items():
-        winner = opens(fid, [facts for facts, _ in group])
+        errors = {facts.name: checked.counts[0] for facts, checked in group}
+        judge = partial(_judge, pack, fid, errors)
+        winner = opens(fid, [facts for facts, _ in group], judge)
         for facts, checked in group:
             if facts is winner:
-                shown[fid] = _workspace(pack, fid, facts, checked)
+                work = partial(_workspace, pack, fid, facts, checked)
+                shown[fid] = contained.run("file", (), work, partial(theme_failed, facts.name, fid))
                 continue
             words = NotShown("DUPLICATE_ID", (("file", facts.name), ("id", fid)))
             others.append(_entry(facts, None, None, winner.name, words))
@@ -116,10 +149,20 @@ def _shipped(pack: Pack, fid: str, pristine: Facts | None = None) -> ThemeEntry:
     return ThemeEntry(fid, "shipped", path, file.version, checked, sha, facts.title, facts.description)
 
 
+def _pristine(pack: Pack, fid: str, facts: Facts) -> bool:
+    return facts.canonical_sha256 is not None and pack.pristine_sha("theme", fid, facts.canonical_sha256)
+
+
+def _judge(pack: Pack, fid: str, errors: Mapping[str, int], facts: Facts) -> int:
+    """A pristine theme is served as the shipped one, whatever today's checker says of its text."""
+    fine = errors[facts.name] == 0 or (pack.shipped("theme", fid) is not None and _pristine(pack, fid, facts))
+    return FINE if fine else HIDDEN  # a theme with a mistake draws nothing
+
+
 def _workspace(pack: Pack, fid: str, facts: Facts, checked: Checked) -> ThemeEntry:
     if pack.shipped("theme", fid) is None:
         return _entry(facts, checked, "yours")
-    if facts.canonical_sha256 is not None and pack.pristine_sha("theme", fid, facts.canonical_sha256):
+    if _pristine(pack, fid, facts):
         return _shipped(pack, fid, facts)
     return _entry(facts, checked, "edited")
 

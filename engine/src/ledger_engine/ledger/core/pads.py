@@ -22,26 +22,49 @@ producer names the check's account and every account above it (the only pads who
 fill of a pad on one of them is reported; the sidecar compares them with the generation's own padding (Beancount's
 result before the change) to find what changed.
 
-A transaction the ledger itself writes with flag `P` is no padding (its place is no `pad`'s) and is not read. A padding
-transaction this rule cannot read (not two postings, a check's place that is no `balance` of the load) is a fault of
-ours (`ValueError`, INV-22: the preview refuses), never left out.
+**Read from one reader** (`kernel.padding`, S1070): each padding transaction's pad and check by what Beancount states
+on it. A fill the plan needs (its pad or its check inserted, or its pad's account watched) whose check that reader
+cannot tell (two checks share its place, or none stands there) raises `FillsUnknown`, which the contract refuses by
+name (`fills_unknown`), never a fault and never a guess. The plan's own pads and checks are the loaded ones whose place
+(`kernel.place.Place.of`, a text file and an `int` line) is a line where an entry the plan wrote begins
+(`entry_heads`); the plan writes none whose place a metadata line overrides (`balance.add` writes no metadata;
+`balance.edit` and `balance.delete` refuse a target whose line a `lineno:` key claims, `target_not_editable`). An
+older entry whose `filename:` line claims such a line (Beancount's own `int` line in another file) is seen, not
+guessed: two loaded pads or checks at one of the plan's places make every fill there unknown (fix round 1, red team
+RT1-3). A `lineno:` claim is a `Decimal`, never a `Place.of` place, so it is not counted there: a claimed check is
+caught as a check not told (two checks at one place key); a claimed pad alike in day, account and source is one of
+the padding's pads, and its fill is the same. A padding a plugin reshaped (`padding.Padding.exact` False:
+reordered, added or removed postings; verifier round 2, V2-3) is refused wherever the plan needs it: what it fills is
+not what Beancount stated, so it is never dropped or understated. A claim of a line inside the plan's entry (a
+metadata line) is no entry's start and is not read as the plan's.
+
+Stated limit (verifier round 5, V5-1; owner, 2027-01-01: "2", BL-1198): the plan's own pad is told through the pads
+the reader names for its padding. When a plugin re-dates that padding onto the day of an older pad whose `lineno:`
+line claims the plan's pad's line, the reader names the older pad, so the plan's pad reads as not inserted and its
+fill may be dropped. It needs both a plugin that changes padding dates and a `lineno:` claim of the plan's line.
+
+**Asked for only by the producers that read them** (S1070, broad review BR-8): `semantic_diff.Produced.watch`
+None (every mutator but the balance checks') computes none.
 """
 
 from __future__ import annotations
 
 import datetime
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from ledger_engine.kernel import place, values
+from ledger_engine.kernel import padding, place, values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import source_edit as se
 
-__all__ = ["PADDING", "Fill", "inserted_lines", "plan_fills"]
+__all__ = ["Fill", "FillsUnknown", "entry_heads", "inserted_lines", "plan_fills"]
 
-PADDING = "P"
-"""Beancount's flag on the transactions its `pad` adds (`beancount.core.flags.FLAG_PADDING`)."""
+
+class FillsUnknown(Exception):  # an answer, not a fault: the contract refuses it by name
+    """A fill the plan needs whose check Beancount's padding does not tell (the module's docstring)."""
+
 
 type Place = tuple[str, int]
 
@@ -86,45 +109,57 @@ def _place(meta: object) -> Place | None:
     return None if at is None else (at.path, at.line)
 
 
+def entry_heads(after: Mapping[str, str], lines: frozenset[Place]) -> frozenset[Place]:
+    """The lines of `lines` that begin a dated entry in the candidate texts (a digit in the first column): where
+    Beancount places each entry the plan wrote (its first line), never a metadata or comment line inside one (fix
+    round 1, red team RT1-3)."""
+    split = {path: text.split("\n") for path, text in after.items() if any(p == path for p, _ in lines)}
+    return frozenset(
+        (path, n) for path, n in lines if 0 < n <= len(split.get(path, ())) and split[path][n - 1][:1].isdigit()
+    )
+
+
 def plan_fills(
     entries: Iterable[port.Directive], inserted: frozenset[Place], watch: frozenset[str] = frozenset()
 ) -> tuple[Fill, ...]:
     """The plan's fills (the module's docstring), in the load's order; with `watch`, also every fill of a pad on one of
-    those accounts, whatever the plan inserted (the module's last paragraph)."""
+    those accounts, whatever the plan inserted. `inserted`: where the plan's entries begin (`entry_heads`). Raises
+    `FillsUnknown` for a fill it needs and cannot tell: its check not told, or a place of the plan's that two loaded
+    pads or checks claim (an older one's `filename:` or `lineno:` line naming the line the plan wrote)."""
     loaded = list(entries)
-    checks = {p: e for e in loaded if isinstance(e, port.Balance) and (p := _place(e.meta)) is not None}
-    pad_places = {p for e in loaded if isinstance(e, port.Pad) and (p := _place(e.meta)) is not None}
+    claims = Counter(
+        at for e in loaded if isinstance(e, port.Pad | port.Balance) and (at := _place(e.meta)) in inserted
+    )
+    shared = {at for at, n in claims.items() if n > 1}
     out: list[Fill] = []
-    for e in loaded:
-        if not isinstance(e, port.Transaction) or e.flag != PADDING:
+    for p in padding.read(loaded):
+        into = p.into
+        pad_places = {_place(q.meta) for q in p.pads}
+        check_places = {_place(c.meta) for c in p.checks}
+        new_pad = bool(pad_places & inserted)
+        new_check = bool(check_places & inserted)
+        mine = p.pads if p.exact else p.placed  # a reshaped padding: every pad at its place (V4-1)
+        watched = {q.account for q in mine} & watch  # the pads on a watched account (S2006's M4), never a source
+        if not (new_pad or new_check or watched):
             continue
-        pad = _place(e.meta)
-        if pad is None or pad not in pad_places:  # a transaction the ledger flags `P` itself, no pad's
-            continue
-        if len(e.postings) != 2:
-            msg = "a padding transaction without its two postings"
-            raise ValueError(msg)
-        into, source = e.postings
-        at = _place(into.meta)
-        check = None if at is None else checks.get(at)
-        if at is None or check is None:
-            msg = "a pad's padding transaction whose check has no place in the load"
-            raise ValueError(msg)
-        new_pad, new_check = pad in inserted, at in inserted
-        if not (new_pad or new_check or into.account in watch):
-            continue
+        check = p.check
+        if not p.exact or check is None or (pad_places | check_places) & shared:
+            msg = (
+                "which check a pad fills is not told: two entries share its place, no check stands there, or the"
+                " padding is not in Beancount's shape"
+            )
+            raise FillsUnknown(msg)
         units = into.units
         if units is None:
             msg = "a pad's padding posting without its units"
             raise ValueError(msg)
-        number, commodity = units.number, units.currency
         out.append(
             Fill(
-                e.date,
+                p.transaction.date,
                 into.account,
-                source.account,
-                str(values.number(number)),
-                str(commodity),
+                p.transaction.postings[1].account,
+                str(values.number(units.number)),
+                str(units.currency),
                 check.account,
                 check.date,
                 new_pad,

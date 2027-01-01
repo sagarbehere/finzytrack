@@ -107,9 +107,21 @@ def names(cat: Catalog, section: str, status: str | None = None) -> set[str]:
     return {e.name for e in cat.section(section) if status is None or e.status == status}
 
 
-def test_the_sections_are_b8s_but_the_ledger_steps_own() -> None:
+def test_the_catalog_says_which_keys_of_a_ledger_spec_a_run_refuses() -> None:
+    """S2522 V8: an AI app that reads the schema is told before it writes one."""
+    entry = catalog().entry("step_kinds", "ledger")
+    assert entry is not None
+    assert entry.args is not None
+    spec, accounts = entry.args["properties"], entry.args["$defs"]["Accounts"]["properties"]
+    told = {key for part in (spec, accounts) for key, one in part.items() if "a run refuses it" in str(one)}
+    assert told == {"convert", "tree"}
+
+
+def test_the_sections_are_b8s() -> None:
     assert SECTIONS == (
         "step_kinds",
+        "measures",
+        "dimensions",
         "functions",
         "visualizations",
         "chart_types",

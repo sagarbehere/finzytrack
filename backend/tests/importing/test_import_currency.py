@@ -114,10 +114,14 @@ def test_a_text_that_is_no_known_code_is_refused_whoever_states_it(tmp_path: Pat
     assert rig.files() == {}
 
 
-def test_a_rules_text_that_utf_8_cannot_write_is_no_code(tmp_path: Path) -> None:
+@pytest.mark.error_code("RULE_INVALID")
+def test_a_rules_text_that_utf_8_cannot_write_makes_the_rule_invalid(tmp_path: Path) -> None:
+    """BL-1565: refused where the rule is read, before its currency is asked of the ledger."""
     rig = rig_of(tmp_path)
+    told = refused(rig, "import.parse_file", csv(rig, tmp_path, rules="EU\ud800", rule="Bank"))
+    assert (told["code"], told["details"]["key"]) == ("RULE_INVALID", "default_currency")
     told = refused(rig, "import.parse_file", csv(rig, tmp_path, rules="EU\ud800"))
-    assert (told["code"], told["details"]["stated_in"]) == ("CURRENCY_UNKNOWN", "rule")
+    assert told["code"] == "RULE_NONE_FITS"  # no rule named: an invalid rule fits no file, as before
 
 
 def test_an_ofx_files_own_code_is_held_to_the_same_rule(tmp_path: Path) -> None:

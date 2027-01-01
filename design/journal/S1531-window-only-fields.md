@@ -106,6 +106,15 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | V3-F3 | Low | d | `op.not_as_declared` had neither `correlation_id` nor `ws` on a direct call. `test_the_log_is_told_where_and_which_types_and_the_ai_only_internal`. |
 | V3-F4 | Low | d | L-assistant §B.3 item 2 said the kernel takes nothing out. Corrected. |
 
+- Round 4, fresh, head `8735aaf8`: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low). 5,432 real answers unchanged, the window's path untouched; 330,228 forced moments and 73,814 generated answers, by it and the red team, without a leak.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V4-F1 | Low | c | Four rows were missing (JSON read whole as a list and as a dictionary, a tuple too short, a plain text for a `StrEnum`). Taken in. |
+| V4-F2 | Low | e | A `Flag`'s members and a `Literal` of bytes were accepted when the app is built and refused in every answer. Refused when it is built (the shapes). |
+| V4-F3 | Low | d | The docstring said a `Field` has no function in it. It says what the allow-list is, and what passes it and cannot be a mark. |
+| V4-F4 | Low | d | It said each container is read once; in a union it is read once for each branch tried. Corrected. |
+
 ## Security red team
 - Run 1, head `cc9cd091`: FAIL (2 High, 1 Medium, 2 Low). About 70 shapes, a signed `/mcp` end to end. RT-1 and RT-2 are above.
 
@@ -132,6 +141,15 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | RT3-2 | Medium | a | A value with no mark inside came back itself, so a row added before the encoder read it went out whole (7 of 200 calls). The encoder gets the walk's own copy: `test_a_copy_shares_nothing_that_can_change_with_the_value` and the three after it. |
 | RT3-3 | Low | c | A member an enum makes at run time passed. Only a declared member does. |
 | RT3-4 | Low | d | A detail never set ended as another exception. It is a missing field: `test_a_detail_that_was_never_set_is_told_as_missing`. |
+
+- Run 4, fresh, head `8735aaf8`: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT4-1 | Medium | e | A refusal's `issues` are written as they are, so a marked field on a subclass of `Issue` goes out. Code of S0232, and no class has one: BL-1583, before P8's first line. |
+| RT4-2 | Low | e | A mark misspelt inside a `Field` (its description, a key in `json_schema_extra`) is words. A stated limit, with what shows it today. |
+| RT4-3 | Low | e | A `Literal`'s enum members were not judged as an enum is. They are (the shapes). |
+| RT4-4 | Low | e | In details the mark as a field's default passed. Refused (`ByDefault`, `ByFactory`). |
 
 ## Decisions, fix round 1
 All by the agent, in the direction the orchestrator gave ("default-deny").
@@ -229,5 +247,9 @@ The owner, of this and two other questions: "All as recommended" (here A).
 - **Mutants:** 37 on the copying, the comparison, the allow-lists, the refusal and the log line: 35 killed, and 3 on the note of a cleaned copy, written after: 3 killed. One survivor was a missing case (an enum's member or null), now a row, and is killed. The other is equivalent: a cleaned model's extra fields as an empty dictionary or as null, where no model has any. Of V3-F2's list, two more change nothing a caller sees: the cache of an alias's cleaning (slower without it), and a limit inside a `Field`'s own list, whose code is gone.
 - **Stated limits:** as in round 2, and a field's limits, which are not compared.
 
+## Hand-off, landing
+- **Round 4's Lows** are fixed on must-not-pass tests, with no confirming round (IMP-0157): 14 cases fail on `8735aaf8`; the four rows of V4-F1 pass there, and hold what was right. Mutants on the changed lines: 6, all killed.
+- **Merged:** `lane/import` at `b0936352` (S1532, and `next` at `19d9b43a`). Two conflicts: the import block of `app/ops/dispatcher.py`, and two rows filed at one place of the backlog, both kept. S1532's strict inputs and the registry's rule on inputs hold together: the rule reads an input's schema only for the mark.
+
 ## Retro
-- Build 120 min, fix 510 min, 3 verifier rounds, findings 3H/9M/14L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.
+- Build 120 min, fix 570 min, 4 verifier rounds, findings 3H/10M/21L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

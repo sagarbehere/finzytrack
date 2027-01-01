@@ -14,6 +14,7 @@ from typing import Protocol
 
 from app.mirror.apart import SqlChildren
 from app.platform.agent_keys import KeyEntry, KeysState, May, Outcome
+from app.platform.observability.events import EventSink
 
 __all__ = ["AgentKeysPort", "AgentSwitchPort", "AppPorts", "DesktopConfigPort"]
 
@@ -71,6 +72,11 @@ class AppPorts(Protocol):
 
     @property
     def sql_children(self) -> SqlChildren: ...
+
+    @property
+    def log(self) -> EventSink:
+        """Where a fault contained to one part of an answer is told (`app.recipes.usecases.contained`, S2524)."""
+        ...
 
     @property
     def agent_switch(self) -> AgentSwitchPort: ...

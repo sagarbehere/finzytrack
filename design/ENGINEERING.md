@@ -483,6 +483,13 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 
 **Enforcement.** Verifier and technical-reviewer checklist `[EP-32]`; the audit BL-0637 for what exists.
 
+### EP-33 Correctness never depends on timing (owner, 2027-01-01)
+**Rule.** No behaviour's correctness depends on which of two events happens first, how long something takes, or a delay or timeout we chose. Waiting for an answer is unavoidable (the server, the engine's jobs, the network); it is handled by: one request at a time per thing (a later act waits its turn or is refused with a reason); each answer naming what it answers (a revision, a request id), an answer for an older state dropped; a late answer only updating what is shown, never acting on its own (the user acts); the server as the authority (read again, never infer). A timeout only detects a failure; it never orders events. Tests follow EP-28 (no sleeps, no real time).
+
+**Why.** Owner, 2027-01-01: "I think any design that generally relies on timing is bound to fail eventually. We should avoid such designs." The draft and the posting editor (S1058, S1059, S1066, S1074) took 2 to 7 review rounds, each finding a new race: a late refusal that moved the focus, a Discard during an unanswered first stage (BL-1199), a status line held until a pointer release that may never come (BL-1201).
+
+**Enforcement.** The brief names each behaviour that waits on an answer and how it meets this rule; verifier and technical-reviewer checklist `[EP-33]`; the audit BL-1203 for what exists.
+
 ## 3. Verifier checklist (generated from this file)
 
 The verifier prompt includes this list. **Every finding cites at least one ID**: an `INV-nn` (must), an `EP-nn` (should), an `ADR-nnnn`, a `CAP-…` row, a `SPEC:<file>#<anchor>`, or `BUG` with a repro. It gives a repro or the rule it breaks (`PROCESS.md` (agents)).
@@ -521,6 +528,7 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 | EP-30 | Does a check defend case by case against a risk class that a simpler design would remove? | no |
 | EP-31 | Anything hover-only, right-click-only, mouse-only, or a primitive that makes the page scroll sideways at 400 px? | partly (the vuejs-accessibility lint for hover without focus; BL-0363 adds the gallery's 400 px check) |
 | EP-32 | Does a page, seed dashboard, operation, measure or AI tool state a one-answer finance figure (balance, value, cost, gain, conversion, budget actual, needs) without the canonical domain function, or does a design define such a figure outside its domain? (User recipes may compute freely.) | no |
+| EP-33 | Does any behaviour's correctness depend on which event comes first, how long something takes, or a chosen delay or timeout (rather than one request at a time, answers naming what they answer, late answers only shown)? | no |
 
 ---
 

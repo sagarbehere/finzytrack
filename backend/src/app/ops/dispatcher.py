@@ -90,7 +90,7 @@ from app.platform.ai_provider import AiProvider
 from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error, spec_for
 from app.platform.ids import Ids
-from app.platform.observability import EventSink, bound_context
+from app.platform.observability import bound_context
 from app.platform.observability.events import (
     MIRROR_READ_UNAVAILABLE,
     OP_NO_LEDGER_VERSION,
@@ -135,9 +135,6 @@ class OpsHost(AppPorts, Protocol):
 
     @property
     def workspaces(self) -> WorkspaceAccess: ...
-
-    @property
-    def log(self) -> EventSink: ...
 
     @property
     def ids(self) -> Ids: ...

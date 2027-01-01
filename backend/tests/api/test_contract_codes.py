@@ -333,6 +333,7 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
         "EARLIER_PAD_FILLS_SECURITY": 422,  # S2000 round 3: refused before any plan is kept
         "PAD_AMBIGUOUS": 422,  # S2006 fix round 2: two pads alike by date and source, refused before any plan
+        "PAD_FILLS_UNKNOWN": 422,  # S1070: two checks share the place a padding names, refused before any plan
         "CHECK_DOES_NOT_AGREE": 422,  # S2003: an AI's failing check, refused before any plan is kept
         "TARGET_NOT_EDITABLE": 422,  # S1013: refused before any plan
         "IDENTITY_KEY": 422,  # S1013 (INV-21 (c))

@@ -22,7 +22,7 @@ import pytest
 from app import main
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.errors import ErrorCode
+from app.platform.errors import ErrorCode, TransactionDetails
 from app.platform.plans import PlanPolicy, PlanStore
 from tests.changes.apply_real_engine_support import marked
 from tests.ops.operations_real_engine_support import DEADLINE, ENGINE_VENV, call, ledger_bytes, no_log, stopped
@@ -298,3 +298,97 @@ def test_r1_a_twins_id_is_never_told_wrong(copy: main.UserContainer) -> None:
     [left] = call(copy, "transactions.list", key, {"limit": 200, "text": "Twin by round 1"}).envelope.data.items
     assert told.id is None or told.id == left.id
     assert told.key_digest == left.key_digest
+
+
+# -- the posting editor's former refusals at the save, on the real engine (S1074 fix rounds 2 and 3; the owner's "2",
+# 2026-12-31 and 2027-01-01: edits are kept at once and the server judges them at the save). The engine refuses a
+# negative price, zero units under `@@` and units left out under `@@` (its read-back), and the propose names the
+# transaction it refuses (`TRANSACTION_NOT_READ`), never the other one the draft changes;
+# the draft stays as it was and takes the next step. Beancount's booking errors (zero units with a cost, a negative
+# cost of one unit) and a `{{}}` with no amount are planned, with Beancount's errors as advice ("Save anyway?",
+# ADR-0067).
+REFUSED: dict[str, dict[str, Any]] = {
+    "a negative price": {"set": {"price": {"form": "@", "number": "-2", "currency": "EUR"}}},
+    "zero units under a total price": {
+        "set": {"units": "0", "price": {"form": "@@", "number": "10", "currency": "EUR"}}
+    },
+    "units left out under a total price": {
+        "set": {"price": {"form": "@@", "number": "10", "currency": "EUR"}},
+        "clear": ["units"],
+    },
+}
+PLANNED: dict[str, dict[str, Any]] = {
+    "zero units with a cost (Beancount's error: advice)": {
+        "set": {"units": "0", "cost": {"form": "{}", "per": "10", "currency": "EUR"}}
+    },
+    "a negative cost of one unit (Beancount's error: advice)": {
+        "set": {"cost": {"form": "{}", "per": "-5", "currency": "EUR"}}
+    },
+    "a total cost with no amount": {"set": {"cost": {"form": "{{}}", "currency": "EUR"}}},
+}
+
+
+def posting_step(block: Any, part: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "scope": {"kind": "targets", "targets": [ref(block)]},
+        "action": {"kind": "posting", "source_index": 0, **part},
+    }
+
+
+@pytest.mark.inv("INV-22")
+def test_the_editors_former_refusals_at_the_save_name_the_step_or_plan_with_advice(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = copy.current_workspace().key
+    assert key is not None
+    first, second = plain_blocks(copy, key)[:2]
+    fine = {
+        "scope": {"kind": "targets", "targets": [ref(second)]},
+        "action": {"kind": "set", "field": "narration", "value": "Fine"},
+    }
+    before = ledger_bytes(tmp_path / "Demo")
+    for name, part in REFUSED.items():
+        staged = call(
+            copy,
+            "transactions.drafts.stage",
+            key,
+            {"request_id": str(uuid.uuid4()), "append": [fine, posting_step(first, part)]},
+        ).envelope.data
+        bad = staged.added[1]
+        with pytest.raises(DomainError) as e:
+            call(
+                copy,
+                "transactions.propose_changes",
+                key,
+                {"draft_id": staged.draft_id, "expected_revision": staged.revision},
+            )
+        # the transaction the engine refuses, named with its date, payee and narration as the mirror holds them
+        assert e.value.code == ErrorCode.TRANSACTION_NOT_READ, name
+        details = e.value.details
+        assert isinstance(details, TransactionDetails), name
+        assert (details.target.id, details.target.content_hash) == (first.id, first.content_hash), name
+        assert (details.date, details.payee, details.narration) == (str(first.date), first.payee, first.narration), name
+        # the draft stays and takes the next step: the user fixes the cell and saves again
+        again = call(
+            copy,
+            "transactions.drafts.stage",
+            key,
+            {
+                "request_id": str(uuid.uuid4()),
+                "draft_id": staged.draft_id,
+                "expected_revision": staged.revision,
+                "remove": [bad],
+            },
+        ).envelope.data
+        plan = call(
+            copy,
+            "transactions.propose_changes",
+            key,
+            {"draft_id": staged.draft_id, "expected_revision": again.revision},
+        ).envelope.data
+        assert plan.plan_id, name
+        call(copy, "transactions.drafts.discard", key, {"request_id": str(uuid.uuid4()), "draft_id": staged.draft_id})
+    for name, part in PLANNED.items():
+        plan = call(copy, "transactions.propose_changes", key, {"steps": [posting_step(first, part)]}).envelope.data
+        assert plan.new_errors, name  # Beancount's errors: the review asks "Save anyway?"
+    assert ledger_bytes(tmp_path / "Demo") == before  # nothing written (INV-13)

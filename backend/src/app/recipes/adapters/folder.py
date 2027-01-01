@@ -32,6 +32,13 @@ __all__ = ["DashboardsFolder", "NoFolder"]
 _CHUNK = 1 << 16
 
 
+def _regular(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_file(follow_symlinks=False)
+    except OSError:  # one entry the system will not describe: its own read says why, and the others are listed (S2524)
+        return True
+
+
 class NoFolder:
     """A workspace container made without its folder (tests of the slot alone): no files."""
 
@@ -60,7 +67,7 @@ class DashboardsFolder:
                         continue
                     if len(entries) == MAX_FILES:
                         raise TooManyFiles
-                    entries.append(FolderEntry(entry.name, entry.is_file(follow_symlinks=False)))
+                    entries.append(FolderEntry(entry.name, _regular(entry)))
         except OSError:
             return ()
         return tuple(sorted(entries, key=lambda e: (e.name.casefold(), e.name)))

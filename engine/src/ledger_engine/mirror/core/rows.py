@@ -27,7 +27,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Final, cast
 
-from ledger_engine.kernel import grammar, place, values
+from ledger_engine.kernel import grammar, padding, place, values
 from ledger_engine.kernel.place import Key
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.core import iso4217, schema
@@ -516,18 +516,16 @@ def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> 
     return [(name, kind_of.get(grammar.account_root(name))) for name in out]
 
 
-def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port.Pad]:
-    """README "Pad pairing": each padding transaction (flag `P`) carries its pad's location on the transaction and
-    its assertion's location on its postings; assertion location -> pad."""
-    pads = {loc: e for e in entries if isinstance(e, port.Pad) and (loc := place.location(e.meta)) is not None}
-    paired: dict[tuple[str, int], port.Pad] = {}
-    for entry in entries:
-        if not isinstance(entry, port.Transaction) or entry.flag != "P" or not entry.postings:
-            continue
-        pad = pads.get(place.location(entry.meta) or ("", -1))
-        assertion = place.location(entry.postings[0].meta)
-        if pad is not None and assertion is not None:
-            paired.setdefault(assertion, pad)
+def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[place.Key, str], port.Pad]:
+    """README "Pad pairing": each check's pad, read from Beancount's padding (`kernel.padding`, the one reader; S1070),
+    keyed by the check's place (`place.key`) and commodity. A check the padding does not tell (two checks share a
+    place) keeps v0.2.2's answer: every check at that place in that commodity shows the first padding's pad."""
+    paired: dict[tuple[place.Key, str], port.Pad] = {}
+    for p in padding.read(entries):
+        for check in p.checks:
+            at = place.key(check.meta)
+            if at is not None:
+                paired.setdefault((at, check.amount.currency), p.pad)
     return paired
 
 
@@ -538,7 +536,8 @@ def balance_rows(entries: Sequence[port.Directive], keys: ParseKeys) -> list[Row
         if not isinstance(entry, port.Balance):
             continue
         diff = entry.diff_amount  # set by Beancount's balance check on a failing assertion, and only then
-        pad = paired.get(place.location(entry.meta) or ("", -1))
+        at = place.key(entry.meta)
+        pad = None if at is None else paired.get((at, entry.amount.currency))
         out.append(
             (
                 len(out) + 1,

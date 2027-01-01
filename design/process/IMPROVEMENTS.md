@@ -1398,3 +1398,12 @@ Format:
 - Expected effect: no §1 row more than 5 landed slices behind. Metric: the check's refusals (each one fixed in the refused push).
 - Status: the rule in force (S1071); the check to build (BL-1172).
 - Owner approval: 2026-12-31, in session. Asked (merged.md OQ-5): "Who keeps the "where are we" page (roadmap §1) current now that two sessions land work every day?" with A (keep the rule; the Mac session refreshes every row at each lane merge; Cheapest), B (each branch's session keeps its own row current in the same commit as its slice; the Mac session keeps the heading, `next`'s row and "Next actions"; a check fails when a row falls more than 5 landed slices behind; Recommended) and C (generate the "landed" part from the journals; Cleanest). Answer: "B".
+
+## IMP-0156: the staged-file guard names the draft fold vectors as a synthetic asset (S1074, 2026-12-31)
+- Trigger: S1074 (BL-1178, the owner's OQ-1 "C") adds `corpora/vectors/draft_fold/draft_fold.json`, the server's random cases of the draft's fold, generated from invented rows; each case is one JSON line with dates beside amounts, so the guard's statement sniff refuses it, a false positive (`design/inbox/answered/20261231-draft-fold-vectors-guard-exemption.md`).
+- What changed: gates (loosening, owner-approved). `scripts/check_staged.py` `SYNTHETIC_ASSETS` gains the exact path; it must still parse as JSON, and near or longer names (`.json.txt`, another file in the folder, the folder's parent or a child folder) are still sniffed; the privacy scan still runs on it, and `scripts/check_generated.py` holds it to its generator. `scripts/tests/test_check_staged.py` pins the list to its five paths and adds the near names.
+- PROCESS.md section: none (§8 describes the guard).
+- Why: shared random cases hold dates and amounts by construction; the sniff cannot tell them from a statement.
+- Expected effect: the exemption covers one generated, invented file. Metric: entries in `SYNTHETIC_ASSETS` (5).
+- Status: kept (owner-approved; S1074).
+- Owner approval: 2026-12-31, in session, answering the orchestrator's options A "Add this one exact file (corpora/vectors/draft_fold/draft_fold.json) to the guard's list of known test files; any other name stays refused, and the file must still read as test data" (Cheapest and Cleanest, Recommended), B "Rewrite the file so it no longer looks like a statement", C "Generate the cases at test time, no file": "A".

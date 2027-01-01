@@ -14,6 +14,9 @@ the code does (its syntax tree), never by a name:
 - the place: a `X["lineno"]` or `X.get("lineno")` outside `kernel/place.py`, except the reviewed sites in `PLACES`.
 - the suffixes: a text that holds `.gpg` or `.asc`, or is `gpg` or `asc`, in any letter case (ADR-0059), outside
   `kernel/paths.py`, except the reviewed sites in `SUFFIXES`.
+- the padding (S1070, broad review BR-8: the mirror and the contract read Beancount's padding two ways): the text `P`
+  (Beancount's padding flag) or a name `FLAG_PADDING`, outside `kernel/padding.py`, except the reviewed sites in
+  `PADDINGS` (none).
 
 Docstrings and comments are prose, never counted. A reviewed site is a function (or `<module>`) of a file, with its
 reason; a site no longer there fails too (stale). Each check is run on planted files, one per kind of site it claims
@@ -46,6 +49,7 @@ POSTINGS_HOMES: Final = frozenset({"kernel/booked.py", "mirror/core/schema.py"})
 CONTEXT_HOME: Final = "kernel/values.py"
 PLACE_HOME: Final = "kernel/place.py"
 SUFFIX_HOME: Final = "kernel/paths.py"
+PADDING_HOME: Final = "kernel/padding.py"
 
 CONTEXTS: Final[dict[tuple[str, str], str]] = {
     ("ledger/beancount_port.py", "<module>"): "Beancount's own context (Python's default), every load runs in it",
@@ -69,6 +73,8 @@ SUFFIXES: Final[dict[tuple[str, str], str]] = {
     ("ledger/overlay.py", "_beancount_decrypts"): "Beancount's own `is_encrypted_file` mirrored: `.gpg` by name, "
     "`.asc` by its header",
 }
+
+PADDINGS: Final[dict[tuple[str, str], str]] = {}
 
 GENERIC: Final[dict[str, str]] = {
     "amount": "a request's and the protocol's key for a posting's number",
@@ -201,6 +207,17 @@ def suffixes(rel: str, tree: ast.Module) -> list[tuple[str, str]]:
     ]
 
 
+def paddings(rel: str, tree: ast.Module) -> list[tuple[str, str]]:
+    if rel == PADDING_HOME:
+        return []
+    out = [(where, "the padding flag's text") for where, text in _texts(tree) if text == "P"]
+    for where, node in _functions(tree):
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name == "FLAG_PADDING":
+            out.append((where, "Beancount's padding flag"))
+    return out
+
+
 def _tree() -> Iterator[tuple[str, ast.Module]]:
     for path in sorted(SRC.rglob("*.py")):
         yield path.relative_to(SRC).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
@@ -233,8 +250,8 @@ type Check = Callable[[str, ast.Module], list[tuple[str, str]]]
 
 @pytest.mark.parametrize(
     ("check", "reviewed"),
-    [(contexts, CONTEXTS), (places, PLACES), (suffixes, SUFFIXES)],
-    ids=["context", "place", "suffix"],
+    [(contexts, CONTEXTS), (places, PLACES), (suffixes, SUFFIXES), (paddings, PADDINGS)],
+    ids=["context", "place", "suffix", "padding"],
 )
 def test_each_value_has_one_home_and_only_reviewed_sites_beside_it(
     check: Check, reviewed: dict[tuple[str, str], str]
@@ -338,6 +355,20 @@ def test_a_place_written_is_not_a_reader() -> None:
 def test_a_second_definition_of_the_suffixes_is_refused(source: str) -> None:
     assert suffixes("ledger/writer.py", _plant(source)) != []
     assert suffixes(SUFFIX_HOME, _plant(source)) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'def f(e):\n    return e.flag != "P"\n',  # the mirror's reader before S1070
+        'PADDING = "P"\n',  # the contract's reader before S1070
+        "from beancount.core.flags import FLAG_PADDING\ndef f(e):\n    return e.flag == FLAG_PADDING\n",
+        "from beancount.core import flags\ndef f(e):\n    return e.flag == flags.FLAG_PADDING\n",
+    ],
+)
+def test_a_second_reader_of_the_padding_is_refused(source: str) -> None:
+    assert paddings("mirror/core/rows.py", _plant(source)) != []
+    assert paddings(PADDING_HOME, _plant(source)) == []
 
 
 def test_a_site_outside_the_reviewed_function_is_refused_and_a_gone_one_is_stale() -> None:

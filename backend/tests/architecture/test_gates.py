@@ -107,6 +107,18 @@ def test_system_time_is_refused_outside_domain_too(tmp_path: Path, source: str) 
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        "import urllib.request\n\nx = urllib.request.urlopen('https://prices.example.test')\n",
+        "from urllib.request import urlopen\n\nx = urlopen('https://prices.example.test')\n",
+    ],
+)
+def test_the_standard_librarys_own_requests_are_refused(tmp_path: Path, source: str) -> None:
+    # S3008 round 1 (S-F3): outgoing requests go through the Http port; the import contracts see only `urllib`.
+    assert "TID251" in ruff_codes(tmp_path, source)
+
+
+@pytest.mark.parametrize(
     ("source", "code"),
     [
         ("from datetime import datetime\n\nx = datetime(2026, 3, 31, 21, 30)\n", "DTZ001"),  # a naive datetime
