@@ -27,3 +27,9 @@
 
 ## Retro
 - Build 20 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: a test writing a path into a Beancount string should go through `escaped` (S0133 already says so); a backslash in a POSIX tmp folder name would have caught it before Windows CI.
+
+## Verifier
+- Verifier round 1 (head 1320d0db1): PASS, no findings. Diagnosis confirmed with Beancount 3.2.3 (a Windows path unescaped reads back mangled); the base tests fail on POSIX with a backslash folder; product mutants (shared-claim threshold; only Pads counted) and the test self-check mutant killed; the near miss now reads its claim (entry_heads filter mutant killed); no other unescaped absolute path in a Beancount string in engine/ or backend/ tests. Open: the Windows proof is the CI run on next after landing.
+
+## Landing
+Landed on next by the orchestrator; ci.yml run on the landing head is the Windows proof.
