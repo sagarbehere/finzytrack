@@ -72,8 +72,9 @@ def _walk(value: Any, known: dict[type[Any], frozenset[str]]) -> Any:
         return value
     if isinstance(value, list):
         # a query's rows are mostly plain cells: no call for each of them
-        items = [v if type(v) in PLAIN else _walk(v, known) for v in cast("list[Any]", value)]
-        return items if _differ(items, cast("list[Any]", value)) else value
+        cells = cast("list[Any]", value)
+        items = [v if type(v) in PLAIN else _walk(v, known) for v in cells]
+        return items if _differ(items, cells) else cells
     if isinstance(value, BaseModel):
         return _model(value, known)
     if isinstance(value, dict):
@@ -111,19 +112,21 @@ def _model(model: BaseModel, known: dict[type[Any], frozenset[str]]) -> BaseMode
     if len(new) == len(old) and not _differ(new.values(), old.values()) and same_extra:
         return model
     shown = model.model_copy()
-    shown.__dict__.clear()
-    shown.__dict__.update(new)
+    held = vars(shown)
+    held.clear()
+    held.update(new)
     object.__setattr__(shown, "__pydantic_extra__", kept)
     return shown
 
 
 def _record(record: Any, known: dict[type[Any], frozenset[str]]) -> Any:
-    gone = _marks(type(record), known)
+    cls = cast("type[Any]", type(record))
+    gone = _marks(cls, known)
     names = [f.name for f in dataclasses.fields(record) if hasattr(record, f.name)]
     new = {name: _walk(getattr(record, name), known) for name in names if name not in gone}
     if len(new) == len(names) and all(new[name] is getattr(record, name) for name in names):
         return record
-    shown = object.__new__(type(record))
+    shown: Any = object.__new__(cls)
     for name, v in new.items():
         object.__setattr__(shown, name, v)
     return shown
@@ -210,17 +213,18 @@ def _look(
             _look(arg, at, base, follow and origin in FOLLOWED, seen, out)
         if origin in FOLLOWED:
             return
-        hint = origin
-    if not isinstance(hint, type) or (hint, follow) in seen:
+    found: object = hint if origin is None else origin
+    if not isinstance(found, type) or (found, follow) in seen:
         return
-    seen.add((hint, follow))
-    if issubclass(hint, BaseModel):
-        _look_model(hint, at, base, follow, seen, out)
-    elif dataclasses.is_dataclass(hint) or is_typeddict(hint) or hasattr(hint, "_fields"):
-        own = base is None and dataclasses.is_dataclass(hint)
-        for name, field in get_type_hints(hint, include_extras=True).items():
+    cls = cast("type[Any]", found)
+    seen.add((cls, follow))
+    if issubclass(cls, BaseModel):
+        _look_model(cls, at, base, follow, seen, out)
+    elif dataclasses.is_dataclass(cls) or is_typeddict(cls) or hasattr(cls, "_fields"):
+        own = base is None and dataclasses.is_dataclass(cls)
+        for name, field in get_type_hints(cls, include_extras=True).items():
             inner: object = get_args(field)[0] if own and follow and carries_mark(_metadata(field)) else field
-            _look(inner, f"{hint.__name__}.{name}", base, follow and own, seen, out)
+            _look(inner, f"{at}.{name}", base, follow and own, seen, out)
 
 
 def _look_model(

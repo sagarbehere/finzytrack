@@ -22,7 +22,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated, Any, cast, get_type_hints
+from typing import Annotated, Any, cast, get_type_hints, override
 
 import pytest
 from anyio import to_thread
@@ -114,7 +114,10 @@ def planted(op: Op[Any, Any], ran: list[str] | None = None) -> Op[Any, Any]:
             planted_any=[ROW],
         )
 
-    queues = None if op.queues is None else lambda _c, _i: ("a-session",)
+    def one_session(_c: Caller, _i: Any) -> tuple[str, ...]:
+        return ("a-session",)
+
+    queues = None if op.queues is None else one_session
     return dataclasses.replace(op, output=Planted, run=run, queues=queues)
 
 
@@ -129,6 +132,7 @@ class SharedBook(StageAnswers):
     """An answer book that does not tell callers apart, as the product's does: so an answer made for one is given to
     another, and only the way out is left to hold it."""
 
+    @override
     async def once(self, key: Any, body: str, work: Any) -> Any:
         return await super().once((key[0], *key[-2:]), body, work)
 
@@ -195,7 +199,11 @@ def test_the_population_is_the_whole_registry() -> None:
 async def _twice(op: Op[Any, Any], caller: Caller) -> None:
     probe, on, inp = planted(op), host(), payload(op)
     wrapping = Wrapping.of(probe.output)
-    for encode in (http_json, lambda e: tool_result(e, wrapping)):
+
+    def as_tool(envelope: Envelope[Any]) -> bytes:
+        return tool_result(envelope, wrapping)
+
+    for encode in (http_json, as_tool):
         for _ in range(2):
             holds_nothing(op.name, await call(probe, on, caller, inp, encode=encode))
 
@@ -266,9 +274,9 @@ def test_the_products_tools_name_no_marked_field() -> None:
 def _properties(node: object) -> Iterator[tuple[str, Any]]:
     if isinstance(node, dict):
         for k, v in cast("dict[str, object]", node).items():
+            yield from _properties(v)
             if k == "properties" and isinstance(v, dict):
                 yield from cast("dict[str, Any]", v).items()
-            yield from _properties(v)
     elif isinstance(node, list):
         for v in cast("list[object]", node):
             yield from _properties(v)
