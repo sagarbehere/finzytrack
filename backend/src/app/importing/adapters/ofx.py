@@ -99,9 +99,8 @@ not OFX is refused before the read-by-path port hashes it or the reader reads it
 header past them too, so the two never disagree. **A payee, memo or reference longer than `TEXT_LIMIT`** (1,024
 characters as written, four times OFX's longest text field) lists its line (`ofx_field_long`, the field's position),
 never cut, so no answer carries a megabyte payee (RS-3). Every pass is linear in the file, the header's included (a
-test per pass: four times the input costs under eight times the time, each read repeated until it is measured, at a
-size ofxtools' patterns fail in seconds and at a size where the work, not the call, is timed). No recursion: the walk
-goes only through the parts it knows, a fixed depth.
+test per pass counts its steps at three sizes, never its time: `tests/importing/linear_time.py`). No recursion: the
+walk goes only through the parts it knows, a fixed depth.
 
 Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
 module loads nothing of ofxtools; the first read loads only its `header` and `Types` (`ofxtools_parts`, S1501), never

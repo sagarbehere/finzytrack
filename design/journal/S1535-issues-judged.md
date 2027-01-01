@@ -62,7 +62,7 @@ Built: `app.ops.dispatcher._refusal` with `_details` and `_issues`. Tests: W `te
 - **Not judged, a stated limit:** the refusals the MCP server makes itself before it dispatches (access off, no key, an unknown tool, a `workspace` that is no text, busy): no details, fixed texts of ours. To judge them there, an issue not as declared would need its own `INTERNAL` answer and log line: more code than the one fixed text is worth (agent).
 - **New regexes:** none. **Dependencies:** none. **Contracts:** no change.
 
-- **Merged:** `lane/import` at `320b0e53` (S1533).
+- **Merged:** `lane/import` at `320b0e53` (S1533). One conflict, two backlog rows filed at one place: all kept, BL-1583 as it is here.
 
 ## Verifier
 - Round 1, head `5ade909d`: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). No confirming round (IMP-0157).
