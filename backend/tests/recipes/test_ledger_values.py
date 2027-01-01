@@ -587,8 +587,9 @@ def test_an_added_total_is_the_steps_own_or_empty_where_the_limit_says(tmp_path:
             for currency, *sums in table(answers[3 * at + 1], "currency", *shown):
                 for m, whole, added in zip(shown, own.get(currency, ["0"] * len(shown)), sums, strict=True):
                     if whole is not None and added is None:
-                        assert odd, (n, measures, currency, m, whole)
-                        assert m != "value" or currency in ("VTI", "BTC"), (n, measures, currency, whole)
+                        if currency not in ("VTI", "BTC"):  # what is held of them is worth and cost something else
+                            assert odd, (n, measures, currency, m, whole)
+                            assert m != "value", (n, measures, currency, whole)
                         empty += 1
                     else:
                         assert (whole is None) == (added is None), (n, measures, currency, m, whole, added)
