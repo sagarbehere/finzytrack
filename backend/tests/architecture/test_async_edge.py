@@ -173,11 +173,12 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.ops_routes:watch_client", "asyncio.create_task"): "schedules the watch, which only awaits `receive`",
     ("app.api.ops_routes:watch_client", "task.cancel"): MEMORY,
     ("app.api.ops_routes:watch_client.watch", "gone.set"): MEMORY,
-    ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
-    ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
+    ("app.ops.dispatcher:Dispatcher._call", "self.registry.get"): "a scan of the registry's tuple (memory)",
+    ("app.ops.dispatcher:Dispatcher._call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
+    ("app.ops.dispatcher:Dispatcher._call", "partial"): "builds a callable for the worker thread (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
     # S0307: a stage's queue keys, made from its input's ids (`app.importing.operations`: string formatting)
-    ("app.ops.dispatcher:Dispatcher.call", "op.queues"): "a stage's queue keys from its input's ids (memory)",
+    ("app.ops.dispatcher:Dispatcher._call", "op.queues"): "a stage's queue keys from its input's ids (memory)",
     # S0307: the session queues (`app.workspaces.queues`): a dict, a list and an asyncio lock, all in memory
     ("app.workspaces.queues:SessionQueues._turn", "self._entries.get"): "the queue map's bookkeeping in memory (S0307)",
     ("app.workspaces.queues:SessionQueues._turn", "counted.append"): "the queue map's bookkeeping in memory (S0307)",

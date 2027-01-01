@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterator
-from types import UnionType
+from types import NoneType, UnionType
 from typing import Annotated, Any, Final, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints, is_typeddict
 
 from pydantic import BaseModel, RootModel
@@ -39,7 +39,7 @@ from app.platform.window_only import WINDOW_ONLY_KEY, carries_mark
 
 __all__ = ["marked", "offered", "problems", "taken_out"]
 
-PLAIN: Final = frozenset({str, int, float, bool, type(None)})
+PLAIN: Final = frozenset({str, int, float, bool, NoneType})
 FOLLOWED: Final = frozenset({list, tuple, dict, Union, UnionType})
 """The kinds of annotation the walk goes through (a `set`'s or another's members it does not)."""
 

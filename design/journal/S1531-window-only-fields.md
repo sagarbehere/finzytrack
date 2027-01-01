@@ -37,9 +37,9 @@ Part P7 of `S1515-import-draft-edits.md`: that brief binds here, and this one ad
 ## Decisions
 All by the agent.
 
-- **The dispatcher acts, not the encoders:** `Dispatcher.call` is the one path of every AI caller. `_answer` takes the fields out just before the caller's encoder, `_refusal` as a refusal leaves `call`. The MCP encoder only leaves them out of the schema.
+- **The dispatcher acts, not the encoders:** `Dispatcher.call` is the one path of every AI caller. `_answer` takes the fields out just before the caller's encoder, `_refusal` as a refusal leaves `call`, both on a worker thread. The MCP encoder only leaves them out of the schema.
 - **Taken out means gone from the object,** not only from the JSON: the assistant will read the error and the envelope in process. Reading the field raises, so a later mistake ends as `INTERNAL`.
-- **The walk follows values, not the schema:** P8's rows may be a union of kinds, which a walk of the schema cannot follow without guessing. Cost: 48 ms for 10,000 rows of 28 cells, on the worker thread, for AI callers only.
+- **The walk follows values, not the schema:** P8's rows may be a union of kinds, which a walk of the schema cannot follow without guessing. Cost: 20 to 50 ms for 10,000 rows of 28 cells, on the worker thread, for AI callers only.
 - **The registry refuses a mark the walk would miss** (on a list's item, a union's branch, a computed field, in a set, a `TypedDict`, an input), when the app is built.
 - **The mark is a class in `app.platform`,** below `ops`, because the error registry carries it; it imports nothing, so pure cores stay pure.
 - **When a detail was taken out, the message and next step are the registry's own,** as when one was wrapped: words composed from the details could quote it.
@@ -69,9 +69,9 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
   | The activity trail | Keeps no field of a refusal or of a staged answer; what it answers leaves through the dispatcher |
   | The window losing a field | F `test_the_window_gets_every_field`; W `test_the_value_given_is_never_changed` |
 - **Stated limits** (`app.ops.window_only`): the mark holds the field, not its text. An operation that copies the text into another field, a message, a log line or a page's cursor (which carries the sort keys), filters by it, or answers a plain dictionary made from a marked model, has let it out itself. For P8: no sort and no search by `raw_line` for an AI, and a reason that quotes no cell.
-- **Mutants:** being run
+- **Mutants:** 43 on the two calls, the walk, the schema, the registry's rule, the marks and the encoder: 43 killed. Then `_refusal` was moved to a worker thread, and 4 on the changed lines: 4 killed
 - **Population:** every operation of the registry (69, 48 offered to AI apps), each with marked fields added to its output, since no product output has one yet; every code with details that each may answer. Marked today: the two details, pinned by F `test_the_marked_details_are_these` and `test_the_marked_outputs_are_these`.
-- **Tests changed because the behaviour did:** the three in P: the keys are gone where they were null and empty.
+- **Tests changed because the behaviour did:** the three in P: the keys are gone where they were null and empty. `tests/architecture/test_async_edge.py` names `Dispatcher._call`, where `call`'s reviewed calls moved.
 - **Contracts:** `x-ft-window-only` on the two details; no shape changed for the window.
 - **New regexes:** none. **Dependencies:** none.
 
@@ -80,3 +80,4 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 ## Security red team
 
 ## Retro
+- Build 120 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the whole `tests/architecture` folder before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive.

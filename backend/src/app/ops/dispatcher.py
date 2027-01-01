@@ -229,7 +229,9 @@ class Dispatcher:
         try:
             return await self._call(name, ws, payload, caller, request_id, encode, left)
         except DomainError as e:
-            shown = _refusal(caller, e)
+            if e.details is None or not is_ai_caller(caller):
+                raise
+            shown = await self.offload(partial(_refusal, e))
             if shown is e:
                 raise
             raise shown from None
@@ -418,10 +420,10 @@ def _answer(caller: Caller, envelope: Envelope[Any], encode: Encoder) -> Answere
     return Answered(shown, encode(shown))
 
 
-def _refusal(caller: Caller, e: DomainError) -> DomainError:
-    """The refusal as `caller` may have it: an AI's details without window-only fields (S1531); `e` itself when there
-    is nothing to take out. Never `e` changed: a shared run's callers all get the same one."""
-    details = taken_out(e.details) if is_ai_caller(caller) else e.details
+def _refusal(e: DomainError) -> DomainError:
+    """The refusal as an AI caller may have it, on a worker thread: its details without window-only fields (S1531);
+    `e` itself when there is nothing to take out. Never `e` changed: a shared run's callers all get the same one."""
+    details = taken_out(e.details)
     return e if details is e.details else type(e)(e.code, details, e.issues)
 
 
