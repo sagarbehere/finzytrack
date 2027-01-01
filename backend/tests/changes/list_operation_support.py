@@ -13,7 +13,7 @@ from app.domain.errors import DomainError
 from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta
 from app.platform.trail import ReviewMarks
-from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, PlanHeld, Summary, UndoScan
+from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, PlanHeld, SaveGuard, Summary, UndoScan
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import create_app
@@ -96,6 +96,9 @@ class FakeApplies:
         raise AssertionError
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:  # pragma: no cover
+        raise AssertionError
+
+    def save_guard(self, key: str) -> SaveGuard:  # pragma: no cover (`test_save_guard.py`)
         raise AssertionError
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError:

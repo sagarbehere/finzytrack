@@ -394,6 +394,7 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
     <SaveBar
       v-if="draftSave.bar.value !== null"
       v-bind="draftSave.bar.value"
+      :notice="pd.notice.value"
       @save="draftSave.save"
       @review="draftSave.review"
       @discard="() => void draftSave.discard()"

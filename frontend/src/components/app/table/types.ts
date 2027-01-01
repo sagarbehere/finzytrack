@@ -95,9 +95,10 @@ export interface TableColumn<B, L> {
  * text back through `onCommit`, never parsed here. `text`: the plain text editor; `flag`: one character of Beancount's
  * flags; `chips`: tags and links as the ledger writes them (`#trip ^inv-12`); `account`: a declared account open on
  * `openOn` (INV-15); `commodity`: a commodity the ledger has (`commodities.list`). S1058 (TS16): `posting`, the posting
- * editor of an amount cell (units, commodity, cost and price), which also gives the change (`CellEdit.posting`). */
+ * editor of an amount cell (units, commodity, cost and price), which also gives the change (`CellEdit.posting`).
+ * S1073 (BL-1155): `date`, DateField in the cell (ISO text typed, or picked from its calendar). */
 export type CellEditor<B, L> =
-  | EditorOf<'text' | 'flag' | 'chips', B, L>
+  | EditorOf<'text' | 'flag' | 'chips' | 'date', B, L>
   | (EditorOf<'account', B, L> & {
       /** The workspace whose accounts are offered. */
       readonly ws: string

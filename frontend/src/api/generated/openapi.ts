@@ -562,6 +562,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/changes.save_guard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this workspace is a test copy and which writers may save a real ledger (the window's only). */
+        get: operations["changes_save_guard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/changes.set_aside_damaged": {
         parameters: {
             query?: never;
@@ -6257,6 +6274,11 @@ export interface components {
             data: components["schemas"]["RunOutput"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[SaveGuardAnswer] */
+        Envelope_SaveGuardAnswer_: {
+            data: components["schemas"]["SaveGuardAnswer"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[SessionInfo] */
         Envelope_SessionInfo_: {
             data: components["schemas"]["SessionInfo"];
@@ -10706,6 +10728,22 @@ export interface components {
             value: string | number | boolean | null;
         };
         /**
+         * SaveGuardAnswer
+         * @description The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`).
+         */
+        SaveGuardAnswer: {
+            /**
+             * Promoted
+             * @description The writers promoted for real ledgers (mutator ids), sorted.
+             */
+            promoted: string[];
+            /**
+             * Test Copy
+             * @description Whether the workspace carries the test-copy mark: then a writer not promoted saves too, but only inside the copy's folder.
+             */
+            test_copy: boolean;
+        };
+        /**
          * SchemaColumn
          * @description One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the
          *     sign convention of an amount, null where it has none.
@@ -14408,6 +14446,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_UndoProposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_save_guard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SaveGuardAnswer_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

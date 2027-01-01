@@ -22,6 +22,8 @@
 // button. `edit` tells the page each text as typed (a form checks it live once its error shows, F2). Inside a form,
 // Enter reports the box and is left to the form, whose Enter submits it (F9a). No `maxlength`: a browser cuts a pasted
 // text silently (`2026-01-015` would become `2026-01-01`); a long text is refused like any text that is not a date.
+// S1073 (BL-1155): the grid's Date cell editor (`editors/DateCellEditor.vue`) starts the box with `focusBox` and reads its
+// exit keys from `boxKey` (each key pressed in the box, before the field reads it).
 import { parseDate, type DateValue } from '@internationalized/date'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import {
@@ -72,7 +74,13 @@ const props = withDefaults(
   }>(),
   { inlineLabel: true, invalid: false, describedBy: null, revision: 0 },
 )
-const emit = defineEmits<{ commit: [value: CivilDate | null]; invalid: [text: string]; edit: [text: string] }>()
+const emit = defineEmits<{
+  commit: [value: CivilDate | null]
+  invalid: [text: string]
+  edit: [text: string]
+  /** S1073: a key pressed in the box, before the field reads it (a cell's editor takes its exit keys from here). */
+  boxKey: [e: KeyboardEvent]
+}>()
 
 const attrs = useAttrs()
 const ownId = useId()
@@ -139,6 +147,19 @@ function read(): void {
   show(date)
   emit('commit', date)
 }
+/** S1073 (BL-1155, a cell's date editor): put `start` in the box as typed text (read like any typed text) and focus it,
+ * the whole text selected or the caret at its end. */
+function focusBox(start: string, selectAll: boolean): void {
+  text.value = start
+  const el = input.value
+  if (el === null) return
+  el.value = start
+  el.focus({ preventScroll: true })
+  if (selectAll) el.select()
+  else el.setSelectionRange(start.length, start.length)
+}
+defineExpose({ focusBox })
+
 /** The browser's `change` (on leaving the box with a changed text): read it, unless Enter already read this text. */
 function onChange(): void {
   if (text.value !== lastRead) read()
@@ -147,6 +168,7 @@ function onInput(): void {
   emit('edit', text.value)
 }
 function onKey(e: KeyboardEvent): void {
+  emit('boxKey', e)
   // eslint-disable-next-line ft/keys-through-registry -- native: a combobox's popup opens on Alt+↓ (WAI-ARIA combobox)
   if (e.key === 'ArrowDown' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault()
@@ -175,9 +197,13 @@ watch(open, (now) => {
   fromBox = fromKey
   fromKey = false
 })
+/** A pick or Today closed the calendar: focus goes back to the box, however the calendar was opened (S1073 round 1,
+ * V2: by the mouse, the popover's own close would put it on the calendar button). */
+let picked = false
 function onCloseFocus(e: Event): void {
-  if (!fromBox) return
+  if (!fromBox && !picked) return
   fromBox = false
+  picked = false
   e.preventDefault()
   // only when focus went nowhere (Esc, a pick): a press elsewhere keeps the focus it gave
   requestAnimationFrame(() => {
@@ -192,6 +218,7 @@ const calendarValue = computed((): DateValue | null => {
 })
 const placeholder = computed((): DateValue => calendarValue.value ?? parseDate(props.today))
 function pick(date: CivilDate): void {
+  picked = true
   open.value = false
   show(date)
   emit('commit', date)

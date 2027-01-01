@@ -34,6 +34,14 @@ function bar(over: Record<string, unknown> = {}) {
 const button = (w: VueWrapper, name: RegExp) => w.findAll('button').find((b) => name.test(b.text()))
 
 describe('[CAP-TXN-SAVE] SaveBar', () => {
+  it('S1073 (R2-D11): the page’s notice line under the draft’s line; none when the page gives none', () => {
+    const line = 'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
+    const w = bar({ notice: line })
+    expect(w.find('[data-slot="notice"]').text()).toBe(line)
+    expect(w.text().indexOf('Draft:')).toBeLessThan(w.text().indexOf(line))
+    expect(bar().find('[data-slot="notice"]').exists()).toBe(false)
+  })
+
   it('says the page’s words, in board 4’s order', () => {
     const w = bar()
     const text = w.text()

@@ -7103,6 +7103,61 @@
       "description": "Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash.\nUse for: undo a change Finzytrack saved."
     },
     {
+      "name": "changes.save_guard",
+      "mcp_name": "changes_save_guard",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/changes.save_guard",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "description": "The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`).",
+        "properties": {
+          "test_copy": {
+            "description": "Whether the workspace carries the test-copy mark: then a writer not promoted saves too, but only inside the copy's folder.",
+            "title": "Test Copy",
+            "type": "boolean"
+          },
+          "promoted": {
+            "description": "The writers promoted for real ledgers (mutator ids), sorted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Promoted",
+            "type": "array"
+          }
+        },
+        "required": [
+          "test_copy",
+          "promoted"
+        ],
+        "title": "SaveGuardAnswer",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Whether this workspace is a test copy and which writers may save a real ledger (the window's only)."
+    },
+    {
       "name": "changes.set_aside_damaged",
       "mcp_name": "changes_set_aside_damaged",
       "version": 1,
