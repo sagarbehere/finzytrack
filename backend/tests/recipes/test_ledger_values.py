@@ -544,6 +544,41 @@ def test_a_currency_an_account_is_out_of_is_0_beside_what_it_holds_in_another(tm
     assert (sorted(table(got, "currency", "cost")), codes(got)) == ([("EUR", "80.00"), ("USD", "100")], [])
 
 
+@pytest.mark.parametrize(
+    "odd",
+    [
+        [("Assets:B", "6", "VXUS", cost("100 USD"))],
+        [("Assets:B", "6", "VOO", cost("100 USD")), ("Assets:B", "-1", "VOO")],
+    ],
+    ids=["paid in USD and valued in EUR", "some units with no recorded cost"],
+)
+def test_one_holding_out_of_its_place_keeps_every_0_back(tmp_path: Path, odd: list[Any]) -> None:
+    """Beside VTI, paid and valued in USD: INR moved through the account are then no cost of 0 INR."""
+    txns = (
+        txn("2026-01-05", ("Assets:B", "10", "VTI", cost("100 USD")), *odd),
+        txn("2026-02-02", ("Assets:B", "50.00", "INR")),
+        txn("2026-02-03", ("Assets:B", "-70.00", "INR")),
+        txn("2026-02-04", ("Assets:B", "20.00", "INR"), ("Assets:C", "20.00", "INR")),
+    )
+    prices = ("2026-01-09 VTI 120 USD", "2026-01-09 VOO 120 USD", "2026-01-09 VXUS 90 EUR")
+    for n, (book, zero) in enumerate(((txns, None), ((txn("2026-01-05", txns[0].legs[0]), *txns[1:]), "0"))):
+        (tmp_path / str(n)).mkdir()
+        r = rig(tmp_path / str(n), Held(txns=book, prices=prices))
+        got = r.card(step(measure=["flow", *ALL], by=["account"], accounts=WORTH, start="2026-02-03"))
+        cells = {row[:2]: row[2:] for row in table(got, "account", "currency", *ALL)}
+        assert cells["Assets:B", "INR"] == (zero, zero, zero)
+
+
+def test_zeros_kept_say_no_0_of_a_commodity_held(tmp_path: Path) -> None:
+    got = held(tmp_path, ("Assets:B", "10", "VTI", cost("100 USD")), prices=PRICES).card(
+        step(measure=["balance", *ALL], zeros="keep")
+    )
+    assert table(got, "currency", "balance", *ALL) == [
+        ("USD", "0", "2500.00", "1000", "1500.00"),
+        ("VTI", "10", None, None, None),
+    ]
+
+
 def test_an_added_total_is_the_steps_own_or_empty_where_the_limit_says(tmp_path: Path) -> None:
     """Over random books (V3-F1): cost, gain and value, alone and beside a flow or a balance, zeros kept or not. An
     added total is the step's own; or it is empty where that is too, or where some holding then has an unknown cost,
@@ -625,23 +660,24 @@ def test_a_holding_valued_in_another_currency_than_paid_is_named(tmp_path: Path,
 def test_only_what_has_no_price_in_the_currency_paid_is_named_and_three_of_many(tmp_path: Path) -> None:
     legs = [("Assets:A", "1", f"H{n}", cost("5 USD" if n % 2 else "5 INR")) for n in range(7)]
     legs += [("Assets:B", "1", "TWO", cost("5 USD")), ("Assets:B", "1", "TWO", cost("5 INR")), ("Assets:B", "1", "TWO")]
+    legs += [("Assets:D", "1", "ZED", cost("5 USD")), ("Assets:D", "1", "ZED", cost("5 INR"))]
     legs += [("Assets:C", "1", "FREE"), ("Assets:C", "1", "NONE", cost("5 USD")), ("Assets:C", "9", "USD")]
-    names = [*(f"H{n}" for n in range(7)), "TWO", "FREE"]
+    names = [*(f"H{n}" for n in range(7)), "TWO", "ZED", "FREE"]
     got = held(tmp_path, *legs, prices=tuple(f"2026-02-01 {name} 9 EUR" for name in names)).card(step(measure="value"))
     found = {one["code"]: one["args"] for one in got["issues"]}
     assert found["VALUED_ELSEWHERE"] == {
-        "count": 7,
+        "count": 8,
         "date": "2026-12-14",
         "names": "H0 (INR, valued in EUR), H1 (USD, valued in EUR), H2 (INR, valued in EUR) ...",
     }
 
 
 def test_a_series_names_it_on_the_last_day_it_is_so(tmp_path: Path) -> None:
-    """Paid in USD: at cost in January, in EUR in February, and in USD since March."""
-    r = held(tmp_path, ("Assets:A", "1", "VTI", cost("5 USD")), prices=("2026-02-01 VTI 9 EUR", "2026-03-01 VTI 8 USD"))
+    """Paid in USD: at cost in January, in EUR in February and March, and in USD since April."""
+    r = held(tmp_path, ("Assets:A", "1", "VTI", cost("5 USD")), prices=("2026-02-01 VTI 9 EUR", "2026-04-01 VTI 8 USD"))
     got = r.card(step(measure="value", every="month", start="2026-01-01", as_of="2026-04-30"))
     days = {one["code"]: one["args"]["date"] for one in got["issues"]}
-    assert days == {"VALUED_AT_COST": "2026-01-31", "VALUED_ELSEWHERE": "2026-02-28"}
+    assert days == {"VALUED_AT_COST": "2026-01-31", "VALUED_ELSEWHERE": "2026-03-31"}
 
 
 def test_by_an_accounts_metadata(tmp_path: Path) -> None:
