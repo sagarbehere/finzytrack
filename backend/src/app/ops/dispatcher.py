@@ -66,6 +66,7 @@ holds nothing but its registry, host and offload, and is made per request.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
@@ -83,14 +84,19 @@ from app.ops.gate import served
 from app.ops.op import Kind, Op
 from app.ops.ports import AppPorts
 from app.ops.registry import Registry
-from app.ops.window_only import taken_out
+from app.ops.window_only import CannotClean, taken_out
 from app.platform.agent_keys import May
 from app.platform.ai_provider import AiProvider
 from app.platform.callers import Caller, is_ai_app, is_ai_caller
-from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
+from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error, spec_for
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
-from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
+from app.platform.observability.events import (
+    MIRROR_READ_UNAVAILABLE,
+    OP_NO_LEDGER_VERSION,
+    OP_NOT_AS_DECLARED,
+    OP_UNDECLARED_ERROR,
+)
 from app.workspaces.access import Current, WorkspaceAccess
 from app.workspaces.answers import ReusedKey
 from app.workspaces.containers import WorkspaceContainer, same_open
@@ -230,17 +236,26 @@ class Dispatcher:
         """`left`: whether the caller's client has gone, as its edge knows (S2517). It reaches only a query that
         declares `stops_when_left`; the call itself is never ended for it. An answer leaves through `_answer` and a
         refusal (a `DomainError`) through `_refusal`: the one place an AI caller's window-only fields are taken out
-        (S1531). Any other exception is a bug of ours and leaves as it was raised, its text not cleaned: an in-process
-        caller answers it `INTERNAL`, as the MCP server does, and never shows its words to an AI."""
+        (S1531). One that is not exactly as its operation declares it cannot be cleaned: `INTERNAL`, and the log is
+        told the operation, the place and the two types (`op.not_as_declared`), never the value. Any other exception
+        is a bug of ours and leaves as it was raised, its text not cleaned: an in-process caller answers it `INTERNAL`,
+        as the MCP server does, and never shows its words to an AI."""
         try:
-            return await self._call(name, ws, payload, caller, request_id, encode, left)
-        except DomainError as e:
-            if e.details is None or not is_ai_caller(caller):
-                raise
-            shown = await self.offload(partial(_refusal, e))
-            if shown is e:
-                raise
-            raise shown from None
+            try:
+                return await self._call(name, ws, payload, caller, request_id, encode, left)
+            except DomainError as e:
+                if e.details is None or not is_ai_caller(caller):
+                    raise
+                raise await self.offload(partial(_refusal, e)) from None
+        except CannotClean as e:
+            raise await self.offload(partial(self._not_as_declared, name, e)) from None
+
+    def _not_as_declared(self, name: str, e: CannotClean) -> Exception:
+        """What an AI's call ends with when its answer or refusal cannot be cleaned, told to the log; a strict
+        dispatcher (tests) ends with the exception itself."""
+        place, found, declared = (_word(part) for part in (e.place, e.found, e.declared))
+        self.host.log(OP_NOT_AS_DECLARED, op=name, place=place, found=found, declared=declared)
+        return e if self.strict else error(ErrorCode.INTERNAL)
 
     async def _call(
         self,
@@ -371,7 +386,7 @@ class Dispatcher:
     def _answer(self, caller: Caller, envelope: Envelope[Any], encode: Encoder) -> Answered:
         """Step 6, on a worker thread: the answer as `caller` may have it (S1531: an AI's with no window-only field)."""
         with self.encoding:
-            shown = taken_out(envelope) if is_ai_caller(caller) else envelope
+            shown = taken_out(envelope, type(envelope)) if is_ai_caller(caller) else envelope
             return Answered(shown, encode(shown))
 
     def _finish(
@@ -429,8 +444,19 @@ class Dispatcher:
 def _refusal(e: DomainError) -> DomainError:
     """The refusal as an AI caller may have it, on a worker thread: its details without window-only fields (S1531);
     `e` itself when there is nothing to take out. Never `e` changed: a shared run's callers all get the same one."""
-    details = taken_out(e.details)
+    spec = spec_for(e.code)
+    if spec is None or spec.details is None:
+        raise CannotClean(e.details, "no details").within(str(e.code))
+    try:
+        details = taken_out(e.details, spec.details)
+    except CannotClean as wrong:
+        raise wrong.within(str(e.code))  # noqa: B904 (the same exception, told where)
     return e if details is e.details else type(e)(e.code, details, e.issues)
+
+
+def _word(text: str) -> str:
+    """A place or a type's name as the log's ids are written (`Kind.ID`)."""
+    return re.sub(r"[^A-Za-z0-9._]+", "-", text).strip("-._")[:128] or "answer"
 
 
 def _offered(op: Op[Any, Any], caller: Caller) -> None:

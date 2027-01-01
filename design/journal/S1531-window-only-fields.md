@@ -87,6 +87,16 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | V-F5 | Low | c | No test held a cleaned refusal's issues: `test_a_refusal_that_lost_a_detail_keeps_its_issues_its_code_and_its_class`. |
 | V-F6 | Low | d | The message about `Sequence` and `Mapping` was not true. One message for every refused form, and the docstring lists what is allowed. |
 
+- Round 2, fresh, head `d791c8df`: PASS WITH FINDINGS (0 High, 2 Medium, 3 Low). 5,533 real answers of all 69 operations probed, none blocked, the window's bytes as at `2fbe71ff`; `lane/dashboards` `a6687b4a` and `lane/investments` `21dc2770` build under the rule.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1 | Medium | a | A union of a marked model and a `JsonValue` or a `dict` let a dictionary through. Refused when the app is built (the shapes "a marked row or JSON" and its neighbours). |
+| V2-F2 | Medium | c | Mutants of the walk and the registration survived. Most of those lines are gone; the rest have tests ("Hand-off, fix round 2"). |
+| V2-F3 | Low | a | An enum whose value is a model was accepted. An enum has texts or numbers only. |
+| V2-F4 | Low | e | A `StrEnum` key ended as `INTERNAL`. It is a text: `test_a_key_may_be_an_enums_text`. |
+| V2-F5 | Low | d | The docstring and §2.1 were not exact about `Field(ge=…)` and the model config. Limits are allowed, and both texts say so. |
+
 ## Security red team
 - Run 1, head `cc9cd091`: FAIL (2 High, 1 Medium, 2 Low). About 70 shapes, a signed `/mcp` end to end. RT-1 and RT-2 are above.
 
@@ -95,6 +105,15 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 | RT-3 | Medium | a | Dictionaries in a model's place, a subclass that unmarks a field, and values made while encoding passed the walk. Fixed: `test_what_the_walk_does_not_know_is_refused_and_not_quoted`, `test_a_subclass_answered_in_its_parents_place_is_judged_by_every_mark_of_its_line`. |
 | RT-4 | Low | d | `Dispatcher.call` said every way out is cleaned; an unexpected exception is not. The docstring says so, and L-assistant's AS1a row must catch it; `repr()` of cleaned details no longer raises. |
 | RT-5 | Low | d | The schema's own words are sent. A stated limit (`app.ops.window_only`; shared-layer §2.1). |
+
+- Run 2, fresh, head `d791c8df`: FAIL by the strict bar (1 High, 1 Medium, 2 Low). Nothing leaks in today's product.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT2-1 | High | a | A subclass in its parent's place, whose mark was written in a form nobody had checked, sent its text. An AI gets exactly the declared types or `INTERNAL`: `test_what_is_not_exactly_as_declared_is_refused_with_its_place`. |
+| RT2-2 | Medium | a | A mark on a plain mixin that the model declares again was lost. A parent that is no model may declare no field (`MixedIn`, `MixedInAgain`). |
+| RT2-3 | Low | d | An input's mark by an alias, a `NewType` or by hand passed. Refused by the input's schema: `test_the_registry_refuses_a_mark_in_an_input`. |
+| RT2-4 | Low | a | A model inside a `JsonValue` was walked by its own class. Refused with RT2-1. |
 
 ## Decisions, fix round 1
 All by the agent, in the direction the orchestrator gave ("default-deny").
@@ -125,5 +144,40 @@ All by the agent, in the direction the orchestrator gave ("default-deny").
 - **Stated limits,** exactly: text an operation copies out of a marked field (a message, another field, a cursor, a log line, a `JsonValue` or a dictionary of texts); the schema's own words; the words of an exception that is no `DomainError`, which the MCP server answers `INTERNAL`.
 - **Not covered:** a marked model and a `JsonValue` in one union: a dictionary there fits the second. No operation has one.
 
+Options note: asked of the owner on 2027-01-01, after round 2 at `d791c8df`, before a second fix round on this mechanism. How to close the remaining gaps in the safeguard for window-only fields? Example: the app plans to return a plain record but returns a special version of it whose hidden field is marked the wrong way; its text would go to an AI app without a warning.
+- **A** (recommended, the simplest rule): an AI app gets an answer only if every record in it is exactly the type Finzytrack declared for that answer. Anything else becomes an error, never text. It closes all the serious gaps the reviews found. The cost: one more fix round with fresh reviews, and future code must declare every type it returns. The builder will first confirm that none of today's answers would be blocked.
+- **B** (cheapest): land it as it is, the gaps written down as known limits for P8's builder.
+- **C:** patch each gap separately.
+
+The owner: "A".
+
+## Decisions, fix round 2
+- **Nothing real is blocked** (checked before any product code changed): a probe compared every answer and every error's details that the backend suite makes (17,374 tests, without `tests/mirror`, `tests/domain`, `tests/content` and `tests/importing/email`) with its declaration, for every caller: 6,564 answers of all 69 operations and 8,537 refusals of 73 codes. All are exactly as declared, plain values included. The 14 that differ are this slice's own cleaned details and one test's deliberately malformed refusal. The six subclasses of output models are each the declared output of their own operation, so no declaration changes.
+- **The walk follows the declaration,** not the value: a value is only compared with its declared type. The code that read marks off a run-time class is gone (a class's parents, values made on writing, private attributes, unknown containers). The module did not get smaller: 317 lines of code before, 378 now. The walk itself is shorter in rules but is made once per type and call, and it says where a value misfits; the registration gained the union, the mixin and the enum (agent).
+- **Plain values are compared too:** a text where a number is declared is refused. The same comparison, and no exception to state (agent).
+- **Details are compared with the class the error registry names for the code,** so a refusal with another code's details is refused before it reaches the MCP encoder (agent).
+- **The place goes to the log,** in an event of its own, `op.not_as_declared`: the operation, the path of fields, the two type names. In a strict dispatcher (tests) the exception itself is raised, with the same words (agent).
+- **An input is refused by its schema's text:** every form that carries the mark writes the key there, so one look replaces a search of types (agent).
+- **What limits a value is allowed** (`Field(ge=1)`, `Strict`, a pattern), told by what it lacks: none of pydantic's hooks to read, write or describe a value (agent).
+- **The check that a model is complete is gone:** an unresolved name is refused as a type nobody knows (`Unresolved` in the shapes).
+- **Cost:** the walk takes 16 ms for 1,000 transactions of 4 postings with a marked field each (23 before), 8 ms unmarked (24), 0.5 ms for 1,000 rows of 29 cells (1.0).
+- **Inferences added:** none; one is gone (a class's parents' marks).
+
+## Hand-off, fix round 2
+- **Seen failing on `d791c8df`:** 57 of the 257 cases of W and F (its own source by `PYTHONPATH`, with `taken_out`'s second argument and the new event's name added as stubs).
+- **Checks and their must-not-pass tests** (W `tests/ops/test_window_only.py`, with `window_only_shapes.py`):
+
+  | Check | Test |
+  |---|---|
+  | Every record is exactly as declared, in outputs and in a `JsonValue` (RT2-1, RT2-4) | W `test_what_is_not_exactly_as_declared_is_refused_with_its_place`, `test_an_answer_that_is_itself_another_class_is_refused` |
+  | The same in details | W `test_details_that_are_not_exactly_as_declared_are_refused`, `test_a_refusal_with_another_codes_details_is_refused_whole` |
+  | No dictionary beside a marked model (V2-F1); an enum of texts or numbers (V2-F3); a mixin (RT2-2) | W `test_every_way_to_write_a_mark_in_an_output_is_refused_or_acted_on`, `…in_details…`, `test_a_model_that_writes_or_describes_itself_is_refused`, `test_a_parent_of_details_that_is_no_dataclass_declares_nothing` |
+  | An enum's text as a key (V2-F4); a limited field (V2-F5) | W `test_a_key_may_be_an_enums_text`, `test_a_field_may_be_limited_and_a_model_forbid_or_ignore_extra_fields` |
+  | A mark in an input in any form (RT2-3) | W `test_the_registry_refuses_a_mark_in_an_input` |
+  | The log names the place and the AI gets `INTERNAL` | W `test_the_log_is_told_where_and_which_types_and_the_ai_only_internal` |
+- **V2-F2's survivors:** the lines that compared a run-time class, followed an alias or a tuple, looked for a mark in an input, checked that a model is complete, or raised an untouched refusal again are gone. Killed by new tests: a schema changed by a function, an excluded field, an alias that names itself, a detail taken out inside a dictionary, the set of fields a cleaned model says it has. One was equivalent and its code is gone: an alias for reading, which pydantic copies to the one for writing.
+- **Mutants:** 50 on the walk, the registration, the input's check and the dispatcher's two calls: 45 killed at first. Two survivors were missing cases (a dictionary among plain cells, a model of marked rows beside JSON), now in W. Three showed code that changed nothing, which is gone. The five places again, with the new cases: 5 killed.
+- **Stated limits:** as in round 1, without the `JsonValue` in a union, which is refused now.
+
 ## Retro
-- Build 120 min, fix 150 min, 1 verifier round, findings 2H/2M/5L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.
+- Build 120 min, fix 330 min, 2 verifier rounds, findings 3H/5M/10L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

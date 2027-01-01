@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
+from enum import Enum
 from types import MappingProxyType
 from typing import (
     Annotated,
@@ -31,6 +32,7 @@ from pydantic import (
     ConfigDict,
     Field,
     Json,
+    JsonValue,
     PlainSerializer,
     PrivateAttr,
     RootModel,
@@ -64,6 +66,10 @@ class Bare(BaseModel):
     a: int
 
 
+class Holder(BaseModel):
+    rows: list[Row]
+
+
 class Unmarks(Row, frozen=True):
     raw_line: str | None
 
@@ -85,6 +91,16 @@ type Rows = list[Row]
 Older = te.TypeAliasType("Older", Annotated[str, WindowOnly])  # noqa: UP040 (the older library's own class)
 Renamed = NewType("Renamed", str)
 RenamedRow = NewType("RenamedRow", Row)
+RenamedMark = NewType("RenamedMark", Annotated[str, WindowOnly])  # pyright: ignore[reportGeneralTypeIssues]
+type Free = list[JsonValue]
+type Tree = list[Tree] | Row | None
+type RecordTree = tuple[RecordTree, ...] | Record | None
+
+
+class OfRow(Enum):
+    A = ROW
+
+
 Bound = TypeVar("Bound", bound=Row)
 
 
@@ -155,6 +171,18 @@ FIELDS: Final[dict[str, tuple[Any, Any]]] = {
     "the key by hand, on an item": (list[Annotated[str, Field(json_schema_extra={WINDOW_ONLY_KEY: True})]], [QUOTED]),
     "a class that unmarks": (Unmarks, Unmarks(row=1, raw_line=QUOTED)),
     "a record that unmarks": (UnmarksRecord, UnmarksRecord(1, QUOTED)),
+    "a NewType of a mark": (RenamedMark, QUOTED),
+    "a marked row or JSON": (Row | JsonValue, {"raw_line": QUOTED}),
+    "a model of marked rows or JSON": (Holder | JsonValue, {"rows": [{"raw_line": QUOTED}]}),
+    "a marked row or a dictionary": (Row | dict[str, str], {"raw_line": QUOTED}),
+    "marked rows or lists of JSON": (list[Row] | list[JsonValue], [{"raw_line": QUOTED}]),
+    "a marked row or an alias of JSON": (Row | Free | None, {"raw_line": QUOTED}),
+    "a marked record or JSON": (Record | JsonValue, {"raw": QUOTED}),
+    "a marked record or a dictionary": (Record | dict[str, str], {"raw": QUOTED}),
+    "an enum of a row": (OfRow, OfRow.A),
+    "a tree of rows": (Tree, [[ROW], None]),
+    "a tree of records": (RecordTree, ((RECORD,), None)),
+    "the one form, limited": (Annotated[str, Field(max_length=99, pattern="S"), WindowOnly], QUOTED),
     "the one form": (Annotated[str, WindowOnly], QUOTED),
     "the one form, a list": (Annotated[list[str], WindowOnly], [QUOTED]),
     "a row": (Row, ROW),
@@ -170,11 +198,11 @@ FIELDS: Final[dict[str, tuple[Any, Any]]] = {
 
 ALLOWED_IN_MODELS: Final = frozenset(
     {"the one form", "the one form, a list", "another brand after", "a row", "rows", "rows by an alias",
-     "a union of rows", "deep rows", "Final"}
+     "a union of rows", "deep rows", "Final", "the one form, limited", "a tree of rows"}
 )  # fmt: skip
 ALLOWED_IN_DETAILS: Final = frozenset(
     {"the one form", "the one form, a list", "another brand after", "a record", "records", "a union of records",
-     "deep records"}
+     "deep records", "the one form, limited", "a tree of records"}
 )  # fmt: skip
 
 
@@ -199,6 +227,34 @@ class ByAlias(BaseModel):
 
 class Defaulted(BaseModel):
     raw: Annotated[str, WindowOnly] = Field(default=QUOTED, examples=[QUOTED])
+
+
+class Excluded(BaseModel):
+    raw: Annotated[str, WindowOnly] = Field(exclude=True)
+
+
+class ReadByAlias(BaseModel):
+    raw: Annotated[str, WindowOnly] = Field(alias="lineText")
+
+
+def mark_by_hand(schema: dict[str, Any]) -> None:
+    schema[WINDOW_ONLY_KEY] = True
+
+
+class ByFunction(BaseModel):
+    raw: str = Field(json_schema_extra=mark_by_hand)
+
+
+class Mixin:
+    raw: Annotated[str, WindowOnly]
+
+
+class MixedIn(Mixin, BaseModel):
+    a: int
+
+
+class MixedInAgain(Mixin, BaseModel):
+    raw: str
 
 
 class ParentDefault(BaseModel):
@@ -321,6 +377,11 @@ MODELS: Final[dict[type[BaseModel], BaseModel]] = {
     Aliased: Aliased.model_construct(raw=QUOTED),
     ByAlias: ByAlias.model_construct(raw=QUOTED),
     Defaulted: Defaulted(),
+    Excluded: Excluded(raw=QUOTED),
+    ReadByAlias: ReadByAlias.model_construct(raw=QUOTED),
+    ByFunction: ByFunction(raw=QUOTED),
+    MixedIn: MixedIn.model_construct(a=1, raw=QUOTED),
+    MixedInAgain: MixedInAgain(raw=QUOTED),
     ParentDefault: ParentDefault(),
     Examples: Examples(raw=QUOTED),
     BoxedMark: BoxedMark.model_construct(g=Box[Annotated[str, WindowOnly]](v=QUOTED)),

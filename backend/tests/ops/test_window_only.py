@@ -10,14 +10,14 @@ import asyncio
 import dataclasses
 import json
 from collections import deque
+from enum import StrEnum
 from functools import cached_property
-from types import MappingProxyType
 from typing import Annotated, Any, cast, override
 
 import jsonschema
 import pytest
 from anyio import to_thread
-from pydantic import BaseModel, ConfigDict, PrivateAttr, computed_field, create_model
+from pydantic import BaseModel, Field, JsonValue, PrivateAttr, create_model
 
 from app.domain.errors import Issue
 from app.mcp.encoding import Wrapping, _plain, tool_result  # pyright: ignore[reportPrivateUsage]
@@ -28,10 +28,12 @@ from app.ops.op import NoInput, query
 from app.ops.registry import Registry, RegistryError
 from app.ops.window_only import CannotClean, is_out, offered, problems, taken_out
 from app.platform.callers import Caller
+from app.platform.observability.events import OP_NOT_AS_DECLARED
+from app.platform.observability.redaction import ID_TEXT
 from app.platform.window_only import WINDOW_ONLY_KEY, WindowOnly
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
-from tests.api.support import AGENT_KEY_ID, FakeContainer, FixedAccess, body, client, create_app
+from tests.api.support import AGENT_KEY_ID, FakeContainer, FixedAccess, RecordingLog, body, client, create_app
 from tests.mcp.support import Agent
 from tests.ops import window_only_shapes as shapes
 from tests.ops.dispatcher_support import Everyone
@@ -58,61 +60,53 @@ class Rows(BaseModel, frozen=True):
 ROW = Row(row=1, raw_line=QUOTED)
 
 
+def cleaned[T](value: T) -> T:
+    """`value` as an AI gets it, where its own class is the one declared."""
+    return taken_out(value, type(value))
+
+
 # -- the value ---------------------------------------------------------------------------------------------------------
 
 
 def test_the_value_given_is_never_changed() -> None:
     whole = Rows(rows=[ROW, Plain(row=2)])
-    shown = taken_out(whole)
+    shown = cleaned(whole)
     assert plain(shown) == {"rows": [{"row": 1}, {"row": 2}]}
     assert json.loads(chunked_json(shown)) == plain(shown)
     assert whole.rows[0] is ROW
     assert ROW.raw_line == QUOTED
+    assert shown.rows[0].model_fields_set == {"row"}
+
+
+class Many(BaseModel):
+    grid: list[list[int | str | None]]
+    named: dict[str, tuple[int, str]]
+    free: JsonValue
 
 
 def test_a_value_with_nothing_marked_comes_back_itself() -> None:
-    for value in (Rows(rows=[Plain(row=1)]), [[1, "a", None]], {"a": (1, 2)}, "text", None):
-        assert taken_out(value) is value
+    for value in (
+        Rows(rows=[Plain(row=1)]),
+        Many(grid=[[1, "a", None]], named={"a": (1, "b")}, free={"a": [1, {"b": None}]}),
+    ):
+        assert cleaned(value) is value
 
 
 def test_an_empty_marked_field_is_taken_out_too() -> None:
     """A null would say that the window has no text for this row, which is the window's own matter."""
-    assert plain(taken_out(Row(row=1, raw_line=None))) == {"row": 1}
+    assert plain(cleaned(Row(row=1, raw_line=None))) == {"row": 1}
 
 
 def test_an_instance_of_the_mark_written_by_mistake_counts() -> None:
     class Line(BaseModel):
         raw: Annotated[str, WindowOnly()]
 
-    assert plain(taken_out(Line(raw=QUOTED))) == {}
+    assert plain(cleaned(Line(raw=QUOTED))) == {}
 
 
 def test_a_field_taken_out_cannot_be_read() -> None:
     with pytest.raises(AttributeError):
-        _ = taken_out(ROW).raw_line
-
-
-class More(Plain, frozen=True):
-    raw_line: Annotated[str, WindowOnly]
-
-
-class Unmarks(Row, frozen=True):
-    raw_line: str | None
-
-
-def test_a_subclass_answered_in_its_parents_place_is_judged_by_every_mark_of_its_line() -> None:
-    """One that adds a marked field, and one that declares its parent's again without the mark; also over `CHUNK`."""
-    for one in (More(row=1, raw_line=QUOTED), Unmarks(row=1, raw_line=QUOTED)):
-        for n in (1, 501):
-            shown = taken_out(Rows.model_construct(rows=[one] * n))
-            assert plain(shown) == {"rows": [{"row": 1}] * n}
-
-
-class Computes(Row, frozen=True):
-    @computed_field
-    @property
-    def again(self) -> Any:
-        return ROW
+        _ = cleaned(ROW).raw_line
 
 
 class Mixed(BaseModel):
@@ -129,47 +123,128 @@ def _mixed(**given: Any) -> Mixed:
 
 
 def test_a_marked_row_beside_plain_values_is_cleaned() -> None:
-    shown = taken_out(Mixed(cells=["a", ROW, None], named={"a": ROW}, one=ROW))
+    shown = cleaned(Mixed(cells=["a", ROW, None], named={"a": ROW}, one=ROW))
     assert plain(shown) == {"cells": ["a", {"row": 1}, None], "named": {"a": {"row": 1}}, "one": {"row": 1}}
+
+
+type Either = Row | Plain
+
+
+class Deeper(BaseModel):
+    """A marked row reached by an alias, a tuple of any length and of two, and a model in between."""
+
+    alias: Either | None
+    several: tuple[Row, ...]
+    pair: tuple[Row, int]
+    page: Rows
+
+
+def _deeper(**given: Any) -> Deeper:
+    fields: dict[str, Any] = {"alias": None, "several": (), "pair": (ROW, 1), "page": Rows(rows=[]), **given}
+    return Deeper.model_construct(None, **fields)
+
+
+def test_a_marked_row_is_cleaned_however_deep_it_stands() -> None:
+    shown = cleaned(_deeper(alias=ROW, several=(ROW, ROW), page=Rows(rows=[ROW])))
+    one = {"row": 1}
+    assert plain(shown) == {"alias": one, "several": [one, one], "pair": [one, 1], "page": {"rows": [one]}}
+
+
+class Adds(Plain, frozen=True):
+    """A subclass with a mark of its own, in the one right form and in one no walk of the value would see."""
+
+    raw_line: Annotated[str, WindowOnly]
+    lines: list[Annotated[str, WindowOnly]]
+
+
+class Unmarks(Row, frozen=True):
+    raw_line: str | None
+
+
+class Same(Plain, frozen=True):
+    """A subclass that adds nothing: still not the class declared."""
+
+
+class Free(BaseModel):
+    x: JsonValue
+
+
+class Text(StrEnum):
+    A = "a"
+
+
+class Typed(BaseModel):
+    text: str
+    number: int
 
 
 def _rows(*rows: Any) -> Rows:
     return Rows.model_construct(rows=list(rows))
 
 
-CANNOT_BE_CLEANED: dict[str, Any] = {
-    "a dictionary in a model's place": _rows({"row": 1, "raw_line": QUOTED}),
-    "a text in a model's place": _rows(QUOTED),
-    "a list in a model's place": _rows([ROW]),
-    "a dictionary in a model's place, by key": _mixed(named={"a": {"raw_line": QUOTED}}),
-    "a dictionary where a model or a text is declared": _mixed(one={"raw_line": QUOTED}),
-    "a tuple for a list": Rows.model_construct(rows=(ROW,)),
-    "a subclass that makes values while written": _rows(Computes(row=1, raw_line=QUOTED)),
-    "a model with a field missing": _rows(Row.model_construct(raw_line=QUOTED)),
-    "a set": {ROW},
-    "a frozenset": frozenset({ROW}),
-    "a deque": deque([ROW]),
-    "a generator": (r for r in [ROW]),
-    "a view": {"a": ROW}.values(),
-    "a mapping of another kind": MappingProxyType({"a": ROW}),
-    "a key": {ROW: 1},
-    "bytes": QUOTED.encode(),
+def _free(x: Any) -> Free:
+    return Free.model_construct(x=x)
+
+
+ADDS = Adds(row=1, raw_line=QUOTED, lines=[QUOTED])
+NOT_AS_DECLARED: dict[str, tuple[Any, str]] = {
+    "a dictionary for a model": (_rows({"row": 1, "raw_line": QUOTED}), "rows.each: dict for Row | Plain"),
+    "a text for a model": (_rows(QUOTED), "rows.each: str for Row | Plain"),
+    "a list for a model": (_rows([ROW]), "rows.each: list for Row | Plain"),
+    "a subclass that adds a mark": (_rows(ADDS), "rows.each: Adds for Row | Plain"),
+    "501 of them": (_rows(*[ADDS] * 501), "rows.each: Adds for Row | Plain"),
+    "a subclass that drops the mark": (_rows(Unmarks(row=1, raw_line=QUOTED)), "rows.each: Unmarks for Row | Plain"),
+    "a subclass that adds nothing": (_rows(Same(row=1)), "rows.each: Same for Row | Plain"),
+    "a field missing": (
+        _rows(Row.model_construct(raw_line=QUOTED)),
+        "rows.each.row: NoneType for a missing field",
+    ),
+    "a dictionary among plain cells": (
+        Many.model_construct(grid=[[1, {"raw_line": QUOTED}, "a"]], named={}, free=None),
+        "grid.each.each: dict for int | str | NoneType",
+    ),
+    "a tuple for a list": (Rows.model_construct(rows=(ROW,)), "rows: tuple for list"),
+    "a dictionary by key": (_mixed(named={"a": {"raw_line": QUOTED}}), "named.each: dict for Row"),
+    "a list for a dictionary": (_mixed(named=[ROW]), "named: list for dict"),
+    "a key that is no text": (_mixed(named={1: ROW}), "named: int for a key of text"),
+    "a dictionary for a model or a text": (_mixed(one={"raw_line": QUOTED}), "one: dict for Row | str"),
+    "by an alias": (_deeper(alias={"raw_line": QUOTED}), "alias: dict for Either | NoneType"),
+    "in a tuple": (_deeper(several=(ROW, {"raw_line": QUOTED})), "several.each: dict for Row"),
+    "in a tuple of two": (_deeper(pair=({"raw_line": QUOTED}, 1)), "pair.each: dict for Row"),
+    "a tuple too long": (_deeper(pair=(ROW, 1, QUOTED)), "pair: tuple for a tuple of 2"),
+    "a list for a tuple": (_deeper(several=[ROW]), "several: list for tuple"),
+    "one model down": (_deeper(page=_rows({"raw_line": QUOTED})), "page.rows.each: dict for Row | Plain"),
+    "a model as JSON": (_free(ROW), "x: Row for JsonValue"),
+    "a model inside JSON": (_free({"a": [ADDS]}), "x: Adds for JsonValue"),
+    "a record inside JSON": (_free([shapes.RECORD]), "x: Record for JsonValue"),
+    "a set as JSON": (_free({QUOTED}), "x: set for JsonValue"),
+    "a deque as JSON": (_free(deque([QUOTED])), "x: deque for JsonValue"),
+    "a tuple as JSON": (_free((QUOTED,)), "x: tuple for JsonValue"),
+    "bytes as JSON": (_free(QUOTED.encode()), "x: bytes for JsonValue"),
+    "a JSON key that is no text": (_free({"a": {(QUOTED,): 1}}), "x: tuple for a key of text"),
+    "a text for a number": (Typed.model_construct(text="a", number=QUOTED), "number: str for int"),
+    "a model for a text": (Typed.model_construct(text=ROW, number=1), "text: Row for str"),
 }
 
 
-@pytest.mark.parametrize("value", CANNOT_BE_CLEANED.values(), ids=CANNOT_BE_CLEANED.keys())
-def test_what_the_walk_does_not_know_is_refused_and_not_quoted(value: Any) -> None:
+@pytest.mark.parametrize(("value", "said"), NOT_AS_DECLARED.values(), ids=NOT_AS_DECLARED.keys())
+def test_what_is_not_exactly_as_declared_is_refused_with_its_place(value: Any, said: str) -> None:
+    """The owner, 2027-01-01: "an AI app gets an answer only if every record in it is exactly the type Finzytrack
+    declared for that answer". The message names the place and the types, and quotes nothing."""
     with pytest.raises(CannotClean) as e:
-        taken_out(value)
-    assert QUOTED not in str(e.value)
+        cleaned(value)
+    assert str(e.value) == said
 
 
-def test_a_model_with_extra_fields_is_refused() -> None:
-    class Loose(BaseModel):
-        model_config = ConfigDict(extra="allow")
+def test_an_answer_that_is_itself_another_class_is_refused() -> None:
+    with pytest.raises(CannotClean, match="Unmarks for Row"):
+        taken_out(Unmarks(row=1, raw_line=QUOTED), Row)
 
-    with pytest.raises(CannotClean):
-        taken_out(Loose.model_validate({"more": ROW}))
+
+def test_a_key_may_be_an_enums_text() -> None:
+    value = _mixed(named={Text.A: ROW})
+    assert plain(cleaned(value))["named"] == {"a": {"row": 1}}
+    assert cleaned(_free({Text.A: 1})).x == {"a": 1}
 
 
 def test_a_cleaned_model_keeps_nothing_beside_its_fields() -> None:
@@ -187,7 +262,7 @@ def test_a_cleaned_model_keeps_nothing_beside_its_fields() -> None:
 
     given = Kept(raw_line=QUOTED)
     assert given.upper == QUOTED
-    shown = taken_out(given)
+    shown = cleaned(given)
     assert QUOTED not in repr(shown) + repr(vars(shown)) + repr(shown.__pydantic_private__)
     with pytest.raises(AttributeError):
         _ = shown._private  # pyright: ignore[reportPrivateUsage]
@@ -222,10 +297,9 @@ def test_the_window_keeps_pydantics_warning_of_a_malformed_value(write: Any) -> 
         write(Plain.model_construct(row="x"))
 
 
-def test_a_cleaned_union_warns_of_nothing_and_an_ais_untouched_answer_still_does() -> None:
-    plain(taken_out(_rows(ROW)))  # warnings are errors in this file
-    with pytest.warns(UserWarning, match="serializer warnings"):
-        plain(taken_out(Plain.model_construct(row="x")))
+def test_a_cleaned_union_warns_of_nothing() -> None:
+    plain(cleaned(_rows(ROW)))  # warnings are errors in this file
+    json.loads(chunked_json(cleaned(_rows(ROW))))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -245,24 +319,47 @@ class Details:
 def test_an_errors_details_lose_theirs_at_every_depth() -> None:
     problem = Problem(3, QUOTED)
     whole = Details(QUOTED, "why", (problem,), {"a": problem})
-    shown = taken_out(whole)
+    shown = cleaned(whole)
     assert type(shown) is Details
     assert _plain(shown) == {"why": "why", "problems": [{"at": 3}], "named": {"a": {"at": 3}}}
     assert whole == Details(QUOTED, "why", (problem,), {"a": problem})
-    assert taken_out(shown) is shown  # nothing left to take out
+    assert cleaned(shown) is shown  # nothing left to take out
     assert QUOTED not in repr(shown)
     assert is_out(shown.first)
 
 
-def test_a_detail_declared_again_without_its_parents_mark_is_taken_out() -> None:
+def test_details_that_are_not_exactly_as_declared_are_refused() -> None:
     @dataclasses.dataclass(frozen=True)
     class Again(Problem):
         quoted: str
 
-    assert _plain(taken_out(Again(3, QUOTED))) == {"at": 3}
+    whole = Details(None, "why", (), {})
+    for problem in (Again(3, QUOTED), {"quoted": QUOTED}, ROW):
+        wrong: Any = (problem,)
+        with pytest.raises(CannotClean, match=r"problems\.each: .* for Problem") as e:
+            cleaned(dataclasses.replace(whole, problems=wrong))
+        assert QUOTED not in str(e.value)
 
 
-@pytest.mark.parametrize("lost", [WindowOnly, (Problem(3, cast("Any", WindowOnly)),)], ids=["itself", "one inside it"])
+@pytest.mark.parametrize("details", [{"first_line": QUOTED}, Problem(3, QUOTED), ROW])
+def test_a_refusal_with_another_codes_details_is_refused_whole(details: Any) -> None:
+    from app.domain.errors import DomainError
+    from app.ops.dispatcher import _refusal  # pyright: ignore[reportPrivateUsage]
+
+    for code, declared in (
+        ("RULE_NONE_FITS", "RuleNoneFitsDetails"),
+        ("BUSY", "no details"),
+        ("NO_SUCH", "no details"),
+    ):
+        with pytest.raises(CannotClean) as e:
+            _refusal(DomainError(code, details))
+        assert str(e.value) == f"{code}: {type(details).__name__} for {declared}"
+
+
+GONE = Problem(3, cast("Any", WindowOnly))
+
+
+@pytest.mark.parametrize("lost", [WindowOnly, (GONE,), {"a": GONE}], ids=["itself", "inside a tuple", "by key"])
 def test_a_refusal_that_lost_a_detail_gives_the_registrys_words_not_composed_ones(lost: Any) -> None:
     """Words composed from the details could quote the field: here one they do quote is gone, or something inside it."""
     from app.mcp.encoding import error_fields
@@ -273,8 +370,22 @@ def test_a_refusal_that_lost_a_detail_gives_the_registrys_words_not_composed_one
     spec = spec_for(ErrorCode.MIRROR_NOT_UPDATED)
     assert spec is not None
     assert (said["message"], said["next_step"]) == (spec.message, spec.next_step)
-    left = {} if lost is WindowOnly else {"path": [{"at": 3}]}
+    left = {} if lost is WindowOnly else {"path": [{"at": 3}] if isinstance(lost, tuple) else {"a": {"at": 3}}}
     assert said["details"] == {"reason": "beancount_failed", "line": 3, **left}
+
+
+def test_a_refusal_with_nothing_marked_is_given_as_it_was_raised() -> None:
+    from app.domain.errors import DomainError
+    from app.platform.errors import CurrencyNeededDetails, ErrorCode, error
+
+    raised = error(ErrorCode.CURRENCY_NEEDED, CurrencyNeededDetails("Assets:Bank"))
+
+    def run(_ctx: OpContext, _inp: NoInput) -> Any:
+        raise raised
+
+    with pytest.raises(DomainError) as got:
+        ask(Plain, run, errors=(ErrorCode.CURRENCY_NEEDED,))
+    assert got.value is raised
 
 
 def test_a_refusal_that_lost_a_detail_keeps_its_issues_its_code_and_its_class() -> None:
@@ -338,7 +449,7 @@ def registry(output: type[BaseModel], input_: type[BaseModel] = NoInput) -> Regi
 
 def held(output: type[BaseModel], value: BaseModel) -> None:
     """An accepted model: its text is taken out of what is sent, and its field out of the schema."""
-    shown = taken_out(value)
+    shown = cleaned(value)
     for said in (json.dumps(plain(shown)), chunked_json(shown).decode(), repr(shown)):
         assert QUOTED not in said
     schema = Wrapping.of(output).schema
@@ -354,6 +465,8 @@ def test_every_way_to_write_a_mark_in_an_output_is_refused_or_acted_on(name: str
     """The security red team's and the verifier's shapes (fix round 1): refused when the app is built, all but the
     forms the rule's docstring lists, and those are held."""
     hint, value = shapes.FIELDS[name]
+    if name == "a tree of rows":
+        return  # `test_a_type_may_name_itself`
     output = create_model("Out", x=(hint, ...))
     if name not in shapes.ALLOWED_IN_MODELS:
         with pytest.raises(RegistryError, match="window-only"):
@@ -371,7 +484,7 @@ def test_every_way_to_write_a_mark_in_details_is_refused_or_acted_on(name: str) 
         assert problems(details)
         return
     assert problems(details) == []
-    shown = taken_out(details(value))
+    shown = cleaned(details(value))
     assert QUOTED not in repr(shown)
     assert QUOTED not in json.dumps(_plain(shown))
 
@@ -391,10 +504,50 @@ def test_the_registry_takes_a_mark_on_a_models_own_field(output: type[BaseModel]
     assert registry(output).ops
 
 
-def test_the_registry_refuses_a_mark_in_an_input() -> None:
+MARKS_IN_AN_INPUT = ["the one form", "a generic alias", "a plain alias", "a NewType of a mark", "the key by hand",
+                     "on a list's item", "a row", "a union of rows"]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", MARKS_IN_AN_INPUT)
+def test_the_registry_refuses_a_mark_in_an_input(name: str) -> None:
     """It would mean nothing there: what a caller sends, it has."""
-    with pytest.raises(RegistryError, match="window-only mark"):
-        registry(Plain, Rows)
+    asked = create_model("In", x=(shapes.FIELDS[name][0], ...))
+    with pytest.raises(RegistryError, match="a window-only mark in an input"):
+        registry(Plain, asked)
+
+
+def test_a_type_may_name_itself() -> None:
+    """Over HTTP and for the assistant; the MCP server refuses a recursive output of its own (`UnsupportedShape`)."""
+    tree, rows = shapes.FIELDS["a tree of rows"]
+    output: Any = create_model("Out", x=(tree, ...))
+    assert registry(output).ops
+    assert plain(cleaned(output.model_construct(x=rows))) == {"x": [[{"row": 1}], None]}
+
+
+def test_a_field_may_be_limited_and_a_model_forbid_or_ignore_extra_fields() -> None:
+    """What the rule's docstring allows, written as a slice would."""
+
+    class Limited(BaseModel, frozen=True, extra="forbid"):
+        row: int = Field(ge=1, description="The row's number.")
+        text: Annotated[str, Field(max_length=9, pattern="a")]
+        raw_line: Annotated[str, WindowOnly] = Field(max_length=99)
+
+    class Ignoring(BaseModel, extra="ignore"):
+        rows: list[Limited]
+
+    held(Ignoring, Ignoring(rows=[Limited(row=1, text="a", raw_line=QUOTED)]))
+    assert registry(Ignoring).ops
+
+
+def test_a_parent_of_details_that_is_no_dataclass_declares_nothing() -> None:
+    class Mixed_:
+        raw: Annotated[str, WindowOnly]
+
+    @dataclasses.dataclass(frozen=True)
+    class Redeclared(Mixed_):
+        raw: str
+
+    assert any("Mixed_, which is no dataclass" in p for p in problems(Redeclared))
 
 
 def test_the_registry_asks_it_of_the_details_of_every_code(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -409,7 +562,7 @@ def test_the_registry_asks_it_of_the_details_of_every_code(monkeypatch: pytest.M
     monkeypatch.setattr(module, "mark_problems", record)
     with pytest.raises(RegistryError, match="MIRROR_UNAVAILABLE: planted"):
         registry(Plain)
-    assert NoInput in asked
+    assert Plain in asked
 
 
 # -- end to end --------------------------------------------------------------------------------------------------------
@@ -484,11 +637,62 @@ def test_one_answer_is_cleaned_and_encoded_at_a_time(monkeypatch: pytest.MonkeyP
     assert not server.encoding.locked()
 
 
+def ask(output: type[BaseModel], run: Any, *, errors: Any = (), strict: bool = True, log: Any = None) -> Any:
+    """One AI call of a probe operation through the dispatcher."""
+    read = query(
+        name="test.rows", version=1, scope="ledger", summary="s", input=NoInput, output=output, errors=errors, run=run
+    )
+    container = FakeContainer(FixedAccess(Open(K)))
+    container.agents = True
+    container.containers[K] = WorkspaceContainer(K, "/nowhere", GenerationFloors(Everyone()))
+    if log is not None:
+        container.log = log
+    dispatcher = Dispatcher(Registry((read,)), container, to_thread.run_sync, strict=strict)
+    return asyncio.run(dispatcher.call("test.rows", K, {}, Caller("agent", "Tests", key=AGENT_KEY_ID)))
+
+
+def test_the_log_is_told_where_and_which_types_and_the_ai_only_internal() -> None:
+    from app.domain.errors import DomainError
+    from app.platform.errors import ErrorCode, RuleNoneFitsDetails, error
+
+    def answers(ctx: OpContext, _inp: NoInput) -> Rows:
+        ctx.answered("1/sha256:" + "1" * 64)
+        return _rows(ADDS)
+
+    def refuses(_ctx: OpContext, _inp: NoInput) -> Any:
+        raise error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(QUOTED)) from ValueError(QUOTED)
+
+    def misfits(_ctx: OpContext, _inp: NoInput) -> Any:
+        wrong = error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(QUOTED))
+        wrong.details = {"first_line": QUOTED}
+        raise wrong
+
+    told = [
+        (answers, ("data.rows.each", "Adds", "Row-Plain")),
+        (misfits, ("RULE_NONE_FITS", "dict", "RuleNoneFitsDetails")),
+    ]
+    for run, (place, found, declared) in told:
+        log = RecordingLog()
+        with pytest.raises(DomainError) as e:
+            ask(Rows, run, errors=(ErrorCode.RULE_NONE_FITS,), strict=False, log=log)
+        assert (e.value.code, e.value.details) == (ErrorCode.INTERNAL, None)
+        ((event, fields),) = log.lines
+        assert event is OP_NOT_AS_DECLARED
+        assert fields == {"op": "test.rows", "place": place, "found": found, "declared": declared}
+        assert all(ID_TEXT.fullmatch(v) for v in cast("dict[str, str]", fields).values())
+        with pytest.raises(CannotClean):  # the tests' dispatcher is strict: the bug itself
+            ask(Rows, run, errors=(ErrorCode.RULE_NONE_FITS,))
+    log = RecordingLog()
+    with pytest.raises(DomainError) as e:
+        ask(Rows, refuses, errors=(ErrorCode.RULE_NONE_FITS,), strict=False, log=log)
+    assert (e.value.code, log.lines) == (ErrorCode.RULE_NONE_FITS, [])
+
+
 def test_http_json_writes_what_is_there() -> None:
     from app.ops.envelope import Envelope, Meta
 
     meta = Meta(request_id="r", workspace_id=None, ledger_version=None, config_version=None)
-    shown = taken_out(Envelope[Rows](data=Rows(rows=[ROW] * 501), meta=meta))
+    shown = cleaned(Envelope[Rows](data=Rows(rows=[ROW] * 501), meta=meta))
     written = json.loads(http_json(shown))
     assert written["data"]["rows"] == [{"row": 1}] * 501
     assert written["meta"]["request_id"] == "r"

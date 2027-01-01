@@ -68,8 +68,8 @@ B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is
 | P8 | **The row file.** Every row that is no line kept beside its source and listed by a paged query, `raw_line` to the window only; `from_rejected` | Full: verifier, data-safety and security red teams, mutants | P1, P6, P7 | 2 |
 
 **What P8 must keep to** (S1531's security red team; the mark cannot catch these):
-1. `raw_line` stands directly on a Pydantic row model as `Annotated[Untrusted | None, WindowOnly]`, in a `list`.
-2. Rows are built as model instances, never as dictionaries through `model_construct`.
+1. `raw_line` stands on `RejectedRow` and `NotTransactionRow` themselves (the row models of `rejected` and `not_transactions`), as `raw_line: Annotated[Untrusted | None, WindowOnly]`, in a `list`: always present, null when there is none. A-import B.2 writes `raw_line?`; a field with a default is refused.
+2. Rows are built as instances of exactly those classes, never of a subclass or as dictionaries through `model_construct`: anything else is `INTERNAL` for an AI. No row model stands in a `JsonValue`.
 3. Nothing sorts, pages, filters, searches, groups or counts by `raw_line` for an AI caller. A cursor is readable base64 with the sort keys in it, unsigned, and a caller can write its own, so each of these would tell the text.
 4. **Open, for P8's brief to settle:** `from_rejected` fills a draft from the raw row, so an AI app that calls `import.add_blank` with it would get the file's text as payee or amount, in unmarked fields. Refuse it to AI callers, or state exactly which fields it may fill.
 5. No cell's text in `message`, `why`, a refusal's details, `reason`, the trail, an exception's message or a log field.

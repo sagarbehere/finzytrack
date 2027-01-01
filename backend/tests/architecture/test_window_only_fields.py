@@ -302,7 +302,7 @@ def test_what_an_ai_is_sent_conforms_to_the_schema_it_was_offered() -> None:
         for output in (op.output, added(op)):
             whole = sample(output)
             wrapping = Wrapping.of(output)
-            sent = wrapping.wrap(plain(taken_out(whole)))
+            sent = wrapping.wrap(plain(taken_out(whole, output)))
             jsonschema.validate(sent, wrapping.schema)
             assert set(sent) == set(wrapping.schema["properties"]), op.name
 
