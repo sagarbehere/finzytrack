@@ -340,6 +340,49 @@ def test_one_pad_serves_the_first_assertion_of_each_currency(tmp_path: Path) -> 
     ]
 
 
+def test_a_check_whose_lineno_a_user_line_sets_is_paired_by_that_place(tmp_path: Path) -> None:
+    """S1070 (broad review A-1, A-2): the pairing reads the place Beancount's padding states (`kernel.padding`), a
+    user's `lineno:` line included, exactly as written."""
+    con = build_text(
+        tmp_path,
+        OPEN + "2020-01-04 pad Assets:Bank Equity:Opening\n2020-01-05 balance Assets:Bank 50 USD\n  lineno: 7.5\n"
+        "2020-01-06 balance Assets:Card 0 USD\n  lineno: 7\n",
+    )
+    assert rows(con, "SELECT account, pad_date, pad_source_account FROM balance_assertions ORDER BY id") == [
+        ("Assets:Bank", "2020-01-04", "Equity:Opening"),
+        ("Assets:Card", None, None),  # line 7 is not 7.5: before S1070 both read as line 7
+    ]
+
+
+def test_a_check_in_another_commodity_at_the_same_place_is_not_paired(tmp_path: Path) -> None:
+    """S1070: the padding states the check's commodity; an EUR check claiming the USD check's place was paired too."""
+    con = build_text(
+        tmp_path,
+        OPEN + "2020-01-04 pad Assets:Bank Equity:Opening\n2020-01-05 balance Assets:Bank 50 USD\n  lineno: 90\n"
+        "2020-01-06 balance Assets:Card 0 EUR\n  lineno: 90\n",
+    )
+    assert rows(con, "SELECT account, pad_date FROM balance_assertions ORDER BY id") == [
+        ("Assets:Bank", "2020-01-04"),
+        ("Assets:Card", None),
+    ]
+
+
+def test_checks_sharing_a_place_keep_v022s_answer(tmp_path: Path) -> None:
+    """@regression-guard (holds on the base 60ff7490: v0.2.2's answer kept).
+
+    S1070's one choice for the mirror: two checks in one commodity at one place, which the padding cannot tell
+    apart, both show the pad (v0.2.2's answer, ADR-0048), as NULL would claim "not padded" just as much."""
+    con = build_text(
+        tmp_path,
+        OPEN + "2020-01-04 pad Assets:Bank Equity:Opening\n2020-01-05 balance Assets:Bank 50 USD\n  lineno: 90\n"
+        "2020-01-06 balance Assets:Card 0 USD\n  lineno: 90\n",
+    )
+    assert rows(con, "SELECT account, pad_date FROM balance_assertions ORDER BY id") == [
+        ("Assets:Bank", "2020-01-04"),
+        ("Assets:Card", "2020-01-04"),
+    ]
+
+
 def test_a_written_tolerance_is_kept_and_none_is_null(tmp_path: Path) -> None:
     con = build_text(
         tmp_path,

@@ -7,9 +7,9 @@ generated from `Dashboard` (EP-16; `backend/scripts/export_recipe_schema.py`).
 
 A visualization's own keys are models too (`app.recipes.format.viz`, S2502). **Left to the catalog's stage 4**
 (`app.recipes.usecases.stage4`): an `fn` step's function and `args`, a generator's name and arguments, `optionsFrom`'s
-sources, a link's query keys per page. **Left to their own slices:** a `ledger` step's spec (BC12a), a column type's
-words (BC6a), and the colour grammar and INV-09's scan of option strings (stage 6, BC5). Stage 3 checks what the keys
-here name (`app.recipes.core.references`).
+sources, a link's query keys per page, a `ledger` step's spec (`app.recipes.catalog.ledger`, S2522). **Left to their
+own slices:** a column type's words (BC6a), and the colour grammar and INV-09's scan of option strings (stage 6, BC5).
+Stage 3 checks what the keys here name (`app.recipes.core.references`).
 
 **The count limits are stated in the schema** (B.1 "Count limits"; BL-2500): every list has its `maxItems` and every
 open map its `maxProperties`, from `app.recipes.core.limits`, so an editor or an AI app reading the schema sees them;
@@ -29,6 +29,7 @@ from pydantic import BaseModel, Discriminator, Field, JsonValue, Tag, model_vali
 from app.recipes.core.limits import (
     MAX_ACTIONS,
     MAX_COLUMNS,
+    MAX_ENTRIES,
     MAX_INPUTS,
     MAX_KEYS,
     MAX_NAME,
@@ -154,6 +155,20 @@ class Layout(BaseModel, extra="forbid", strict=True, frozen=True):
     rowHeight: Annotated[str, Field(pattern=LENGTH_PATTERN)] | None = None
 
 
+def _type_form(value: object) -> str:
+    return "a list" if isinstance(value, list) else "a text"
+
+
+# By its form (a tag, as `Step`'s): a list with a wrong entry is said to have one, and never that it should be a text
+ColumnType = Annotated[
+    Annotated[Text, Tag("a text")] | Annotated[list[Text], Field(max_length=MAX_ENTRIES), Tag("a list")],
+    Discriminator(_type_form),
+]
+Columns = Annotated[dict[str, ColumnType], Field(max_length=MAX_COLUMNS)]
+"""Each column's type, or an amount's type and the column with its day (`["money:currency", "day:as_of"]`); which words
+are types is stage 4's (`app.recipes.core.frames.column_type`)."""
+
+
 class SqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     """One SELECT or WITH over the ledger's views; `inputs` the earlier steps it reads as `steps.<id>`."""
 
@@ -161,7 +176,7 @@ class SqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     kind: Literal["sql"]
     sql: Text
     inputs: Annotated[list[Text], Field(max_length=MAX_INPUTS)] | None = None
-    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
+    columns: Columns | None = None
 
 
 class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -170,16 +185,16 @@ class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     id: Id
     kind: Literal["bql"]
     bql: Text
-    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
+    columns: Columns | None = None
 
 
 class LedgerStep(BaseModel, extra="forbid", strict=True, frozen=True):
-    """Finzytrack's finance measures on the kernel (B.4); the spec's schema is the ledger step's (BC12a), not counted
-    here (B.1 "Count limits")."""
+    """Finzytrack's finance measures on the kernel (B.4); the spec's schema is the catalog's (stage 4: the `ledger` step
+    kind's `args`)."""
 
     id: Id
     kind: Literal["ledger"]
-    ledger: dict[str, JsonValue]
+    ledger: Annotated[dict[str, JsonValue], Field(max_length=MAX_KEYS)]
 
 
 class FnStep(BaseModel, extra="forbid", strict=True, frozen=True):

@@ -10,16 +10,28 @@ call reads the folder afresh: the folder is the truth, and a file edited by hand
 (its name, hashes, id, origin, format, title, description and its parameters as a link target); its bytes and its
 parsed value are let go before the next file is read. A file that is checked or served is read again; one whose bytes
 changed since (another program wrote it during the call) is listed as not shown (`changed`), never served from facts
-that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the cached checks.
+that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the
+checks: the cached ones, and for its length those by which files of one id were chosen (`_kept`).
 
 **Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
 whose `id` cannot be read (it does not parse, has none, has one too long, or was not read) is listed by its file name
-with no id and is never opened by id. **Two files with one id** (the owner's [OWN-Q2], [TR-T24]): the file named
-`<id>.json` opens, by that exact name, else by that name with its case folded (on a folder that ignores case, the
-system opens `Travel.json` for `travel.json`; F5); when none is, the first by file name (case folded, then the name);
-every other one is listed as not shown, naming the file that opens (`duplicate_of`), and is not checked. A file that is
-not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its counts include that
-one error, so the two always agree (F7).
+with no id and is never opened by id.
+
+**Two files with one id**: the undamaged one opens, one the checker finds no error in (the owner, 2026-12-31, BL-2532;
+S2525); of several, and when all are damaged, the names decide (his [OWN-Q2], [TR-T24]): the file named `<id>.json`, by
+that exact name, else by that name with its case folded (on a folder that ignores case, the system opens `Travel.json`
+for `travel.json`; F5); when none is, the first by file name (case folded, then the name). Every other one is listed as
+not shown, naming the file that opens (`duplicate_of`). The files of one id are checked in that order until one is
+fine, and only once that id, a list, or a link to it asks; the only file of an id is served, damaged or not. A file of
+a newer format, one that changed during the call and one our own code fails on cannot be shown, no more than one whose
+frame has an error: of the damaged files these come last (the owner, 2026-12-31, BL-2533; S2528), and the names decide
+among those that can be shown, and among those that cannot. A pristine one is served as the shipped text, so it never
+does. A file without an error whose check did not end (`Checked.settled`) comes after a fine one and before a damaged
+one, and is served with that same check. Stated limit: such checks are not kept, so an id with many files of costly SQL
+costs each of them at each call, and which of two such files opens may change while other checks hold every place.
+
+A file that is not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its
+counts include that one error, so the two always agree (F7).
 
 **Shipped, edited or yours**: a file whose id the pack ships now is that dashboard's edited copy and is served instead
 of the shipped one, unless it is **pristine** (its canonical text equals any shipped version of its id, the owner's
@@ -37,18 +49,24 @@ or memory, or a check stopped before it: `Checked.settled` false) is answered bu
 is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's interim error until the
 upgrader reads it (BL-2500).
 
+**One file never hides another** (S2524; the owner, 2026-12-31): an exception nobody expected while one file, or one
+shipped dashboard, is read or checked is logged and lists that one as not shown (`failed`), and the others go on; for
+the one dashboard a caller asked for it is the call's own error.
+
 **Links to other dashboards** (`targets`): each listed dashboard's parameters, read from its facts (its parsed bytes),
-never by the checker (F4), for each `validate` (and later each run), never kept in the cache.
+never by the checker (F4) but to choose between files of one id, for each `validate` (and later each run), never kept
+in the cache.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal, Protocol, cast
+from functools import partial
+from typing import Final, Literal, Protocol, cast, override
 
 from app.mirror.apart import SqlChildren
 from app.recipes.catalog.registry import catalog
@@ -57,9 +75,13 @@ from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import cut
 from app.recipes.core.shipped import Pack, sha256_hex
 from app.recipes.usecases.check import Checked, FormatNewer, check_text
+from app.recipes.usecases.contained import Contained
 
 __all__ = [
+    "DAMAGED",
     "DASHBOARDS",
+    "FINE",
+    "HIDDEN",
     "MAX_DESCRIPTION",
     "MAX_FILES",
     "MAX_ID",
@@ -79,9 +101,11 @@ __all__ = [
     "Unknown",
     "Unreadable",
     "display_name",
+    "entry_failed",
     "facts_of",
     "not_shown_words",
     "opens",
+    "parsed",
     "why_unreadable",
 ]
 
@@ -96,7 +120,7 @@ MAX_DESCRIPTION: Final = 500
 _ID: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 """B.1's id (`app.recipes.format.v3.ID_PATTERN`), matched only on a text of at most `MAX_ID` characters."""
 
-type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"]
+type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed", "failed"]
 type Source = Literal["shipped", "edited", "yours"]
 type Status = Literal["ok", "warnings", "errors", "newer"]
 type NotShownCode = Literal["DUPLICATE_ID", "ID_TOO_LONG", "NO_ID", "FILE_UNREADABLE"]
@@ -151,6 +175,8 @@ def why_unreadable(why: Unreadable, too_large: str = "it is larger than 512 KiB,
             return "its name is not valid text"
         case "changed":
             return "it changed while Finzytrack read it"
+        case "failed":
+            return "something went wrong inside Finzytrack while it read it"
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,12 +298,30 @@ def _origin(value: object) -> tuple[str, int] | None:
 
 def _text_of(value: object, key: str, limit: int) -> str | None:
     found = _field(value, key)
-    return cut(found, limit) if isinstance(found, str) else None
+    # half a character pair (`\ud800` in the JSON) is text no answer can carry (S2524)
+    return cut(found, limit).encode("utf-8", "replace").decode("utf-8") if isinstance(found, str) else None
 
 
 def _format(value: object) -> int | None:
     found = _field(value, "schemaVersion")
     return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
+def parsed(text: str) -> object:
+    """A dashboard's text parsed for its id, titles and parameters alone, or None when it is not JSON. A number nobody
+    can hold (an exponent past a Decimal's, S2514 RT2-M1; more digits than Python reads) is null: it may stand in one
+    card, and the checker says so there (S2524)."""
+
+    def number(kind: Callable[[str], object], said: str) -> object:
+        try:
+            return kind(said)
+        except (ValueError, ArithmeticError):
+            return None
+
+    try:  # never money (INV-06)
+        return json.loads(text, parse_float=partial(number, Decimal), parse_int=partial(number, int))
+    except (ValueError, RecursionError):
+        return None
 
 
 def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable:
@@ -287,10 +331,7 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return "not_utf8"
-    try:
-        value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
-    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
-        value = None
+    value = parsed(text)
     found = _field(value, "id")
     shape = canonical(data)
     return Facts(
@@ -307,11 +348,29 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
     )
 
 
-def opens(fid: str, group: Sequence[Facts]) -> Facts:
-    """Which of the files with the id `fid`, in file-name order, opens (the module's docstring, [OWN-Q2])."""
-    exact = [f for f in group if f.name == f"{fid}.json"]
-    folded = [f for f in group if f.name.casefold() == f"{fid}.json"]
-    return (exact or folded or group)[0]
+FINE: Final = 0
+UNSURE: Final = 1
+DAMAGED: Final = 2
+"""It has an error and can still be shown: a run answers its other cards."""
+HIDDEN: Final = 3
+"""Nobody can show it."""
+
+
+def opens(fid: str, group: Sequence[Facts], judge: Callable[[Facts], int]) -> Facts:
+    """Which of the files with the id `fid`, in file-name order, opens (the module's docstring): the first that is
+    `FINE`, else the first `UNSURE`, else the first `DAMAGED`, else the first; `judge` is asked in the names' order
+    until one is fine, and never of the only file."""
+    if len(group) == 1:
+        return group[0]
+    ranked = sorted(group, key=lambda f: (f.name != f"{fid}.json", f.name.casefold() != f"{fid}.json"))
+    best, found = ranked[0], HIDDEN
+    for facts in ranked:
+        judged = judge(facts)
+        if judged < found:
+            best, found = facts, judged
+        if judged == FINE:
+            break
+    return best
 
 
 def _status(counts: tuple[int, int, int], checked: bool = True) -> Status:
@@ -325,12 +384,27 @@ class Store:
     """One call's view of the dashboards (the module's docstring): the pack, the folder, the workspace's cache and the
     SQL-check children."""
 
-    def __init__(self, pack: Pack, folder: Folder, cache: Cache, children: SqlChildren | None) -> None:
+    def __init__(
+        self,
+        pack: Pack,
+        folder: Folder,
+        cache: Cache,
+        children: SqlChildren | None,
+        contained: Contained | None = None,
+    ) -> None:
+        self.contained = Contained() if contained is None else contained
         self.pack = pack
         self.folder = folder
         self.cache = cache
         self.children = children
+        self._groups: dict[str, list[Facts]] = {}
+        """The files of each id, in file-name order."""
         self._winners: dict[str, Facts] = {}
+        """The file that opens for each id asked for so far (`_winner`)."""
+        self._kept: dict[str, tuple[int, Reading]] = {}
+        """What the file that opens was judged and the check it was judged by, served with it: a second check could end
+        otherwise (`Checked.settled`)."""
+        self._version: str | None = None
         self._others: list[Entry] = []
         self._no_id: list[Facts] = []
         """Files read whose id could not be read: checked only when listed (`entries`), never for a get."""
@@ -338,7 +412,6 @@ class Store:
         self._sort()
 
     def _sort(self) -> None:
-        groups: dict[str, list[Facts]] = {}
         for entry in sorted(self.folder.names(), key=lambda e: (e.name.casefold(), e.name)):
             shown = display_name(entry.name)
             if shown != entry.name:
@@ -347,20 +420,42 @@ class Store:
             if not entry.regular:
                 self._others.append(_unreadable(entry.name, "not_a_file"))
                 continue
-            data = self.folder.read(entry.name)
-            found = data if isinstance(data, str) else facts_of(entry.name, data)
-            del data  # one file's bytes at a time (F1)
+            found = self.contained.run("file", (), partial(self._facts, entry.name), _failed)
             if isinstance(found, str):
                 self._others.append(_unreadable(entry.name, found))
                 continue
             if found.id is None:
                 self._no_id.append(found)
                 continue
-            groups.setdefault(found.id, []).append(found)
-        for fid, group in groups.items():
-            winner = opens(fid, group)
-            self._winners[fid] = winner
-            self._others.extend(_duplicate(f, fid, winner.name) for f in group if f is not winner)
+            self._groups.setdefault(found.id, []).append(found)
+
+    def _winner(self, fid: str) -> Facts:
+        """The file that opens for `fid`, an id some file has."""
+        if fid not in self._winners:
+
+            def judge(facts: Facts) -> int:
+                judged, reading = self.contained.run("file", (), partial(self._judged, fid, facts), _cannot_judge)
+                if reading is not None and (fid not in self._kept or judged < self._kept[fid][0]):
+                    self._kept[fid] = judged, reading
+                return judged
+
+            self._winners[fid] = opens(fid, self._groups[fid], judge)
+        return self._winners[fid]
+
+    def _judged(self, fid: str, facts: Facts) -> tuple[int, Reading | None]:
+        if self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts):
+            return FINE, None
+        data = self._bytes(facts)
+        reading = None if data is None else self.reading(data)
+        if reading is None or (checked := reading.checked) is None or checked.document is None or checked.frame_errors:
+            return HIDDEN, None
+        if checked.counts[0]:
+            return DAMAGED, reading
+        return FINE if checked.settled else UNSURE, reading
+
+    def _facts(self, name: str) -> Facts | Unreadable:
+        data = self.folder.read(name)  # let go on return: one file's bytes at a time (F1)
+        return data if isinstance(data, str) else facts_of(name, data)
 
     def _bytes(self, facts: Facts) -> bytes | None:
         """The file read again, or None when it changed since its facts were read (the module's docstring)."""
@@ -370,18 +465,20 @@ class Store:
     def reading(self, data: bytes, text: str | None = None) -> Reading:
         """The check of `data`, through the cache (the module's docstring)."""
         sha = sha256_hex(data)
-        key = (sha, catalog().version)
+        if self._version is None:  # worked out from the whole catalog: once for a call
+            self._version = catalog().version
+        key = (sha, self._version)
         found = self.cache.get(key)
         if isinstance(found, Reading):
             return found
         text = data.decode("utf-8") if text is None else text
         try:
-            checked: Checked | None = check_text(text, self.children)
+            checked: Checked | None = check_text(text, self.children, contained=self.contained)
         except FormatNewer:
             checked = None
         made = Reading(sha, checked)
         if checked is None or checked.settled:
-            self.cache.put(key, made, len(data))
+            self.cache.put(key, made, len(data) + (0 if checked is None else checked.kept_bytes))
         return made
 
     def _pack_facts(self, fid: str) -> Facts:
@@ -425,14 +522,14 @@ class Store:
 
     def _workspace(self, fid: str) -> Served | Entry:
         """A winner served, or its not-shown entry when it changed during the call."""
-        facts = self._winners[fid]
+        facts = self._winner(fid)
         shipped = self.pack.shipped("dashboard", fid)
         if shipped is not None and self._pristine(fid, facts):
             return self._shipped(fid, facts)
         data = self._bytes(facts)
         if data is None:
             return _unreadable(facts.name, "changed", fid)
-        reading = self.reading(data)
+        reading = self._kept[fid][1] if fid in self._kept else self.reading(data)
         version: int | None = None
         newer: int | None = None
         source: Source = "yours"
@@ -459,16 +556,16 @@ class Store:
 
     def ids(self) -> tuple[str, ...]:
         """Every id the workspace lists, in order."""
-        return tuple(sorted(set(self.pack.ids("dashboard")) | set(self._winners)))
+        return tuple(sorted(set(self.pack.ids("dashboard")) | set(self._groups)))
 
     def served(self, fid: str, *, shipped_only: bool = False) -> Served:
         """What `dashboards.get {id}` serves: the shipped version with `shipped_only`; `Unknown`, `NotShipped`."""
         if shipped_only:
             if self.pack.shipped("dashboard", fid) is None:
                 raise NotShipped(fid)
-            winner = self._winners.get(fid)
+            winner = self._winner(fid) if fid in self._groups else None
             return self._shipped(fid, winner if winner is not None and self._pristine(fid, winner) else None)
-        if fid in self._winners:
+        if fid in self._groups:
             found = self._workspace(fid)
             if isinstance(found, Served):
                 return found
@@ -482,15 +579,17 @@ class Store:
         shown: list[Entry] = []
         others = list(self._others)
         for fid in self.ids():
-            if fid not in self._winners:
-                shown.append(self._shipped(fid, None).entry)
-                continue
-            found = self._workspace(fid)
+            path = self._winner(fid).name if fid in self._groups else None
+            others.extend(_duplicate(f, fid, path or "") for f in self._groups.get(fid, ()) if f.name != path)
+            work = partial(self._shipped, fid, None) if path is None else partial(self._workspace, fid)
+            found = self.contained.run("file", (), work, partial(entry_failed, path, fid))
             if isinstance(found, Served):
                 shown.append(found.entry)
             else:
                 others.append(found)
-        others.extend(self._without_id(facts) for facts in self._no_id)
+        for facts in self._no_id:
+            work = partial(self._without_id, facts)
+            others.append(self.contained.run("file", (), work, partial(entry_failed, facts.name, None)))
         return (*shown, *sorted(others, key=lambda e: ((e.path or "").casefold(), e.path or "")))
 
     def _without_id(self, facts: Facts) -> Entry:
@@ -515,19 +614,61 @@ class Store:
             not_shown=NotShown(code, ()),
         )
 
-    def targets(self) -> dict[str, Target]:
-        """Each listed dashboard as a link target: its served version's parameters, from its facts (no check, F4)."""
-        out: dict[str, Target] = {}
-        for fid in self.ids():
-            facts = self._winners.get(fid)
-            if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
-                out[fid] = self._pack_facts(fid).target
-            else:
-                out[fid] = facts.target
-        return out
+    def targets(self, own: Mapping[str, Target] | None = None) -> Mapping[str, Target]:
+        """Each listed dashboard as a link target: its served version's parameters, from its facts (no check, F4, but
+        to choose between files of one id), worked out when a link names it; `own`, the caller's, comes before."""
+
+        def make(fid: str) -> Target:
+            return self.contained.run("file", (), partial(self._target, fid), lambda: Target(None))
+
+        return _Targets(frozenset(self.ids()), own or {}, make)
+
+    def _target(self, fid: str) -> Target:
+        facts = self._winner(fid) if fid in self._groups else None
+        if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
+            return self._pack_facts(fid).target
+        return facts.target
 
 
-def _unreadable(name: str, why: Unreadable, fid: str | None = None) -> Entry:
+class _Targets(Mapping[str, Target]):
+    """`Store.targets`: a target is worked out when a link asks for it, and once."""
+
+    def __init__(self, ids: frozenset[str], found: Mapping[str, Target], make: Callable[[str], Target]) -> None:
+        self._ids = ids | found.keys()
+        self._found = dict(found)
+        self._make = make
+
+    @override
+    def __getitem__(self, fid: str) -> Target:
+        if fid not in self._found:
+            if fid not in self._ids:
+                raise KeyError(fid)
+            self._found[fid] = self._make(fid)
+        return self._found[fid]
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        return iter(sorted(self._ids))
+
+    @override
+    def __len__(self) -> int:
+        return len(self._ids)
+
+
+def _cannot_judge() -> tuple[int, Reading | None]:
+    return HIDDEN, None
+
+
+def _failed() -> Unreadable:
+    return "failed"
+
+
+def entry_failed(path: str | None, fid: str | None) -> Entry:
+    """A dashboard our own code failed on: it is not shown."""
+    return _unreadable(path, "failed", fid)
+
+
+def _unreadable(name: str | None, why: Unreadable, fid: str | None = None) -> Entry:
     """A file that is not shown because it was not read (or changed while it was)."""
     return Entry(
         fid,
@@ -548,7 +689,7 @@ def _unreadable(name: str, why: Unreadable, fid: str | None = None) -> Entry:
 
 
 def _duplicate(facts: Facts, fid: str, winner: str) -> Entry:
-    """A file that is not shown because another file has its id (B.3's words); it is not checked."""
+    """A file that is not shown because another file has its id (B.3's words)."""
     return Entry(
         fid,
         None,

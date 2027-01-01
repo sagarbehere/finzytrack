@@ -102,6 +102,17 @@ class Previews(Protocol):
         summary: Summary | None = None,
     ) -> Previewed | DomainError: ...
 
+    def check_plan(
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
+    ) -> DomainError | None: ...
+
 
 class Applies(Protocol):
     """How the open workspace's apply saves a kept plan and tells a change's status (`app.workspaces.applies.
@@ -369,6 +380,16 @@ class WorkspaceContainer:
             summary=summary,
         )
 
+    def check_plan(
+        self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
+    ) -> DomainError | None:
+        """Plan `mutator`'s `request` on generation `generation` as `preview` does and **keep nothing** (S1074,
+        `app.transactions.propose`'s search for the transaction an engine refusal names): None when the engine plans it,
+        else its refusal. Blocking, as `preview`; `ai`: an AI caller's check takes the AI slot (S1074 fix round 3)."""
+        if self.ledger is None or self.previews is None:
+            raise NoOpenedLedger(self.key)
+        return self.previews.check_plan(self.key, self.ledger, generation, mutator, request, ai=ai)
+
     def apply(
         self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: Caller
     ) -> Applied | DomainError:
@@ -459,7 +480,8 @@ class WorkspaceContainer:
         number = generation_number(path)
         if number is not None:
             self.floors.seen(self.key, number)
-        return PinnedRead(name, info, reader, QueryRunner(path))
+        today = None if self.checks is None else self.civil_today()  # with no opened ledger there is no price_asof
+        return PinnedRead(name, info, reader, QueryRunner(path, today=today))
 
     def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread

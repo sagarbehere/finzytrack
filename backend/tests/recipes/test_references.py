@@ -52,10 +52,11 @@ def test_two_widgets_with_one_id_are_an_error_and_two_widgets_may_each_have_a_st
     assert found(doc) == []  # both widgets have a step "main": ids are per widget
 
 
-def test_a_widget_step_with_a_shared_steps_id_is_an_error() -> None:
+def test_a_widget_step_with_a_shared_steps_id_wins_in_its_widget_with_a_warning() -> None:
     doc = month()
     doc["steps"] = [dict(LEDGER_STEP)]
-    assert errors(doc) == [("DUPLICATE_ID", "/widgets/0/steps/0/id")]
+    assert errors(doc) == []
+    assert ("OWN_STEP_WINS", "/steps/0/id") in found(doc)
 
 
 def test_two_steps_and_two_params_with_one_name_are_errors() -> None:

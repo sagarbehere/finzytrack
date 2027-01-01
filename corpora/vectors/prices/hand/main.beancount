@@ -1,0 +1,61 @@
+; Synthetic. Each pair of codes is a case of its own; the comment above says what it holds.
+option "title" "Prices, by hand"
+include "more/other.beancount"
+
+; one direction: before the first, between two, after the last, the same day twice
+2020-01-10 price VTI 100.00 USD
+2020-01-20 price VTI 110.00 USD
+2020-01-20 price VTI 111.00 USD
+2020-02-10 price VTI 120.123456789012345678901234567890 USD
+
+; an old rate one way, a newer one the other way
+2019-03-01 price USD 70.00 INR
+2026-11-30 price INR 0.0118 USD
+
+; the newer of the two directions changes over time
+2020-01-01 price EUR 1.10 CHF
+2020-01-05 price CHF 0.95 EUR
+2020-01-09 price EUR 1.12 CHF
+2020-01-09 price EUR 1.13 CHF
+2020-01-13 price CHF 0.90 EUR
+2020-01-13 price CHF 0.91 EUR
+
+; both directions on one day, the inverse written first, and last
+2020-03-01 price GBP 0.012 JPY
+2020-03-01 price JPY 80 GBP
+2020-03-02 price JPY 81 GBP
+2020-03-02 price GBP 0.0125 JPY
+
+; no chain through a third currency
+2020-04-01 price AAA 2 BBB
+2020-04-01 price BBB 3 CCC
+
+; 0 and below, one direction
+2020-05-01 price OPT 5 USD
+2020-05-02 price OPT 0 USD
+2020-05-03 price OIL -37.63 USD
+2020-05-04 price NIL 0 USD
+2020-05-05 price DUD 4 USD
+2020-05-05 price DUD 0 USD
+
+; 0 in a pair written in both directions
+2020-06-01 price ONE 2 TWO
+2020-06-02 price TWO 0 ONE
+2020-06-03 price TWO 0.25 ONE
+
+; the same, the 0 in the direction with fewer prices; and after another price of its day
+2020-06-11 price TRI 2 QUA
+2020-06-12 price TRI 3 QUA
+2020-06-13 price QUA 0 TRI
+2020-06-21 price RED 2 BLU
+2020-06-22 price RED 4 BLU
+2020-06-23 price RED 5 BLU
+2020-06-24 price BLU 0.5 RED
+2020-06-24 price BLU 0 RED
+
+; a price of a currency in itself
+2020-07-01 price SELF 2 SELF
+
+; on one day across files the line number decides, not the file
+2020-08-01 price CROSS 1 USD
+2020-08-02 price LATER 2 USD

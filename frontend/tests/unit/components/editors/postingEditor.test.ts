@@ -418,15 +418,36 @@ describe('V1, V2: a kept edit reads every box whole, as the box would', () => {
     expect(commits).toEqual([])
     expect(field('Cost Date')?.getAttribute('aria-invalid')).toBe('true')
   })
-  it('RT1-5 at a press outside: zero units under @@ keep nothing, with the reason', async () => {
+})
+
+describe('S1074 fix round 2 (the owner\'s "2"): a change that reads is kept at once; the server judges it at the save', () => {
+  it('Enter keeps zero units under @@ at once (the server, not the editor, says what Beancount refuses)', async () => {
     const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
     type(field('Units'), '0')
-    outside()
+    key(field('Units'), 'Enter')
     await settle()
-    expect(commits).toEqual([])
-    expect(alert()).toBe('Units cannot be zero under a total.')
+    expect(commits[0]?.posting?.set).toEqual({ units: '0' })
+    expect(dialog()).toBeNull()
+  })
+  it('a press outside keeps the edit at once, before anything else runs (RT2-1)', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '-5')
+    outside()
+    expect(commits[0]?.posting?.set).toEqual({ units: '-5' }) // no settle: kept on the press itself
+  })
+  it('⌘F keeps the edit, then leaves the editor (RT1-4; R2-D1)', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '-5')
+    key(field('Units'), 'f', { metaKey: true })
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({ units: '-5' })
+    expect(dialog()).toBeNull()
   })
 })
 

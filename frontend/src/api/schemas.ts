@@ -1,6 +1,9 @@
 // The contract's schemas the rest of the app names (ADR-0038): only src/api reads api/generated (INV-12's layer map).
 import type { components, operations } from './generated/openapi'
 
+/** A draft step's parts by their input schema, generated from the contract (S1074, BR-56; `draft/encode.ts`). */
+export { actionShapes, scopeShapes, stepShapes, type FieldKind } from './generated/steps.gen'
+
 type Schemas = components['schemas']
 
 /** The answer of `GET /api/boot` (S0173): the app's phase, the workspace the boot was asked to open, an engine problem. */

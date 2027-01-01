@@ -3510,15 +3510,16 @@ export interface components {
         /**
          * CardOut
          * @description One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,
-         *     `error` has at least one error in `issues` (for an AI app at least in `issues_total`).
+         *     `error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in
+         *     the document's order.
          */
         CardOut: {
             frame: components["schemas"]["FrameOut"] | null;
             help: components["schemas"]["HelpOut"] | null;
             /** Id */
-            id: string & {
+            id: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
             /** Issues */
             issues: components["schemas"]["RecipeIssue"][];
             /** Issues Total */
@@ -3533,8 +3534,8 @@ export interface components {
         };
         /**
          * CardParams
-         * @description The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
-         *     SQL did not pass the check): run that card again on every change.
+         * @description The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a
+         *     step whose SQL did not pass the check): run that card again on every change.
          */
         CardParams: {
             /** Params */
@@ -4398,7 +4399,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT" | "RUN_DEADLINE" | "INTERNAL" | "NOT_THERE" | "OWN_STEP_WINS" | "NOT_ADDITIVE" | "UNKNOWN_LEFT_OUT";
         /** @enum {string} */
         ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
         /**
@@ -6357,7 +6358,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["ParamUnknownError"] | components["schemas"]["AnswerTooLargeError"] | components["schemas"]["RunDeadlineError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["DraftFieldReadOnlyError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["PadFillsUnknownError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["AnswerTooLargeError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["DraftFieldReadOnlyError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["TransactionNotReadError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -6608,8 +6609,14 @@ export interface components {
         };
         /** FrameColumn */
         FrameColumn: {
+            /** Additive */
+            additive: boolean;
             /** Currency Column */
             currency_column: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Day Column */
+            day_column: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Name */
@@ -6620,18 +6627,21 @@ export interface components {
         };
         /**
          * FrameOut
-         * @description What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.
+         * @description What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s
+         *     table is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each
+         *     total, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.
          */
         FrameOut: {
             /** Columns */
             columns: components["schemas"]["FrameColumn"][];
+            pivot: components["schemas"]["PivotOut"] | null;
             /** Rows */
             rows: (string | boolean | null)[][];
             /**
              * Shape
              * @enum {string}
              */
-            shape: "rows" | "row" | "scalar";
+            shape: "rows" | "row" | "scalar" | "pivot";
             /** Truncated */
             truncated: boolean;
         };
@@ -6776,8 +6786,24 @@ export interface components {
             /** Key Digest */
             key_digest: string;
         };
+        /**
+         * HelpLine
+         * @description One line of a card, its sign turned.
+         */
+        HelpLine: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Currency */
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** HelpOut */
         HelpOut: {
+            /** Lines Negated */
+            lines_negated: components["schemas"]["HelpLine"][] | null;
             /** Template */
             template: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -7692,7 +7718,7 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Unreadable */
-            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed") | null;
+            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed" | "failed") | null;
             /** Version */
             version: number | null;
         };
@@ -8737,6 +8763,37 @@ export interface components {
                 readonly __ftBrand: 'Money';
             }) | null;
         };
+        /** PadFillsUnknownError */
+        PadFillsUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "PAD_FILLS_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * PadNotOfferedDetails
          * @description Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a
@@ -8890,37 +8947,6 @@ export interface components {
             /** Total */
             total: number | null;
         };
-        /** ParamUnknownError */
-        ParamUnknownError: {
-            /**
-             * Class
-             * @constant
-             */
-            class: "not_found";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            code: "PARAM_UNKNOWN";
-            /** Correlation Id */
-            correlation_id: string;
-            /** Data Safe */
-            data_safe: boolean;
-            /** Details */
-            details: null;
-            /** Issues */
-            issues: components["schemas"]["Issue"][];
-            /** Message */
-            message: string;
-            /** Next Step */
-            next_step: string;
-            /** Outcome */
-            outcome: null;
-            /** Retry After Ms */
-            retry_after_ms: number | null;
-            /** Retryable */
-            retryable: boolean;
-        };
         /** ParseFile */
         ParseFile: {
             /**
@@ -9006,6 +9032,60 @@ export interface components {
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
         PerHour: number;
+        /** PivotCell */
+        PivotCell: {
+            /** Column */
+            column: number;
+            /** Value */
+            value: string | boolean | null;
+        };
+        /** PivotColumn */
+        PivotColumn: {
+            /** First Day */
+            first_day: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Key */
+            key: string | boolean | null;
+            /** Label */
+            label: string | boolean | null;
+            /** Last Day */
+            last_day: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+        };
+        /**
+         * PivotLine
+         * @description A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.
+         */
+        PivotLine: {
+            /** Cells */
+            cells: components["schemas"]["PivotCell"][];
+            /** Currency */
+            currency: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Key */
+            key: string | boolean | null;
+            /** Total */
+            total: string | boolean | null;
+        };
+        /**
+         * PivotOut
+         * @description A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.
+         */
+        PivotOut: {
+            /** Column Totals */
+            column_totals: boolean;
+            /** Columns */
+            columns: components["schemas"]["PivotColumn"][];
+            /** Row Totals */
+            row_totals: boolean;
+            /** Rows */
+            rows: components["schemas"]["PivotLine"][];
+            /** Totals */
+            totals: components["schemas"]["PivotLine"][];
+        };
         /** PlanAlreadyConfirmedError */
         PlanAlreadyConfirmedError: {
             /**
@@ -10628,37 +10708,6 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** RunDeadlineError */
-        RunDeadlineError: {
-            /**
-             * Class
-             * @constant
-             */
-            class: "invalid";
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            code: "RUN_DEADLINE";
-            /** Correlation Id */
-            correlation_id: string;
-            /** Data Safe */
-            data_safe: boolean;
-            /** Details */
-            details: null;
-            /** Issues */
-            issues: components["schemas"]["Issue"][];
-            /** Message */
-            message: string;
-            /** Next Step */
-            next_step: string;
-            /** Outcome */
-            outcome: null;
-            /** Retry After Ms */
-            retry_after_ms: number | null;
-            /** Retryable */
-            retryable: boolean;
-        };
         /**
          * RunInput
          * @description The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run
@@ -12123,7 +12172,7 @@ export interface components {
              */
             status: "ok" | "errors";
             /** Unreadable */
-            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed") | null;
+            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed" | "failed") | null;
             /** Version */
             version: number | null;
         };
@@ -12463,6 +12512,22 @@ export interface components {
             unbalanced: components["schemas"]["Unbalanced"][] | null;
         };
         /**
+         * TransactionDetails
+         * @description The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference (as the
+         *     mirror holds it), and its date, payee (None: no payee) and narration as the change's steps leave them (fix round 4,
+         *     RT4-1: as the window draws the row), ledger text; so the window names it with no draft of its own at hand (after a
+         *     reload too).
+         */
+        TransactionDetails: {
+            /** Date */
+            date: string;
+            /** Narration */
+            narration: string;
+            /** Payee */
+            payee: string | null;
+            target: components["schemas"]["TargetRef"];
+        };
+        /**
          * TransactionFilters
          * @description The filters of shared-layer §5; each selects whole transactions, and they combine with AND.
          */
@@ -12521,6 +12586,36 @@ export interface components {
              * @description true: only the transactions Beancount reports as not balancing (true only).
              */
             unbalanced?: true | null;
+        };
+        /** TransactionNotReadError */
+        TransactionNotReadError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TRANSACTION_NOT_READ";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TransactionDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * TransactionTotals
@@ -12788,7 +12883,8 @@ export interface components {
         /**
          * ValidateOutput
          * @description The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,
-         *     as JSON text, when its shape is right (`null` when it is not, or did not parse).
+         *     as JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or
+         *     parameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole.
          */
         ValidateOutput: {
             /** Document */

@@ -876,8 +876,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # pad date, account, source and commodity, all wrapped; S1516: the line ids of IMPORT_LINE_UNKNOWN and
     # SEVERAL_CATEGORIES (ours); S1520: CURRENCY_UNKNOWN's account, wrapped; S2514: RECIPE_INVALID's issues, wrapped;
     # S2006 fix round 2: PAD_AMBIGUOUS's pad date, account and source, all wrapped; S1526: DRAFT_FIELD_READ_ONLY's
-    # line id (ours)
-    assert seen == 76  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
+    # line id (ours); S1074 fix round 3: TRANSACTION_NOT_READ's transaction (its id, content hash, date and narration;
+    # its payee when it has one: ledger text, wrapped)
+    assert seen == 80  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
     # three (S1516, S1520) and lane/dashboards' one (S2514); S2006: three; S1526: one (S1072: 72 + 3 + 1)
 
 

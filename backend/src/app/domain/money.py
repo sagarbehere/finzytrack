@@ -11,6 +11,7 @@
   Built-in `sum` of `Decimal`s adds in the thread's context, Python's default of 28 digits, and rounds silently (S1503,
   the broad review's E-6: `-Decimal('1234567890123456789012345678.91')` is `-1234567890123456789012345679`);
   `scripts/check_money_dates.py` refuses it with a `Decimal` start.
+- `is_amount(text)` says whether a text is a number in that notation, as the mirror writes the ledger's.
 - `negated(d)` turns a sign exactly (`copy_negate`, exact at any length; unary minus rounds to the context), a zero
   staying a zero without a sign.
 - `MAX_AMOUNT_DIGITS` is the most digits an amount may have (64): what the engine's mirror sums exactly (its exact
@@ -25,15 +26,27 @@ from collections.abc import Iterable
 from decimal import Decimal
 from typing import Final
 
-__all__ = ["MAX_AMOUNT_DIGITS", "PLAIN_NOTATION", "exact_context", "exact_sum", "negated", "plain"]
+__all__ = ["MAX_AMOUNT_DIGITS", "PLAIN_NOTATION", "exact_context", "exact_sum", "is_amount", "negated", "plain"]
 
 MAX_AMOUNT_DIGITS: Final = 64
 """The most digits an amount may have (module docstring)."""
+
+MAX_AMOUNT: Final = 128
+"""The characters of a number `is_amount` takes: twice the digits an amount may have, for a sum of them."""
 
 PLAIN_NOTATION: Final = r"^-?[0-9]+(\.[0-9]+)?$"
 """The wire's plain notation of a number (`-?digits[.digits]`: no exponent, no grouping, no digit cap), the shape
 `plain` writes; one definition for the operations' amount inputs (`app.ops.fields.AmountInput`) and the activity
 trail's records (`app.platform.trail`, S0238 round 2, R2-3). It reads no number: the sums use `Decimal`."""
+
+
+def is_amount(text: str) -> bool:
+    """Whether `text` is a number in the wire's plain notation, as the ledger's amounts are. Judged
+    on the text: a number made of `1E+1000000000` would be written out as a billion digits (S2514 RT-H1)."""
+    if len(text) > MAX_AMOUNT:
+        return False
+    whole, point, part = text.removeprefix("-").partition(".")
+    return all(digits.isascii() and digits.isdigit() for digits in ((whole, part) if point else (whole,)))
 
 
 def exact_context() -> decimal.Context:

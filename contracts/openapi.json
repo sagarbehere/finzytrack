@@ -5347,7 +5347,7 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
+        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in\nthe document's order.",
         "properties": {
           "frame": {
             "anyOf": [
@@ -5370,9 +5370,16 @@
             ]
           },
           "id": {
-            "title": "Id",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "issues": {
             "items": {
@@ -5415,7 +5422,7 @@
         "type": "object"
       },
       "CardParams": {
-        "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
+        "description": "The dashboard's parameters one card (`widget`, its id) reads or inherits; `params` null when nobody can say (a\nstep whose SQL did not pass the check): run that card again on every change.",
         "properties": {
           "params": {
             "anyOf": [
@@ -7633,7 +7640,16 @@
           "RUN_TIMEOUT",
           "ROWS_CAPPED",
           "LEDGER_ERRORS",
-          "STALE"
+          "STALE",
+          "SCHEDULED_INCLUDED",
+          "FUTURE_EXCLUDED",
+          "CLOSED_LEFT_OUT",
+          "RUN_DEADLINE",
+          "INTERNAL",
+          "NOT_THERE",
+          "OWN_STEP_WINS",
+          "NOT_ADDITIVE",
+          "UNKNOWN_LEFT_OUT"
         ],
         "title": "Code",
         "type": "string"
@@ -12827,8 +12843,8 @@
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_AMBIGUOUS": "#/components/schemas/PadAmbiguousError",
+                "PAD_FILLS_UNKNOWN": "#/components/schemas/PadFillsUnknownError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
-                "PARAM_UNKNOWN": "#/components/schemas/ParamUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
@@ -12847,7 +12863,6 @@
                 "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
                 "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "RUN_BUSY": "#/components/schemas/RunBusyError",
-                "RUN_DEADLINE": "#/components/schemas/RunDeadlineError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_STALE": "#/components/schemas/SessionStaleError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
@@ -12871,6 +12886,7 @@
                 "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
+                "TRANSACTION_NOT_READ": "#/components/schemas/TransactionNotReadError",
                 "UNDO_ORDER_UNKNOWN": "#/components/schemas/UndoOrderUnknownError",
                 "UNDO_TOO_LARGE": "#/components/schemas/UndoTooLargeError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
@@ -12950,6 +12966,9 @@
               },
               {
                 "$ref": "#/components/schemas/PadAmbiguousError"
+              },
+              {
+                "$ref": "#/components/schemas/PadFillsUnknownError"
               },
               {
                 "$ref": "#/components/schemas/CheckDoesNotAgreeError"
@@ -13114,13 +13133,7 @@
                 "$ref": "#/components/schemas/WidgetUnknownError"
               },
               {
-                "$ref": "#/components/schemas/ParamUnknownError"
-              },
-              {
                 "$ref": "#/components/schemas/AnswerTooLargeError"
-              },
-              {
-                "$ref": "#/components/schemas/RunDeadlineError"
               },
               {
                 "$ref": "#/components/schemas/RunBusyError"
@@ -13229,6 +13242,9 @@
               },
               {
                 "$ref": "#/components/schemas/TargetNotEditableError"
+              },
+              {
+                "$ref": "#/components/schemas/TransactionNotReadError"
               },
               {
                 "$ref": "#/components/schemas/IdentityKeyError"
@@ -14097,6 +14113,10 @@
       },
       "FrameColumn": {
         "properties": {
+          "additive": {
+            "title": "Additive",
+            "type": "boolean"
+          },
           "currency_column": {
             "anyOf": [
               {
@@ -14108,6 +14128,18 @@
               }
             ],
             "title": "Currency Column"
+          },
+          "day_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Column"
           },
           "name": {
             "title": "Name",
@@ -14128,13 +14160,15 @@
         "required": [
           "name",
           "type",
-          "currency_column"
+          "currency_column",
+          "day_column",
+          "additive"
         ],
         "title": "FrameColumn",
         "type": "object"
       },
       "FrameOut": {
-        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row. A `pivot`'s\ntable is in `pivot`, its `rows` empty; for an AI app `pivot` is null and `rows` has a row for each cell and each\ntotal, `totalOf` saying which: null for a cell, `row`, `column` or `all` for a total.",
         "properties": {
           "columns": {
             "items": {
@@ -14142,6 +14176,16 @@
             },
             "title": "Columns",
             "type": "array"
+          },
+          "pivot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PivotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rows": {
             "items": {
@@ -14168,7 +14212,8 @@
             "enum": [
               "rows",
               "row",
-              "scalar"
+              "scalar",
+              "pivot"
             ],
             "title": "Shape",
             "type": "string"
@@ -14181,6 +14226,7 @@
         "required": [
           "shape",
           "columns",
+          "pivot",
           "rows",
           "truncated"
         ],
@@ -14526,8 +14572,43 @@
         "title": "HeldTargetAnswer",
         "type": "object"
       },
+      "HelpLine": {
+        "description": "One line of a card, its sign turned.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "HelpLine",
+        "type": "object"
+      },
       "HelpOut": {
         "properties": {
+          "lines_negated": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HelpLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines Negated"
+          },
           "template": {
             "title": "Template",
             "type": "string",
@@ -14535,7 +14616,8 @@
           }
         },
         "required": [
-          "template"
+          "template",
+          "lines_negated"
         ],
         "title": "HelpOut",
         "type": "object"
@@ -16816,7 +16898,8 @@
                   "unreadable",
                   "not_utf8",
                   "bad_name",
-                  "changed"
+                  "changed",
+                  "failed"
                 ],
                 "type": "string"
               },
@@ -19531,6 +19614,81 @@
         "title": "PadFill",
         "type": "object"
       },
+      "PadFillsUnknownError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAD_FILLS_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "PadFillsUnknownError",
+        "type": "object"
+      },
       "PadNotOfferedDetails": {
         "description": "Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a\npad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows\na security; `checks_security`: the check names one (owner, 2026-12-16: \"Refuse Pad for a security\");\n`pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today\n(owner, 2026-12-16: \"Ask Beancount, then refuse/advise\"; a pad fills the next failing check of every commodity on\nthe account and the accounts under it).",
         "properties": {
@@ -20109,81 +20267,6 @@
         "title": "Page[TransactionBlock]",
         "type": "object"
       },
-      "ParamUnknownError": {
-        "properties": {
-          "class": {
-            "const": "not_found",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "PARAM_UNKNOWN",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "title": "Details",
-            "type": "null"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "null"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id",
-          "outcome"
-        ],
-        "title": "ParamUnknownError",
-        "type": "object"
-      },
       "ParseFile": {
         "additionalProperties": false,
         "properties": {
@@ -20398,6 +20481,206 @@
         "maximum": 1000.0,
         "minimum": 1.0,
         "type": "integer"
+      },
+      "PivotCell": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "column",
+          "value"
+        ],
+        "title": "PivotCell",
+        "type": "object"
+      },
+      "PivotColumn": {
+        "properties": {
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "x-ft-untrusted-cells": true
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "x-ft-untrusted-cells": true
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "first_day",
+          "last_day"
+        ],
+        "title": "PivotColumn",
+        "type": "object"
+      },
+      "PivotLine": {
+        "description": "A row of the table in one currency; in `totals`, the columns' totals of one currency, `key` null.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PivotCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key",
+            "x-ft-untrusted-cells": true
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "key",
+          "currency",
+          "cells",
+          "total"
+        ],
+        "title": "PivotLine",
+        "type": "object"
+      },
+      "PivotOut": {
+        "description": "A pivot as the window draws it: every total is here, for each currency its own, so nothing is added there.",
+        "properties": {
+          "column_totals": {
+            "title": "Column Totals",
+            "type": "boolean"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PivotColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_totals": {
+            "title": "Row Totals",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PivotLine"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/PivotLine"
+            },
+            "title": "Totals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "totals",
+          "row_totals",
+          "column_totals"
+        ],
+        "title": "PivotOut",
+        "type": "object"
       },
       "PlanAlreadyConfirmedError": {
         "properties": {
@@ -24792,81 +25075,6 @@
         "title": "RunBusyError",
         "type": "object"
       },
-      "RunDeadlineError": {
-        "properties": {
-          "class": {
-            "const": "invalid",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "RUN_DEADLINE",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "title": "Details",
-            "type": "null"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "null"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id",
-          "outcome"
-        ],
-        "title": "RunDeadlineError",
-        "type": "object"
-      },
       "RunInput": {
         "additionalProperties": false,
         "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
@@ -28726,7 +28934,8 @@
                   "unreadable",
                   "not_utf8",
                   "bad_name",
-                  "changed"
+                  "changed",
+                  "failed"
                 ],
                 "type": "string"
               },
@@ -29637,6 +29846,41 @@
         "title": "TransactionDetail",
         "type": "object"
       },
+      "TransactionDetails": {
+        "description": "The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference (as the\nmirror holds it), and its date, payee (None: no payee) and narration as the change's steps leave them (fix round 4,\nRT4-1: as the window draws the row), ledger text; so the window names it with no draft of its own at hand (after a\nreload too).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TargetRef"
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "payee",
+          "narration"
+        ],
+        "title": "TransactionDetails",
+        "type": "object"
+      },
       "TransactionFilters": {
         "additionalProperties": false,
         "description": "The filters of shared-layer §5; each selects whole transactions, and they combine with AND.",
@@ -29926,6 +30170,80 @@
           }
         },
         "title": "TransactionFilters",
+        "type": "object"
+      },
+      "TransactionNotReadError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRANSACTION_NOT_READ",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TransactionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "TransactionNotReadError",
         "type": "object"
       },
       "TransactionTotals": {
@@ -30570,7 +30888,7 @@
         "type": "object"
       },
       "ValidateOutput": {
-        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or\nparameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole.",
         "properties": {
           "document": {
             "anyOf": [

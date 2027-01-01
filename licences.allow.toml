@@ -115,6 +115,16 @@ version = "1.13.0"
 spdx = "MIT"
 source = "anthropic-1.13.0.dist-info/licenses/LICENSE (MIT text, 'Copyright 2023 Anthropic, PBC.'); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); the Llm adapter's Anthropic SDK since S1507; read 2026-12-20"
 
+[mapping.httpx]
+version = "0.28.1"
+spdx = "BSD-3-Clause"
+source = "httpx-0.28.1.dist-info/licenses/LICENSE.md (3-clause BSD text, 'Copyright © 2019, Encode OSS Ltd'); METADATA License: BSD-3-Clause (pip-licenses reports the classifier name 'BSD License'); the Http port's adapter since S3008; read 2026-12-31"
+
+[mapping.certifi]
+version = "2026.7.22"
+spdx = "MPL-2.0"
+source = "certifi-2026.7.22.dist-info/licenses/LICENSE (the Mozilla Public License 2.0 notice, for Mozilla's list of root certificates); METADATA License: MPL-2.0 (pip-licenses reports the classifier name 'Mozilla Public License 2.0 (MPL 2.0)'); required by httpx since S3008; read 2026-12-31"
+
 [mapping.docstring-parser]
 version = "0.18.0"
 spdx = "MIT"

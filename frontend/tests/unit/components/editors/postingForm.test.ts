@@ -373,63 +373,44 @@ describe('RT1-2: a label written empty ("") is kept as written', () => {
   })
 })
 
-describe('RT1-5: what Beancount or the engine would refuse is refused here, with one line', () => {
+describe("S1074 (BL-1178, OQ-1 C): what Beancount or the engine would refuse is the server's to say", () => {
+  // RT1-5's and A9's rules moved to the server, which the editor asks at a kept edit (`usePostingEditor`): the form
+  // sends each of these as the step it is, never refused here
   const f = facts([SALE, CASH])
   const form = formOf(f)
-  it('a negative price, @@ or @', () => {
+  const per = facts([
+    row({
+      amount: m('10'),
+      cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: null },
+    }),
+  ])
+  it('must not pass: a negative price, zero units under @@, units left out under @@ refused here', () => {
     expect(changeOf(f, { ...form, price: { ...form.price, amount: m('-2300.00') } })).toEqual({
+      kind: 'change',
+      change: {
+        kind: 'posting',
+        source_index: 0,
+        set: { price: { form: '@@', number: '-2300.00', currency: 'USD' } },
+        clear: [],
+      },
+    })
+    expect(changeOf(f, { ...form, units: m('0') })).toMatchObject({ kind: 'change', change: { set: { units: '0' } } })
+    expect(changeOf(f, { ...form, units: null })).toMatchObject({ kind: 'change', change: { clear: ['units'] } })
+  })
+  it('must not pass: a total cost with no amount, zero units with a cost, a negative cost refused here', () => {
+    expect(changeOf(f, { ...form, cost: { ...form.cost, form: '{{}}', amount: null } }).kind).toBe('change')
+    expect(changeOf(per, { ...formOf(per), units: m('0') }).kind).toBe('change')
+    const c = formOf(per)
+    expect(changeOf(per, { ...c, cost: { ...c.cost, amount: m('-210.00') } })).toMatchObject({
+      kind: 'change',
+      change: { set: { cost: { form: '{}', per: '-210.00' } } },
+    })
+  })
+  it("the form's own refusals stay: what a step cannot be built without (a price's amount, the units' commodity)", () => {
+    expect(changeOf(f, { ...form, price: { ...form.price, amount: null } })).toMatchObject({
       kind: 'refused',
       part: 'price',
-      message: 'A price cannot be negative.',
     })
-    expect(changeOf(f, { ...form, price: { form: '@', amount: m('-1'), currency: 'USD' } })).toMatchObject({
-      kind: 'refused',
-      part: 'price',
-    })
-  })
-  it('zero units under @@ or a cost total; units left out under @@', () => {
-    expect(changeOf(f, { ...form, units: m('0') })).toEqual({
-      kind: 'refused',
-      part: 'units',
-      message: 'Units cannot be zero under a total.',
-    })
-    expect(changeOf(f, { ...form, units: null })).toEqual({
-      kind: 'refused',
-      part: 'units',
-      message: 'Fill in the units: a total needs them.',
-    })
-    const total = facts([
-      row({
-        amount: m('10'),
-        cost_written: { form: '{{}}', per: null, total: m('2100.00'), commodity: 'USD', date: null, label: null },
-      }),
-    ])
-    expect(changeOf(total, { ...formOf(total), units: m('0.00') })).toMatchObject({ kind: 'refused', part: 'units' })
-  })
-  it('a total cost with no amount', () => {
-    expect(changeOf(f, { ...form, cost: { ...form.cost, form: '{{}}', amount: null } })).toEqual({
-      kind: 'refused',
-      part: 'cost',
-      message: 'A total cost needs an amount.',
-    })
-  })
-  it('near misses pass: zero units under a per-unit price, units left out under a per-unit cost', () => {
-    const at = facts([
-      row({
-        amount: m('100.00'),
-        commodity: 'EUR',
-        price_written: { form: '@', amount: m('1.08') },
-        price_commodity: 'USD',
-      }),
-    ])
-    expect(changeOf(at, { ...formOf(at), units: m('0') }).kind).toBe('change')
-    const per = facts([
-      row({
-        amount: m('10'),
-        cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: null },
-      }),
-    ])
-    expect(changeOf(per, { ...formOf(per), units: null }).kind).toBe('change')
   })
 })
 
@@ -508,59 +489,6 @@ describe('the booked "auto" cost: six decimals at most, marked ≈ when rounded 
 })
 
 // --- fix round 2 (verifier round 2, head 9a5df53c) --------------------------------------------------------------------
-
-describe("A9: what Beancount's booking refuses under a cost", () => {
-  const per = facts([
-    row({
-      amount: m('10'),
-      cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: null },
-    }),
-  ])
-  it('zero units with a cost ("Amount is zero")', () => {
-    expect(changeOf(per, { ...formOf(per), units: m('0') })).toEqual({
-      kind: 'refused',
-      part: 'units',
-      message: 'Units cannot be zero with a cost.',
-    })
-  })
-  it('a negative cost of one unit ("Cost is negative"), written per unit or as a total', () => {
-    const form = formOf(per)
-    expect(changeOf(per, { ...form, cost: { ...form.cost, amount: m('-210.00') } })).toEqual({
-      kind: 'refused',
-      part: 'cost',
-      message: 'A cost cannot be negative.',
-    })
-    expect(changeOf(per, { ...form, cost: { ...form.cost, form: '{{}}', amount: m('-2100.00') } })).toMatchObject({
-      kind: 'refused',
-      part: 'cost',
-    })
-  })
-  it('M4: zero units under {per # total} is refused as under a total', () => {
-    const compound = facts([
-      row({
-        amount: m('10'),
-        cost_written: { form: '{}', per: m('502.12'), total: m('9.95'), commodity: 'USD', date: null, label: null },
-      }),
-    ])
-    expect(changeOf(compound, { ...formOf(compound), units: m('0') })).toEqual({
-      kind: 'refused',
-      part: 'units',
-      message: 'Units cannot be zero under a total.',
-    })
-    expect(changeOf(compound, { ...formOf(compound), units: null })).toMatchObject({ kind: 'refused', part: 'units' })
-  })
-  it("near misses pass: a cost of zero is Beancount's to judge; a {per # total} whose sum stays positive", () => {
-    const form = formOf(per)
-    expect(changeOf(per, { ...form, cost: { ...form.cost, amount: m('0.00') } }).kind).toBe('change')
-    const compound = facts([
-      row({
-        amount: m('10'),
-        cost_written: { form: '{}', per: m('502.12'), total: m('-9.95'), commodity: 'USD', date: null, label: null },
-      }),
-    ])
-    expect(changeOf(compound, { ...formOf(compound), units: m('5') }).kind).toBe('change')
-  })
-})
 
 describe('A10: "≈" only when the rounding changed a digit', () => {
   it('a booked 100.00000000 reads 100, with no ≈; 333.333…3 keeps its ≈', () => {

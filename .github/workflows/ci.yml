@@ -77,7 +77,7 @@ jobs:
         run: python3 scripts/check_cargo_age.py
   backend:
     # The main sidecar (S0006; ARCHITECTURE.md §2, §10; ADR-0054): format, lint, strict types, import
-    # contracts, declared dependencies, tests (incl. the architecture tests: no Beancount in this environment).
+    # contracts, declared dependencies. Its tests are `backend-tests`.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -106,6 +106,44 @@ jobs:
         run: .venv/bin/lint-imports
       - name: declared dependencies
         run: .venv/bin/deptry src
+  backend-tests:
+    # The main sidecar's tests on Linux (incl. the architecture tests: no Beancount in this environment), in shards on
+    # separate runners (S2529). As one step of `backend` they took 43 to 56 minutes of the job's 60 (18,800 tests then;
+    # `gh run view 52982584800`, `gh run view 52937649352`), and one run was cut at the backstop at 92% (lane/import at a97c0fd6). The
+    # split is by the Windows shards' serial minutes at 89a0e729, about 66, 64, 90 and 57 of 277; each shard also has
+    # xdist's workers. `rest` runs every folder the others do not name (`scripts/tests/test_ci_workflows.py` holds the
+    # split: each test file runs once). Add a shard when a shard nears 25 minutes; the 60-minute backstop stays.
+    name: backend-tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: importing
+            paths: tests/importing tests/query tests/platform
+          - shard: recipes
+            paths: tests/recipes tests/mcp
+          - shard: transactions
+            paths: tests/transactions tests/changes tests/api
+          - shard: rest
+            paths: tests --ignore=tests/importing --ignore=tests/query --ignore=tests/platform --ignore=tests/recipes --ignore=tests/mcp --ignore=tests/transactions --ignore=tests/changes --ignore=tests/api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          # The demo pins are checked against their git history (tests/content/test_demo_pins.py; S0032).
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: python3 -m pip install uv==0.13.0
+      - name: Environment from the lockfile (Python from .python-version)
+        run: uv sync --locked
       - name: Engine environment (the engine client tests spawn the real engine; S0035)
         run: uv sync --locked --directory ../engine
       - name: tests
@@ -116,7 +154,7 @@ jobs:
         # (S1061; its share and scratch drives are fixed letters no run has tried in parallel).
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
-        run: .venv/bin/pytest -q -n auto --dist loadgroup
+        run: .venv/bin/pytest -q --durations=25 -n auto --dist loadgroup ${{ matrix.paths }}
   engine:
     # The ledger engine, its own process and environment (S0035; ADR-0054; ARCHITECTURE.md §2.0, §10): format,
     # lint, strict types, tests (incl. the architecture test, which runs scripts/check_engine_boundary.py over
@@ -305,6 +343,12 @@ jobs:
     # importing about 16.3 and importing-operations about 17.4.
     # S2523: mcp-recipes split in two, as it took 27.5 minutes on lane/dashboards at 0038bc6a (tests: mcp 9.1, recipes 16.8).
     # S1072 (the merge of both): fourteen, S1526's thirteen with mcp-recipes split in two.
+    # S2522: the ledger step's tests add about 4.5 to `recipes` (expected 21.3, by their share of its time on Linux).
+    # S2524: `test_contained.py` and `test_contained_named.py` run some 600 dashboards (about 7 minutes of one Linux
+    # CPU), so they have a shard of their own.
+    # S2529: `recipes-contained` split in two, as it took 31 minutes at 89a0e729, and `api-callers` (its file, and the
+    # architecture tests), as it took 34 at a97c0fd6.
+    # S2525: `recipes` split in two, as it took 24.4 minutes at 63b20189 (tests: 23.3; the run's and the store's files 11.3).
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
@@ -335,11 +379,19 @@ jobs:
           - shard: mcp
             paths: tests/mcp
           - shard: recipes
-            paths: tests/recipes
+            paths: tests/recipes --ignore=tests/recipes/test_contained.py --ignore=tests/recipes/test_contained_named.py --ignore=tests/recipes/test_run.py --ignore=tests/recipes/test_run_agents.py --ignore=tests/recipes/test_run_operation.py --ignore=tests/recipes/test_run_bounds.py --ignore=tests/recipes/test_run_left.py --ignore=tests/recipes/test_store.py
+          - shard: recipes-run
+            paths: tests/recipes/test_run.py tests/recipes/test_run_agents.py tests/recipes/test_run_operation.py tests/recipes/test_run_bounds.py tests/recipes/test_run_left.py tests/recipes/test_store.py
+          - shard: recipes-contained
+            paths: tests/recipes/test_contained.py
+          - shard: recipes-contained-named
+            paths: tests/recipes/test_contained_named.py
           - shard: transactions-list
             paths: tests/transactions/test_transactions_list.py tests/workspaces tests/metadata
           - shard: api-callers
-            paths: tests/api/test_callers.py tests/architecture
+            paths: tests/api/test_callers.py
+          - shard: architecture
+            paths: tests/architecture
           - shard: large-files
             paths: tests/accounts/test_reconcile_status.py tests/changes/test_apply_operation.py tests/mirror
           - shard: rest

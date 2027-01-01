@@ -74,5 +74,10 @@
 - Tests first: 9 new cases failed on 5d8adef9's code (V-1, V-2); V-3's pass there, as they close a gap in the tests.
 - Mutants on the changed lines: 4 (`anchor_facts` reading an empty value as any; the key's text; the text inside a mapping; the warning's text); all killed.
 
+## The merge of `next` (19d9b43a, S1077) at the landing
+- It holds lane/import 8dd64640 already, so it brings S1070, S1074 and S1076, EP-33 and the other lanes' work.
+- One conflict, the roadmap's §1: `next`'s row as `next` wrote it, the lane's as the lane wrote it, with this slice; the history below is `next`'s. The generated files are what their generators give from the merged tree.
+- `next` adds no operation: the strict-input test reads the same 31 stages and proposes and finds the same twelve names. No new read of an `open`'s currencies beside `mirror/opens.py`.
+
 ## Retro
-- Build about 75 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: none.
+- Build 75 min, fix 25 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: none. Process checks: check_invariants 1 catch / 0 false positive, test_globals 1 catch / 0 false positive.

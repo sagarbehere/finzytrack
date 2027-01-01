@@ -14,7 +14,9 @@ include_external_packages = True
 [importlinter:contract:kernel-layers]
 # S0228 (shared-layer §2.2): main → api → mcp → slices → builders (S2006, shared-layer §7.1) → ops → boot → workspaces → categorizer → mirror → platform →
 # domain (`categorizer`: S1514, below the slices that call it and the container that will hold its model); the
-# slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
+# slices on one line are independent of each other (`|`), and a slice joins that line with its first operation
+# (`prices`: S3008, clients only, so a layer of its own until I-investments P6 brings its operations).
+# S2522 (B-core B.4, ADR-0077): `app.measures` sits between the slices, which call it, and `ops`; it imports none.
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
 layers =
@@ -22,10 +24,11 @@ layers =
     app.api
     app.mcp
     app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes | app.investments
-    app.builders
+    app.builders | app.measures
     app.ops
     app.boot
     app.workspaces
+    app.prices
     app.categorizer
     app.mirror
     app.platform
@@ -65,6 +68,7 @@ source_modules =
     app.categorizer.core
     app.importing.core
     app.importing.email.core
+    app.prices.core
     app.recipes.core
 forbidden_modules =
     fastapi
@@ -152,6 +156,55 @@ ignore_imports =
     app.platform.adapters.llm -> openai
     app.platform.adapters.llm -> anthropic
     app.platform.adapters.llm -> httpx2
+
+[importlinter:contract:http-in-one-adapter]
+# S3008 round 1 (ARCHITECTURE.md §2.4 rule 9): the Http port's library and the parts it brings, only in its adapter,
+# which holds what is sent and the caps.
+name = httpx only in the Http adapter (ARCHITECTURE.md §2.4 rule 9)
+type = forbidden
+source_modules =
+    app
+forbidden_modules =
+    httpx
+    httpcore
+    certifi
+ignore_imports =
+    app.platform.adapters.http -> httpx
+
+[importlinter:contract:http-adapter-from-main]
+name = The Http adapter only from the composition root (ARCHITECTURE.md §2.4 rule 9)
+type = protected
+protected_modules =
+    app.platform.adapters.http
+allowed_importers =
+    app.main
+
+[importlinter:contract:prices-not-from-the-edge]
+# Until I-investments P6 puts `app.prices` on the slices' line, whose list `edge-reads-the-registry` holds: the
+# look-ups send data out under a consent only an operation can hold.
+name = The edge never reaches the price clients (ARCHITECTURE.md §2.4 rule 9)
+type = forbidden
+source_modules =
+    app.api
+    app.mcp
+forbidden_modules =
+    app.prices
+
+[importlinter:contract:sockets-where-they-are]
+# The standard library's ways out: a new user is a new edge here, seen in review (`urllib.request` is ruff's ban:
+# a contract sees only `urllib`, whose `parse` is everywhere).
+name = Sockets only where they are used (ARCHITECTURE.md §2.4 rule 9)
+type = forbidden
+source_modules =
+    app
+forbidden_modules =
+    socket
+    http
+ignore_imports =
+    app.main -> socket
+    app.mcp.bridge -> http
+    app.mcp.bridge -> socket
+    app.platform.adapters.llm -> socket
 
 [importlinter:contract:mcp-framework-free]
 # S0232 (shared-layer §2.2, T10: "`app.mcp` has no fastapi"): the MCP server speaks JSON over plain bytes; only the

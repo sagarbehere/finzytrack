@@ -117,6 +117,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "PAD_NOT_OFFERED": ErrorClass.CONTRACT_REFUSED,  # S2000 (BL-0645): a policy refusal before any plan
         "EARLIER_PAD_FILLS_SECURITY": ErrorClass.CONTRACT_REFUSED,  # S2000 round 3: as PAD_NOT_OFFERED
         "PAD_AMBIGUOUS": ErrorClass.CONTRACT_REFUSED,  # S2006 fix round 2: a policy refusal before any plan
+        "PAD_FILLS_UNKNOWN": ErrorClass.CONTRACT_REFUSED,  # S1070: what a pad fills is not told, before any plan
         "CHECK_DOES_NOT_AGREE": ErrorClass.CONTRACT_REFUSED,  # S2003: an AI's failing balance check (ADR-0076 d5)
         "EDIT_SENT_TO_ADD": ErrorClass.INVALID,  # S0333: the wrong tool, told before the input is read
         "ACK_UNEXPECTED": ErrorClass.CONTRACT_REFUSED,  # S0117 round 1 (verifier V2)
@@ -174,8 +175,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S2514 (B-core B.11): dashboards.run's refusals; a run past its time is the request's, as a slow query's is
         "RECIPE_INVALID": ErrorClass.INVALID,
         "WIDGET_UNKNOWN": ErrorClass.NOT_FOUND,
-        "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
-        "RUN_DEADLINE": ErrorClass.INVALID,
         "ANSWER_TOO_LARGE": ErrorClass.INVALID,  # S2520: an AI app's dashboards.run
         "RUN_BUSY": ErrorClass.UNAVAILABLE,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
@@ -252,6 +251,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "DRAFT_PROPOSED": ErrorClass.CONFLICT,  # round 2: a proposed draft takes no stage
         "TARGET_CHANGED": ErrorClass.CONFLICT,
         "TARGET_AMBIGUOUS": ErrorClass.CONFLICT,
+        "TRANSACTION_NOT_READ": ErrorClass.INVALID,  # S1074 fix round 3: the one transaction the engine refused
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
         "IDENTITY_KEY": ErrorClass.CONTRACT_REFUSED,
         "NOTHING_TO_CHANGE": ErrorClass.INVALID,

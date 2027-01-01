@@ -13,8 +13,9 @@ realistic baseline and these shapes."
 Every hostile shape of the repro sets (the red team's two runs and the verifier's rounds 2 and 3), sized near the recipe
 cap, runs in a child process of its own and is held to the cost of **a plain recipe of about the same size whose parse
 has the same structure** (a step's spec holding a flat list of numbers: one small value per two bytes, as the hostile
-shapes have; red team run 2's `plain_ints_shallow`; in a `ledger` spec since S2502, the one part still open), never to
-a fixed time:
+shapes have; red team run 2's `plain_ints_shallow`; no recipe of that shape is valid since S2522 counted a `ledger`
+spec, the last part that was open, so it is the cost of its parse and of one `TOO_MANY`: 0.9 times the Python memory it
+held before), never to a fixed time:
 - **the answer** over HTTP is at most 4 times the recipe's bytes plus 4 times the issues' byte budget, and as the MCP
   server writes it (the wrapped data and its JSON text) at most 4 times that HTTP bound. B.3's "about three times the
   HTTP one" is not asserted: a recipe text of quotes is sent at 2.97 times its HTTP answer (each quote written two bytes
@@ -117,9 +118,7 @@ def _compact(doc: object) -> str:
 
 
 def _fn_args(args: object) -> str:
-    """A recipe whose one step holds `args` in a `ledger` spec: the one part still open and uncounted (stage 3 walks
-    its texts, as it walked an `fn`'s `args` before S2502 counted and typed those; BC12a, which closes the spec, moves
-    these shapes to whatever stays open)."""
+    """A recipe whose one step holds `args` in a `ledger` spec (counted and closed as an `fn`'s `args` are, S2522)."""
     return _compact(
         _base(widgets=[{**_base()["widgets"][0], "steps": [{"id": "s", "kind": "ledger", "ledger": args}]}])
     )
@@ -133,8 +132,17 @@ WIDGET = '{"id":"w","title":"W","area":"1/1/2/2","visualization":{"type":"kpi"}'
 
 
 def _plain_ints() -> str:
-    """A valid recipe: a step's spec holding a flat list of zeros, near the cap."""
+    """A step's spec holding a flat list of zeros, near the cap: read, then refused by its one count."""
     return _fn_args({"a": [0] * (CAP // 2)})
+
+
+def _limits_filled_with_ledger_specs() -> str:
+    """S2522: every spec names 200 measures and dimensions the catalog lacks, each looked for among its names."""
+    spec = {"measure": [f"flo{i}" for i in range(200)], "by": [f"accoun{i}" for i in range(200)]}
+    one = {"kind": "ledger", "ledger": spec}
+    size = len(_compact(one)) + 20
+    steps = [{"id": f"l{i}", **one} for i in range(min(200, (CAP - 400) // size))]
+    return _compact(_base(steps=steps))
 
 
 # -- round 2's shapes --------------------------------------------------------------------------------------------------
@@ -681,6 +689,7 @@ SHAPES: dict[str, Callable[[], str]] = {
     "the limits filled with empty options": _limits_filled_with_options,
     "a cycle of 200 shared steps under 200 widgets": _a_cycle_of_200_shared_steps_of_50_inputs,
     "widget parameters of empty options (V4-F2)": _widget_params_of_empty_options,
+    "the limits filled with ledger specs of unknown names (S2522)": _limits_filled_with_ledger_specs,
     "a wide args object of unknown tokens (V4-F1)": _wide_args_of_unknown_tokens,
     "the limits filled with SQL statements (S2504)": _sql_many_statements,
     "the limits filled with SQL mistakes (S2504)": _sql_many_mistakes,
@@ -727,8 +736,8 @@ def test_one_call_costs_about_what_a_plain_recipe_of_its_size_does(build: Callab
     _within(_run(text, 600), _plain(), size)  # a hang is stopped at 600 s; the bounds are relative
 
 
-def test_the_plain_recipe_is_read_with_no_issue() -> None:
-    assert _plain()["total"] == 0
+def test_the_plain_recipe_is_refused_by_one_count() -> None:
+    assert _plain()["total"] == 1
 
 
 @pytest.mark.parametrize(

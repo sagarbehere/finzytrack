@@ -1,0 +1,2310 @@
+{
+ "$comment": "The answers of v0.3's own functions (`v03`), by scripts/oracle/gen_v03_sums.mjs; the inputs with a spec are the ledger step's rows on tests/recipes/sums_support.py's SPENDING (two currencies: ledger_support.py's BOOK), the others and every call are written by hand. A call whose name begins with D is a declared difference: tests/recipes/test_v03_sums.py holds what is right, worked out by hand.",
+ "v03": {
+  "code": "origin/main at 1df81862",
+  "decimal.js": "10.6.0"
+ },
+ "inputs": {
+  "spending by month": {
+   "spec": {
+    "measure": "flow",
+    "by": [
+     "account"
+    ],
+    "every": "month",
+    "accounts": {
+     "kind": [
+      "Expenses"
+     ]
+    },
+    "from": "2026-01-01",
+    "to": "2026-03-31"
+   },
+   "columns": [
+    "period",
+    "period_from",
+    "period_to",
+    "period_year",
+    "period_month",
+    "period_month_name",
+    "account",
+    "currency",
+    "flow"
+   ],
+   "rows": [
+    [
+     "2026-01",
+     "2026-01-01",
+     "2026-01-31",
+     "2026",
+     "1",
+     "January",
+     "Expenses:Food",
+     "USD",
+     "120.10"
+    ],
+    [
+     "2026-01",
+     "2026-01-01",
+     "2026-01-31",
+     "2026",
+     "1",
+     "January",
+     "Expenses:Rent",
+     "USD",
+     "400.00"
+    ],
+    [
+     "2026-02",
+     "2026-02-01",
+     "2026-02-28",
+     "2026",
+     "2",
+     "February",
+     "Expenses:Air",
+     "USD",
+     "250.55"
+    ],
+    [
+     "2026-02",
+     "2026-02-01",
+     "2026-02-28",
+     "2026",
+     "2",
+     "February",
+     "Expenses:Food",
+     "USD",
+     "80.20"
+    ],
+    [
+     "2026-02",
+     "2026-02-01",
+     "2026-02-28",
+     "2026",
+     "2",
+     "February",
+     "Expenses:Rent",
+     "USD",
+     "400.00"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Expenses:Air",
+     "USD",
+     "-250.55"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Expenses:Food",
+     "USD",
+     "0.05"
+    ]
+   ]
+  },
+  "spending in two currencies": {
+   "spec": {
+    "measure": "flow",
+    "by": [
+     "account"
+    ],
+    "every": "month",
+    "accounts": {
+     "kind": [
+      "Expenses"
+     ]
+    },
+    "from": "2026-01-01",
+    "to": "2026-12-31"
+   },
+   "columns": [
+    "period",
+    "period_from",
+    "period_to",
+    "period_year",
+    "period_month",
+    "period_month_name",
+    "account",
+    "currency",
+    "flow"
+   ],
+   "rows": [
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Expenses:Food",
+     "USD",
+     "8.00"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Expenses:Food:Dining",
+     "USD",
+     "12.00"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Expenses:Groceries",
+     "USD",
+     "420.00"
+    ],
+    [
+     "2026-04",
+     "2026-04-01",
+     "2026-04-30",
+     "2026",
+     "4",
+     "April",
+     "Expenses:Food:Dining",
+     "INR",
+     "700.00"
+    ],
+    [
+     "2026-11",
+     "2026-11-01",
+     "2026-11-30",
+     "2026",
+     "11",
+     "November",
+     "Expenses:Gym",
+     "USD",
+     "45.00"
+    ],
+    [
+     "2026-12",
+     "2026-12-01",
+     "2026-12-31",
+     "2026",
+     "12",
+     "December",
+     "Expenses:Groceries",
+     "USD",
+     "10.00"
+    ],
+    [
+     "2026-12",
+     "2026-12-01",
+     "2026-12-31",
+     "2026",
+     "12",
+     "December",
+     "Expenses:Rent",
+     "USD",
+     "900.00"
+    ]
+   ]
+  },
+  "month-end balances": {
+   "spec": {
+    "measure": "balance",
+    "by": [
+     "account"
+    ],
+    "every": "month",
+    "accounts": {
+     "under": [
+      "Assets"
+     ]
+    },
+    "as_of": "2026-03-31",
+    "from": "2026-01-01"
+   },
+   "columns": [
+    "period",
+    "period_from",
+    "period_to",
+    "period_year",
+    "period_month",
+    "period_month_name",
+    "account",
+    "currency",
+    "balance",
+    "closed_included",
+    "closed_accounts"
+   ],
+   "rows": [
+    [
+     "2026-01",
+     "2026-01-01",
+     "2026-01-31",
+     "2026",
+     "1",
+     "January",
+     "Assets:Bank",
+     "USD",
+     "479.90",
+     "0",
+     "0"
+    ],
+    [
+     "2026-01",
+     "2026-01-01",
+     "2026-01-31",
+     "2026",
+     "1",
+     "January",
+     "Assets:Old",
+     "USD",
+     "50.00",
+     "50.00",
+     "1"
+    ],
+    [
+     "2026-02",
+     "2026-02-01",
+     "2026-02-28",
+     "2026",
+     "2",
+     "February",
+     "Assets:Bank",
+     "USD",
+     "-250.85",
+     "0",
+     "0"
+    ],
+    [
+     "2026-02",
+     "2026-02-01",
+     "2026-02-28",
+     "2026",
+     "2",
+     "February",
+     "Assets:Old",
+     "USD",
+     "50.00",
+     "50.00",
+     "1"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Assets:Bank",
+     "USD",
+     "-0.35",
+     "0",
+     "0"
+    ],
+    [
+     "2026-03",
+     "2026-03-01",
+     "2026-03-31",
+     "2026",
+     "3",
+     "March",
+     "Assets:Old",
+     "USD",
+     "50.00",
+     "50.00",
+     "1"
+    ]
+   ]
+  },
+  "two rows of one cell": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": [
+    [
+     "A",
+     "2026-01",
+     "USD",
+     "10.10"
+    ],
+    [
+     "A",
+     "2026-01",
+     "USD",
+     "0.20"
+    ],
+    [
+     "B",
+     "2026-01",
+     "USD",
+     "5"
+    ]
+   ]
+  },
+  "an amount not known": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": [
+    [
+     "A",
+     "2026-01",
+     "USD",
+     "10"
+    ],
+    [
+     "B",
+     "2026-01",
+     "USD",
+     null
+    ],
+    [
+     "C",
+     "2026-02",
+     "USD",
+     null
+    ]
+   ]
+  },
+  "keys that join to one text": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": [
+    [
+     "A\u0000B",
+     "C",
+     "USD",
+     "1"
+    ],
+    [
+     "A",
+     "B\u0000C",
+     "USD",
+     "2"
+    ],
+    [
+     null,
+     "x",
+     "USD",
+     "4"
+    ],
+    [
+     "",
+     "x",
+     "USD",
+     "8"
+    ]
+   ]
+  },
+  "23 digits": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": [
+    [
+     "A",
+     "2026-01",
+     "USD",
+     "123456789012345678901.23"
+    ],
+    [
+     "B",
+     "2026-01",
+     "USD",
+     "0.01"
+    ]
+   ]
+  },
+  "no rows": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": []
+  },
+  "months and other texts": {
+   "columns": [
+    "account",
+    "period",
+    "currency",
+    "amount"
+   ],
+   "rows": [
+    [
+     "B",
+     "2026-10",
+     "USD",
+     "3"
+    ],
+    [
+     "a",
+     "2026-02",
+     "USD",
+     "1.5"
+    ],
+    [
+     "B",
+     "2026-2",
+     "USD",
+     "-7"
+    ],
+    [
+     "C",
+     "Later",
+     "USD",
+     "0.25"
+    ]
+   ]
+  }
+ },
+ "calls": [
+  {
+   "id": "a key",
+   "fn": "groupBy",
+   "input": "spending by month",
+   "args": {
+    "key": "period",
+    "sum": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "flow": "520.1"
+    },
+    {
+     "period": "2026-02",
+     "flow": "730.75"
+    },
+    {
+     "period": "2026-03",
+     "flow": "-250.5"
+    }
+   ]
+  },
+  {
+   "id": "two keys",
+   "fn": "groupBy",
+   "input": "spending by month",
+   "args": {
+    "key": [
+     "account",
+     "period_year"
+    ],
+    "sum": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "account": "Expenses:Food",
+     "period_year": "2026",
+     "flow": "200.35"
+    },
+    {
+     "account": "Expenses:Rent",
+     "period_year": "2026",
+     "flow": "800"
+    },
+    {
+     "account": "Expenses:Air",
+     "period_year": "2026",
+     "flow": "0"
+    }
+   ]
+  },
+  {
+   "id": "by account",
+   "fn": "groupBy",
+   "input": "spending by month",
+   "args": {
+    "key": [
+     "account"
+    ],
+    "sum": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "account": "Expenses:Food",
+     "flow": "200.35"
+    },
+    {
+     "account": "Expenses:Rent",
+     "flow": "800"
+    },
+    {
+     "account": "Expenses:Air",
+     "flow": "0"
+    }
+   ]
+  },
+  {
+   "id": "groups of no rows",
+   "fn": "groupBy",
+   "input": "no rows",
+   "args": {
+    "key": "account",
+    "sum": [
+     "amount"
+    ]
+   },
+   "v03": []
+  },
+  {
+   "id": "a total",
+   "fn": "appendTotal",
+   "input": "spending by month",
+   "args": {
+    "field": "flow"
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "250.55"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "80.20"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "-250.55"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "0.05"
+    },
+    {
+     "account": "Total",
+     "flow": "1000.35",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "a total of all under the first two",
+   "fn": "appendTotal",
+   "input": "spending by month",
+   "args": {
+    "field": "flow",
+    "label": "All",
+    "count": 2
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "account": "All",
+     "flow": "1000.35",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "a total for each period",
+   "fn": "appendTotal",
+   "input": "spending by month",
+   "args": {
+    "field": "flow",
+    "groupField": "period"
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "250.55"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "80.20"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "-250.55"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "0.05"
+    },
+    {
+     "account": "Total",
+     "period": "2026-01",
+     "flow": "520.1",
+     "isTotal": true
+    },
+    {
+     "account": "Total",
+     "period": "2026-02",
+     "flow": "730.75",
+     "isTotal": true
+    },
+    {
+     "account": "Total",
+     "period": "2026-03",
+     "flow": "-250.5",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "a total for each currency, as asked",
+   "fn": "appendTotal",
+   "input": "spending in two currencies",
+   "args": {
+    "field": "flow",
+    "groupField": "currency"
+   },
+   "v03": [
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "8.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food:Dining",
+     "currency": "USD",
+     "flow": "12.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "420.00"
+    },
+    {
+     "period": "2026-04",
+     "period_from": "2026-04-01",
+     "period_to": "2026-04-30",
+     "period_year": "2026",
+     "period_month": "4",
+     "period_month_name": "April",
+     "account": "Expenses:Food:Dining",
+     "currency": "INR",
+     "flow": "700.00"
+    },
+    {
+     "period": "2026-11",
+     "period_from": "2026-11-01",
+     "period_to": "2026-11-30",
+     "period_year": "2026",
+     "period_month": "11",
+     "period_month_name": "November",
+     "account": "Expenses:Gym",
+     "currency": "USD",
+     "flow": "45.00"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "10.00"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "900.00"
+    },
+    {
+     "account": "Total",
+     "currency": "USD",
+     "flow": "1395",
+     "isTotal": true
+    },
+    {
+     "account": "Total",
+     "currency": "INR",
+     "flow": "700",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "a running total",
+   "fn": "runningSum",
+   "input": "spending by month",
+   "args": {
+    "fields": [
+     "flow"
+    ],
+    "orderBy": "period"
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10",
+     "cumulativeFlow": "120.1"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00",
+     "cumulativeFlow": "520.1"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "250.55",
+     "cumulativeFlow": "770.65"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "80.20",
+     "cumulativeFlow": "850.85"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00",
+     "cumulativeFlow": "1250.85"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "-250.55",
+     "cumulativeFlow": "1000.3"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "0.05",
+     "cumulativeFlow": "1000.35"
+    }
+   ]
+  },
+  {
+   "id": "a running total as the rows come",
+   "fn": "runningSum",
+   "input": "spending by month",
+   "args": {
+    "fields": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10",
+     "cumulativeFlow": "120.1"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00",
+     "cumulativeFlow": "520.1"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "250.55",
+     "cumulativeFlow": "770.65"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "80.20",
+     "cumulativeFlow": "850.85"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00",
+     "cumulativeFlow": "1250.85"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "-250.55",
+     "cumulativeFlow": "1000.3"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "0.05",
+     "cumulativeFlow": "1000.35"
+    }
+   ]
+  },
+  {
+   "id": "a pivot",
+   "fn": "pivot",
+   "input": "spending by month",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "flow"
+   },
+   "v03": {
+    "columns": [
+     "2026-01",
+     "2026-02",
+     "2026-03"
+    ],
+    "rows": [
+     {
+      "label": "Expenses:Rent",
+      "values": {
+       "2026-01": 400,
+       "2026-02": 400
+      },
+      "total": 800
+     },
+     {
+      "label": "Expenses:Food",
+      "values": {
+       "2026-01": 120.1,
+       "2026-02": 80.2,
+       "2026-03": 0.05
+      },
+      "total": 200.35
+     },
+     {
+      "label": "Expenses:Air",
+      "values": {
+       "2026-02": 250.55,
+       "2026-03": -250.55
+      },
+      "total": 0
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 520.1,
+     "2026-02": 730.75,
+     "2026-03": -250.5
+    },
+    "grandTotal": 1000.35,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     },
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a pivot, months written out",
+   "fn": "pivot",
+   "input": "spending by month",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "flow",
+    "formatColumn": "monthYear",
+    "sortRowsBy": "total_asc"
+   },
+   "v03": {
+    "columns": [
+     "January 2026",
+     "February 2026",
+     "March 2026"
+    ],
+    "rows": [
+     {
+      "label": "Expenses:Air",
+      "values": {
+       "February 2026": 250.55,
+       "March 2026": -250.55
+      },
+      "total": 0
+     },
+     {
+      "label": "Expenses:Food",
+      "values": {
+       "January 2026": 120.1,
+       "February 2026": 80.2,
+       "March 2026": 0.05
+      },
+      "total": 200.35
+     },
+     {
+      "label": "Expenses:Rent",
+      "values": {
+       "January 2026": 400,
+       "February 2026": 400
+      },
+      "total": 800
+     }
+    ],
+    "columnTotals": {
+     "January 2026": 520.1,
+     "February 2026": 730.75,
+     "March 2026": -250.5
+    },
+    "grandTotal": 1000.35,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     },
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a pivot by label",
+   "fn": "pivot",
+   "input": "spending by month",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "flow",
+    "sortRowsBy": "label_asc"
+   },
+   "v03": {
+    "columns": [
+     "2026-01",
+     "2026-02",
+     "2026-03"
+    ],
+    "rows": [
+     {
+      "label": "Expenses:Air",
+      "values": {
+       "2026-02": 250.55,
+       "2026-03": -250.55
+      },
+      "total": 0
+     },
+     {
+      "label": "Expenses:Food",
+      "values": {
+       "2026-01": 120.1,
+       "2026-02": 80.2,
+       "2026-03": 0.05
+      },
+      "total": 200.35
+     },
+     {
+      "label": "Expenses:Rent",
+      "values": {
+       "2026-01": 400,
+       "2026-02": 400
+      },
+      "total": 800
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 520.1,
+     "2026-02": 730.75,
+     "2026-03": -250.5
+    },
+    "grandTotal": 1000.35,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     },
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a pivot by label, last first",
+   "fn": "pivot",
+   "input": "spending by month",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "flow",
+    "sortRowsBy": "label_desc"
+   },
+   "v03": {
+    "columns": [
+     "2026-01",
+     "2026-02",
+     "2026-03"
+    ],
+    "rows": [
+     {
+      "label": "Expenses:Rent",
+      "values": {
+       "2026-01": 400,
+       "2026-02": 400
+      },
+      "total": 800
+     },
+     {
+      "label": "Expenses:Food",
+      "values": {
+       "2026-01": 120.1,
+       "2026-02": 80.2,
+       "2026-03": 0.05
+      },
+      "total": 200.35
+     },
+     {
+      "label": "Expenses:Air",
+      "values": {
+       "2026-02": 250.55,
+       "2026-03": -250.55
+      },
+      "total": 0
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 520.1,
+     "2026-02": 730.75,
+     "2026-03": -250.5
+    },
+    "grandTotal": 1000.35,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     },
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "a pivot of other texts",
+   "fn": "pivot",
+   "input": "months and other texts",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "amount"
+   },
+   "v03": {
+    "columns": [
+     "2026-02",
+     "2026-10",
+     "2026-2",
+     "Later"
+    ],
+    "rows": [
+     {
+      "label": "a",
+      "values": {
+       "2026-02": 1.5
+      },
+      "total": 1.5
+     },
+     {
+      "label": "C",
+      "values": {
+       "Later": 0.25
+      },
+      "total": 0.25
+     },
+     {
+      "label": "B",
+      "values": {
+       "2026-10": 3,
+       "2026-2": -7
+      },
+      "total": -4
+     }
+    ],
+    "columnTotals": {
+     "2026-02": 1.5,
+     "2026-10": 3,
+     "2026-2": -7,
+     "Later": 0.25
+    },
+    "grandTotal": -2.25,
+    "columnMeta": [
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-10",
+      "startDate": "2026-10-01",
+      "endDate": "2026-10-31"
+     },
+     {
+      "rawValue": "2026-2",
+      "startDate": "2026-2",
+      "endDate": "2026-2"
+     },
+     {
+      "rawValue": "Later",
+      "startDate": "Later",
+      "endDate": "Later"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D1 groups of two currencies",
+   "fn": "groupBy",
+   "input": "spending in two currencies",
+   "args": {
+    "key": "period_year",
+    "sum": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "period_year": "2026",
+     "flow": "2095"
+    }
+   ]
+  },
+  {
+   "id": "D1 a total of two currencies",
+   "fn": "appendTotal",
+   "input": "spending in two currencies",
+   "args": {
+    "field": "flow"
+   },
+   "v03": [
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "8.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food:Dining",
+     "currency": "USD",
+     "flow": "12.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "420.00"
+    },
+    {
+     "period": "2026-04",
+     "period_from": "2026-04-01",
+     "period_to": "2026-04-30",
+     "period_year": "2026",
+     "period_month": "4",
+     "period_month_name": "April",
+     "account": "Expenses:Food:Dining",
+     "currency": "INR",
+     "flow": "700.00"
+    },
+    {
+     "period": "2026-11",
+     "period_from": "2026-11-01",
+     "period_to": "2026-11-30",
+     "period_year": "2026",
+     "period_month": "11",
+     "period_month_name": "November",
+     "account": "Expenses:Gym",
+     "currency": "USD",
+     "flow": "45.00"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "10.00"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "900.00"
+    },
+    {
+     "account": "Total",
+     "flow": "2095",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "D1 a running total of two currencies",
+   "fn": "runningSum",
+   "input": "spending in two currencies",
+   "args": {
+    "fields": [
+     "flow"
+    ],
+    "orderBy": "period"
+   },
+   "v03": [
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "8.00",
+     "cumulativeFlow": "8"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food:Dining",
+     "currency": "USD",
+     "flow": "12.00",
+     "cumulativeFlow": "20"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "420.00",
+     "cumulativeFlow": "440"
+    },
+    {
+     "period": "2026-04",
+     "period_from": "2026-04-01",
+     "period_to": "2026-04-30",
+     "period_year": "2026",
+     "period_month": "4",
+     "period_month_name": "April",
+     "account": "Expenses:Food:Dining",
+     "currency": "INR",
+     "flow": "700.00",
+     "cumulativeFlow": "1140"
+    },
+    {
+     "period": "2026-11",
+     "period_from": "2026-11-01",
+     "period_to": "2026-11-30",
+     "period_year": "2026",
+     "period_month": "11",
+     "period_month_name": "November",
+     "account": "Expenses:Gym",
+     "currency": "USD",
+     "flow": "45.00",
+     "cumulativeFlow": "1185"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Groceries",
+     "currency": "USD",
+     "flow": "10.00",
+     "cumulativeFlow": "1195"
+    },
+    {
+     "period": "2026-12",
+     "period_from": "2026-12-01",
+     "period_to": "2026-12-31",
+     "period_year": "2026",
+     "period_month": "12",
+     "period_month_name": "December",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "900.00",
+     "cumulativeFlow": "2095"
+    }
+   ]
+  },
+  {
+   "id": "D1 a pivot of two currencies",
+   "fn": "pivot",
+   "input": "spending in two currencies",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "flow"
+   },
+   "v03": {
+    "columns": [
+     "2026-03",
+     "2026-04",
+     "2026-11",
+     "2026-12"
+    ],
+    "rows": [
+     {
+      "label": "Expenses:Rent",
+      "values": {
+       "2026-12": 900
+      },
+      "total": 900
+     },
+     {
+      "label": "Expenses:Food:Dining",
+      "values": {
+       "2026-03": 12,
+       "2026-04": 700
+      },
+      "total": 712
+     },
+     {
+      "label": "Expenses:Groceries",
+      "values": {
+       "2026-03": 420,
+       "2026-12": 10
+      },
+      "total": 430
+     },
+     {
+      "label": "Expenses:Gym",
+      "values": {
+       "2026-11": 45
+      },
+      "total": 45
+     },
+     {
+      "label": "Expenses:Food",
+      "values": {
+       "2026-03": 8
+      },
+      "total": 8
+     }
+    ],
+    "columnTotals": {
+     "2026-03": 440,
+     "2026-04": 700,
+     "2026-11": 45,
+     "2026-12": 910
+    },
+    "grandTotal": 2095,
+    "columnMeta": [
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     },
+     {
+      "rawValue": "2026-04",
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30"
+     },
+     {
+      "rawValue": "2026-11",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30"
+     },
+     {
+      "rawValue": "2026-12",
+      "startDate": "2026-12-01",
+      "endDate": "2026-12-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D2 two rows of one cell",
+   "fn": "pivot",
+   "input": "two rows of one cell",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "amount"
+   },
+   "v03": {
+    "columns": [
+     "2026-01"
+    ],
+    "rows": [
+     {
+      "label": "B",
+      "values": {
+       "2026-01": 5
+      },
+      "total": 5
+     },
+     {
+      "label": "A",
+      "values": {
+       "2026-01": 0.2
+      },
+      "total": 0.2
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 5.2
+    },
+    "grandTotal": 5.2,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D3 balances of different days",
+   "fn": "appendTotal",
+   "input": "month-end balances",
+   "args": {
+    "field": "balance"
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "479.90",
+     "closed_included": "0",
+     "closed_accounts": "0"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "-250.85",
+     "closed_included": "0",
+     "closed_accounts": "0"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "-0.35",
+     "closed_included": "0",
+     "closed_accounts": "0"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1"
+    },
+    {
+     "account": "Total",
+     "balance": "378.7",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "D3 a running total of balances",
+   "fn": "runningSum",
+   "input": "month-end balances",
+   "args": {
+    "fields": [
+     "balance"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "479.90",
+     "closed_included": "0",
+     "closed_accounts": "0",
+     "cumulativeBalance": "479.9"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1",
+     "cumulativeBalance": "529.9"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "-250.85",
+     "closed_included": "0",
+     "closed_accounts": "0",
+     "cumulativeBalance": "279.05"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1",
+     "cumulativeBalance": "329.05"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Assets:Bank",
+     "currency": "USD",
+     "balance": "-0.35",
+     "closed_included": "0",
+     "closed_accounts": "0",
+     "cumulativeBalance": "328.7"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Assets:Old",
+     "currency": "USD",
+     "balance": "50.00",
+     "closed_included": "50.00",
+     "closed_accounts": "1",
+     "cumulativeBalance": "378.7"
+    }
+   ]
+  },
+  {
+   "id": "D3 a pivot of balances",
+   "fn": "pivot",
+   "input": "month-end balances",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "balance"
+   },
+   "v03": {
+    "columns": [
+     "2026-01",
+     "2026-02",
+     "2026-03"
+    ],
+    "rows": [
+     {
+      "label": "Assets:Bank",
+      "values": {
+       "2026-01": 479.9,
+       "2026-02": -250.85,
+       "2026-03": -0.35
+      },
+      "total": 228.7
+     },
+     {
+      "label": "Assets:Old",
+      "values": {
+       "2026-01": 50,
+       "2026-02": 50,
+       "2026-03": 50
+      },
+      "total": 150
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 529.9,
+     "2026-02": -200.85,
+     "2026-03": 49.65
+    },
+    "grandTotal": 378.7,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     },
+     {
+      "rawValue": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28"
+     },
+     {
+      "rawValue": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D4 a total with amounts not known",
+   "fn": "appendTotal",
+   "input": "an amount not known",
+   "args": {
+    "field": "amount",
+    "labelField": "account"
+   },
+   "v03": [
+    {
+     "account": "A",
+     "period": "2026-01",
+     "currency": "USD",
+     "amount": "10"
+    },
+    {
+     "account": "B",
+     "period": "2026-01",
+     "currency": "USD",
+     "amount": null
+    },
+    {
+     "account": "C",
+     "period": "2026-02",
+     "currency": "USD",
+     "amount": null
+    },
+    {
+     "account": "Total",
+     "amount": "10",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "D4 groups with amounts not known",
+   "fn": "groupBy",
+   "input": "an amount not known",
+   "args": {
+    "key": "period",
+    "sum": [
+     "amount"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "amount": "10"
+    },
+    {
+     "period": "2026-02",
+     "amount": "0"
+    }
+   ]
+  },
+  {
+   "id": "D5 keys that join to one text",
+   "fn": "groupBy",
+   "input": "keys that join to one text",
+   "args": {
+    "key": [
+     "account",
+     "period"
+    ],
+    "sum": [
+     "amount"
+    ]
+   },
+   "v03": [
+    {
+     "account": "A\u0000B",
+     "period": "C",
+     "amount": "3"
+    },
+    {
+     "account": null,
+     "period": "x",
+     "amount": "12"
+    }
+   ]
+  },
+  {
+   "id": "D6 a sum of 23 digits",
+   "fn": "groupBy",
+   "input": "23 digits",
+   "args": {
+    "key": "period",
+    "sum": [
+     "amount"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "amount": "123456789012345678900"
+    }
+   ]
+  },
+  {
+   "id": "D6 a pivot of 23 digits",
+   "fn": "pivot",
+   "input": "23 digits",
+   "args": {
+    "rowField": "account",
+    "columnField": "period",
+    "valueField": "amount"
+   },
+   "v03": {
+    "columns": [
+     "2026-01"
+    ],
+    "rows": [
+     {
+      "label": "A",
+      "values": {
+       "2026-01": 123456789012345680000
+      },
+      "total": 123456789012345680000
+     },
+     {
+      "label": "B",
+      "values": {
+       "2026-01": 0.01
+      },
+      "total": 0.01
+     }
+    ],
+    "columnTotals": {
+     "2026-01": 123456789012345680000
+    },
+    "grandTotal": 123456789012345680000,
+    "columnMeta": [
+     {
+      "rawValue": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31"
+     }
+    ]
+   }
+  },
+  {
+   "id": "D7 a total of no rows",
+   "fn": "appendTotal",
+   "input": "no rows",
+   "args": {
+    "field": "amount",
+    "labelField": "account"
+   },
+   "v03": [
+    {
+     "account": "Total",
+     "amount": "0",
+     "isTotal": true
+    }
+   ]
+  },
+  {
+   "id": "D8 a column named twice",
+   "fn": "groupBy",
+   "input": "spending by month",
+   "args": {
+    "key": "period",
+    "sum": [
+     "flow",
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "flow": "1040.2"
+    },
+    {
+     "period": "2026-02",
+     "flow": "1461.5"
+    },
+    {
+     "period": "2026-03",
+     "flow": "-501"
+    }
+   ]
+  },
+  {
+   "id": "D9 no key",
+   "fn": "groupBy",
+   "input": "spending by month",
+   "args": {
+    "key": [],
+    "sum": [
+     "flow"
+    ]
+   },
+   "v03": [
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "120.10"
+    },
+    {
+     "period": "2026-01",
+     "period_from": "2026-01-01",
+     "period_to": "2026-01-31",
+     "period_year": "2026",
+     "period_month": "1",
+     "period_month_name": "January",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "250.55"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "80.20"
+    },
+    {
+     "period": "2026-02",
+     "period_from": "2026-02-01",
+     "period_to": "2026-02-28",
+     "period_year": "2026",
+     "period_month": "2",
+     "period_month_name": "February",
+     "account": "Expenses:Rent",
+     "currency": "USD",
+     "flow": "400.00"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Air",
+     "currency": "USD",
+     "flow": "-250.55"
+    },
+    {
+     "period": "2026-03",
+     "period_from": "2026-03-01",
+     "period_to": "2026-03-31",
+     "period_year": "2026",
+     "period_month": "3",
+     "period_month_name": "March",
+     "account": "Expenses:Food",
+     "currency": "USD",
+     "flow": "0.05"
+    }
+   ]
+  }
+ ]
+}

@@ -18,7 +18,34 @@ import { shortcutKeys } from './keys'
 
 test.use({ ownRun: true })
 
+/** The calls of the ops below sent and not yet answered, by page (S1074 fix round 4): `discardDraft` waits for the
+ * stages (F3), and a posting edit is kept once the editor's commodity list was answered (closing the editor earlier
+ * ends that read, which the harness counts as a failed request). */
+const TRACKED = ['transactions.drafts.stage', 'commodities.list'] as const
+const callsOut = new WeakMap<Page, Map<string, Set<unknown>>>()
+function trackCalls(page: Page): void {
+  if (callsOut.has(page)) return
+  const out = new Map<string, Set<unknown>>(TRACKED.map((op) => [op, new Set()]))
+  callsOut.set(page, out)
+  const opOf = (url: string) => TRACKED.find((op) => url.includes(`/ops/${op}`))
+  page.on('request', (r) => {
+    const op = opOf(r.url())
+    if (op !== undefined) out.get(op)?.add(r)
+  })
+  const done = (r: { url(): string }) => {
+    const op = opOf(r.url())
+    if (op !== undefined) out.get(op)?.delete(r)
+  }
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+}
+/** Waits until no call of `op` the page sent is unanswered. */
+async function answered(page: Page, op: (typeof TRACKED)[number]): Promise<void> {
+  await expect.poll(() => callsOut.get(page)?.get(op)?.size ?? 0, { timeout: 30_000 }).toBe(0)
+}
+
 async function openTransactions(page: Page): Promise<void> {
+  trackCalls(page)
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/dashboard')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
@@ -281,4 +308,350 @@ test('[CAP-TXN-INLINE-EDIT] the Date editor shows the whole date beside its icon
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(bar).toHaveCount(0)
+})
+
+// --- S1074 fix round 1 (RT1-1, V1; RT1-2) -----------------------------------------------------------------------------
+
+/** Moves the harness's frozen clock on (S1074 fix round 1, RT1-2). Vue runs a second listener of one key press only when
+ * it was attached before the press (`_vts`, the first listener's `Date.now()`), so under a clock frozen since the
+ * editor opened the editor's form never sees a key pressed in a field that has a listener of its own (a MoneyInput):
+ * a test artefact, which a moving clock (the app's own) never shows. */
+async function clockOn(page: Page): Promise<void> {
+  // eslint-disable-next-line no-restricted-syntax -- INV-07 is the app's "today": this reads the harness's frozen clock to move it on
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.setFixedTime(new Date(now + 1000))
+}
+
+/** Opens the posting editor on the focused row's first line whose amount is written once (from the Amount column). */
+async function openPosting(page: Page, grid: Locator, editor: Locator): Promise<void> {
+  await toColumn(page, grid, 'Amount')
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('Enter')
+    await clockOn(page)
+    if ((await editor.count()) > 0 && (await editor.getByRole('radio', { name: 'Per unit @' }).count()) > 0) return
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowDown')
+  }
+  throw new Error('no posting editor')
+}
+/** A per-unit price of `value` USD on the open editor's posting, by the keyboard. */
+async function priceOf(page: Page, editor: Locator, value: string): Promise<void> {
+  const radio = editor.getByRole('radio', { name: 'Per unit @' })
+  if (await radio.isChecked()) {
+    await editor.getByRole('textbox', { name: 'Price Per unit' }).fill(value)
+    await answered(page, 'commodities.list')
+    return
+  }
+  await radio.focus()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type(value)
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('USD')
+  await expect(page.getByRole('option', { name: /USD/ }).first()).toBeVisible()
+  await page.keyboard.press('Enter') // picks the currency
+  await expect(editor.getByRole('button', { name: 'Price currency: USD' })).toBeFocused()
+  await editor.getByRole('textbox', { name: 'Price Per unit' }).focus() // so Enter keeps
+  await answered(page, 'commodities.list')
+}
+/** The ops the page sends, in order, with each staged step's action kinds. */
+function opsOf(page: Page): string[] {
+  const seen: string[] = []
+  page.on('request', (r) => {
+    const op = r.url().split('/ops/')[1]?.split('?')[0]
+    // fix round 5 (V5-2): `changes.*` too, so "nothing saved" (no `changes.apply`) is a real check
+    if (op === undefined || !(op.startsWith('transactions.') || op.startsWith('changes.'))) return
+    if (op !== 'transactions.drafts.stage') seen.push(op)
+    else {
+      const body = (r.postDataJSON() ?? {}) as { append?: { action: { kind: string } }[] }
+      seen.push(`stage:${(body.append ?? []).map((a) => a.action.kind).join(',')}`)
+    }
+  })
+  return seen
+}
+/** Discards the demo's draft for the next test: once a review's plan was let go and the steps unlocked (until then
+ * Discard keeps the sent steps), "Discard the draft?" and its Discard; a page read again settles a plan let go. */
+async function discardDraft(page: Page, bar: Locator): Promise<void> {
+  // F3 (fix round 4): a Discard pressed while the draft's first stage is unanswered ends nothing on the server, and the
+  // step comes back in the next test (BL-1199); the stages sent are answered first
+  await answered(page, 'transactions.drafts.stage')
+  const ask = page.getByRole('alertdialog', { name: 'Discard the draft?' })
+  for (let i = 0; i < 4; i += 1) {
+    await bar.getByRole('button', { name: /^Discard/ }).click()
+    const shown = await ask.waitFor({ state: 'visible', timeout: 3000 }).then(
+      () => true,
+      () => false,
+    )
+    if (shown) break
+    await page.reload() // the page reads its kept draft back and settles it (TS18)
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+  }
+  await ask.getByRole('button', { name: /^Discard/ }).click()
+  await expect(bar).toHaveCount(0)
+}
+
+test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the transaction (BL-1178)', async ({
+  page,
+  problems,
+}) => {
+  const ops = opsOf(page)
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  const named =
+    /Not saved\. (\d{4}-\d{2}-\d{2} [^:]+): Beancount would not read this transaction as the change asked for\. Change it and save again\./
+  const refused = async (): Promise<string> => {
+    await bar.getByRole('button', { name: /^Save/ }).click()
+    await expect(bar).toContainText(named, { timeout: 30_000 })
+    return (/Not saved\. (\d{4}-\d{2}-\d{2} [^:]+):/.exec((await bar.textContent()) ?? '') ?? [])[1] ?? ''
+  }
+  // two lines of one transaction, each with a price Beancount would not read: kept at once (the server judges)
+  await grid.locator('[tabindex="0"]').first().focus()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '-2')
+  await page.keyboard.press('Enter') // kept; the active cell moves down a line
+  await expect(editor).toHaveCount(0)
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '-3')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  const first = await refused() // the transaction, never a line (the owner's "2", 2027-01-01)
+  // fix round 5 (the owner's "2"): nothing moves on its own; the bar's "Show it" makes the refused row the active one
+  await bar.getByRole('button', { name: 'Show it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.closest('tbody')?.textContent ?? ''))
+    .toContain(first.slice(11)) // its payee (or narration), after the date
+  await expect(bar).not.toContainText('line ')
+  await expect(bar.getByRole('button', { name: 'Open in Activity' })).toHaveCount(0) // V3-4: nothing there
+  await expect(bar).toContainText('2 steps') // the draft as it was
+  expect(ops).not.toContain('changes.apply')
+  // V3-2: after a reload (the draft read back: steps, no blocks) the same save names the same transaction
+  await page.reload()
+  await expect(grid).toBeVisible()
+  await expect(bar).toContainText('2 steps')
+  expect(await refused()).toBe(first)
+  // RT3-1: the first line fixed, the second still refused: the transaction is still the one named (its final state)
+  await grid.locator('[tabindex="0"]').first().focus() // the page read again: its first line, the first one edited
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '2')
+  await page.keyboard.press('Enter') // kept; the active cell moves to the second line
+  await expect(bar).toContainText('3 steps')
+  expect(await refused()).toBe(first)
+  // both fixed: the save goes on (the review asks first: the transaction is unbalanced)
+  await grid.locator('[tabindex="0"]').first().focus() // the active cell: the second line
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '3')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('4 steps')
+  await bar.getByRole('button', { name: /^Save/ }).click()
+  const review = page.getByRole('dialog', { name: 'Review before saving' })
+  await expect(review).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('Escape')
+  await expect(review).toHaveCount(0)
+  // the refusals (the propose's 422, TRANSACTION_NOT_READ) are the only errors the flow meets
+  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
+  problems.length = 0
+  await discardDraft(page, bar)
+})
+
+for (const sameRow of [false, true])
+  test(`[INV-22] S1074 fix rounds 1-2: Save pressed with the posting editor open keeps its edit first (${sameRow ? 'the same row' : 'another row'})`, async ({
+    page,
+  }) => {
+    const ops = opsOf(page)
+    await page.setViewportSize({ width: 1600, height: 1500 }) // the bar's Save clear of the editor's panel
+    await openTransactions(page)
+    const grid = page.getByRole('grid', { name: 'Transactions' })
+    const bar = page.getByRole('region', { name: /^Draft:/ })
+    const editor = page.getByRole('dialog', { name: /^Posting: / })
+    await grid.locator('[tabindex="0"]').first().focus()
+    await openPosting(page, grid, editor)
+    await priceOf(page, editor, '2')
+    await page.keyboard.press('Enter') // a first step: the bar and its Save
+    await expect(editor).toHaveCount(0)
+    await expect(bar).toContainText('1 step')
+    if (sameRow) await page.keyboard.press('ArrowUp')
+    await openPosting(page, grid, editor)
+    await priceOf(page, editor, '3')
+    await bar.getByRole('button', { name: /^Save/ }).click()
+    await expect(editor).toHaveCount(0)
+    await expect.poll(() => ops.includes('transactions.propose_changes'), { timeout: 15_000 }).toBe(true)
+    const propose = ops.indexOf('transactions.propose_changes')
+    expect(ops.slice(0, propose).filter((o) => o === 'stage:posting')).toHaveLength(2)
+    await expect(page.getByText('This row is being saved.')).toHaveCount(0)
+    // a price leaves the transaction unbalanced: the review asks first (ADR-0067); it is left, nothing saved
+    const review = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(review).toBeVisible({ timeout: 30_000 })
+    await page.keyboard.press('Escape')
+    await expect(review).toHaveCount(0)
+    await expect(bar).toContainText('2 steps')
+    await discardDraft(page, bar)
+    await page.reload()
+    await expect(grid).toBeVisible()
+    await expect(bar).toHaveCount(0)
+  })
+
+for (const box of ['Units', 'Price Per unit'])
+  test(`[INV-33] S1074 fix round 1: Esc in ${box} cancels the posting editor and keeps nothing`, async ({ page }) => {
+    const ops = opsOf(page)
+    await openTransactions(page)
+    const grid = page.getByRole('grid', { name: 'Transactions' })
+    const bar = page.getByRole('region', { name: /^Draft:/ })
+    const editor = page.getByRole('dialog', { name: /^Posting: / })
+    await grid.locator('[tabindex="0"]').first().focus()
+    await openPosting(page, grid, editor)
+    await priceOf(page, editor, '2')
+    await page.keyboard.press('Enter')
+    await expect(bar).toContainText('1 step')
+    await page.keyboard.press('ArrowUp') // back to the line with the price (Enter moved down)
+    await openPosting(page, grid, editor)
+    const field = editor.getByRole('textbox', { name: box })
+    await field.fill(box === 'Units' ? '-9' : '7')
+    await field.focus()
+    await page.keyboard.press('Escape')
+    await expect(editor).toHaveCount(0)
+    expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
+    await expect(bar).toContainText('1 step')
+    await discardDraft(page, bar)
+  })
+
+test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps the posting editor's edit", async ({
+  page,
+}) => {
+  const ops = opsOf(page)
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '3')
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /Accounts/ })
+    .click()
+  await expect(page).toHaveURL(/accounts$/)
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /Transactions/ })
+    .click()
+  await expect(grid).toBeVisible()
+  await expect(bar).toContainText('1 step')
+  // the edit kept once: one stage, one step (a second keep of one edit would stage twice)
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
+  await discardDraft(page, bar)
+})
+
+test('[INV-22] [INV-33] S1074 fix rounds 5 and 6: a refusal that arrives while the user types elsewhere moves nothing; "Show it" goes to the exact look-alike row, says why it cannot, and lands when pressed from an open cell', async ({
+  page,
+  problems,
+}) => {
+  const ops = opsOf(page)
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  const search = page.getByRole('searchbox')
+  // the demo's first two look-alikes on screen (one date, one payee, one narration: two Riverside Books household
+  // items on one day); the second is the one refused
+  const findPair = () =>
+    page.evaluate(() => {
+      const seen = new Map<string, number>()
+      const bodies = [...document.querySelectorAll('[role="grid"] tbody')]
+      for (const [i, b] of bodies.entries()) {
+        const cells = [4, 5, 6].map((c) => b.querySelector(`tr > [aria-colindex="${String(c)}"]`)?.textContent ?? '')
+        const k = cells.join('|')
+        const first = seen.get(k)
+        if (first !== undefined && cells.every((c) => c !== '')) return { first, second: i, key: k }
+        seen.set(k, i)
+      }
+      return null
+    })
+  await expect.poll(findPair, { timeout: 15_000 }).not.toBeNull()
+  const pair = await findPair()
+  const { first: otherAt, second: refusedAt, key } = pair as { first: number; second: number; key: string }
+  const [date = '', payee = ''] = key.split('|')
+  const rowAt = (i: number) => grid.locator('tbody').nth(i)
+  const looks = grid.locator('tbody').filter({ hasText: payee }).filter({ hasText: date })
+  const activeIndex = () =>
+    page.evaluate(() => {
+      const b = document.activeElement?.closest('tbody')
+      return b ? [...document.querySelectorAll('[role="grid"] tbody')].indexOf(b) : -1
+    })
+  await rowAt(refusedAt).locator('td').first().click()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '-2')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  // the propose held until the user is typing in the search box (RT5-P1, V5-C)
+  let release: (() => void) | null = null
+  await page.route('**/ops/transactions.propose_changes', async (route) => {
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await route.fallback()
+  })
+  await bar.getByRole('button', { name: /^Save/ }).click()
+  await expect.poll(() => release !== null, { timeout: 15_000 }).toBe(true)
+  await search.focus()
+  await page.keyboard.type('Riv')
+  ;(release as unknown as () => void)()
+  await expect(bar).toContainText(`Not saved. ${date} ${payee}: `, { timeout: 30_000 })
+  // must not pass: the refusal takes the focus, or the keys typed next go anywhere but the search box
+  await expect(search).toBeFocused()
+  await page.keyboard.type('er')
+  await expect(search).toHaveValue('River')
+  await expect(bar).toContainText('1 step')
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
+  expect(ops).not.toContain('changes.apply')
+  await page.unroute('**/ops/transactions.propose_changes')
+  await search.fill('')
+  await expect(looks).not.toHaveCount(0)
+  // "Show it", by the keyboard, from the other look-alike: the refused row by its exact reference
+  await rowAt(otherAt).locator('td').first().click()
+  expect(await activeIndex()).not.toBe(refusedAt)
+  await bar.getByRole('button', { name: 'Show it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(activeIndex).toBe(refusedAt)
+  // a row the filters hide: "Show it" says so, and nothing moves
+  await search.fill('Utilities:Water')
+  await expect(looks).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect(bar).toContainText('That transaction is not in the rows shown. Clear the search or filters to see it.')
+  await search.fill('')
+  await expect(looks).not.toHaveCount(0)
+  // fix round 6 (RT6-1): the sentence goes once the grid holds the row again (no sentence of any cause)
+  await expect(bar).not.toContainText('That transaction')
+  // fix round 6 (V6-F2): sorted so the refused row is not loaded, with no search or filter to clear: the words say so
+  await grid.getByRole('columnheader', { name: /^Date/ }).first().click()
+  await expect(page).toHaveURL(/dir=asc/)
+  await expect(looks).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect(bar).toContainText('That transaction is not loaded yet. Scroll the list to load more rows.')
+  await expect(bar).not.toContainText('Clear the search')
+  await page.goBack() // the sort's Back step (R2-D31)
+  await expect(page).not.toHaveURL(/dir=asc/)
+  await expect(looks).not.toHaveCount(0)
+  await expect(bar).not.toContainText('That transaction')
+  // fix round 6 (RT6-3, V6-F3): "Show it" pressed while a cell of another row is being edited: the press keeps that
+  // edit first (the editor's own rule), which changes the draft and so takes the refusal's words away, and still
+  // shows the refused row, the focus on it (never on nothing)
+  await expect.poll(findPair).not.toBeNull()
+  const again = (await findPair()) as { first: number; second: number }
+  await rowAt(again.first).locator('td').first().click()
+  await toColumn(page, grid, 'Payee')
+  await page.keyboard.type('Zed')
+  await expect(page.locator('[role="grid"] input:focus')).toHaveCount(1)
+  await bar.getByRole('button', { name: 'Show it' }).click()
+  await expect.poll(activeIndex).toBe(again.second)
+  await expect(bar).toContainText('2 steps')
+  await expect(bar).not.toContainText('Not saved.')
+  expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting', 'stage:set'])
+  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
+  problems.length = 0
+  await discardDraft(page, bar)
 })

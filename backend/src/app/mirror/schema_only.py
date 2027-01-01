@@ -9,9 +9,11 @@ millisecond, so nothing is kept for the process (INV-10, INV-11). So the checker
 (`prepare_apart`): SQLite bounds no statement while it prepares, and its heap limit is process-wide.
 
 **On it, in B.5's order**: the helpers `dsum(x)` and `price_asof(base, quote, date)` (ADR-0016, B.5) registered by
-name and argument count as stubs that are never called (`HELPERS`; the real ones, BC7, register from the same list,
-BL-2509); `printf` and `format` with as many values as a run gives them (`query.register_printf`), so a longer call is
-a mistake here; one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
+name and argument count as stubs that are never called (`HELPERS`; the run's `price_asof` is registered by the same
+`register_price_asof`; the real `dsum`, BC7, registers from the same list, BL-2509). So a check says of `price_asof`
+that it takes three values, and never judges them: a date that is none is found when the run calls it; `printf` and
+`format` with as many values as a run gives them (`query.register_printf`), so a longer call is a mistake here;
+one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
 authorizer allowlist over the database's own objects, `SQLITE_LIMIT_ATTACHED` = 0, the value and column limits,
 `temp_store = MEMORY` under SQLite's hard heap limit).
 
@@ -63,11 +65,13 @@ from types import TracebackType
 from typing import Final, Literal, Self
 
 from app.mirror.ddl_gen import DDL
+from app.mirror.prices import PRICE_ASOF, register_price_asof
 from app.mirror.query import Guard, QueryLimits, Resolver, UserSql, confine, printf_values, register_printf
 
 __all__ = ["HELPERS", "Mistake", "Passed", "Prepared", "Refused", "SchemaOnly", "Unchecked", "Why", "starts_a_select"]
 
-HELPERS: Final = (("dsum", 1), ("price_asof", 3))
+DSUM: Final = ("dsum", 1)
+HELPERS: Final = (DSUM, PRICE_ASOF)
 """The SQL helpers user SQL may call (ADR-0016, B.5): `dsum(x)`, an aggregate, and `price_asof(base, quote, date)`."""
 ATTACH_STEPS: Final = "ATTACH DATABASE ':memory:' AS steps"
 QUERY_ONLY: Final = "PRAGMA query_only = ON"
@@ -162,11 +166,8 @@ def _open() -> sqlite3.Connection:
     built = False
     try:
         con.executescript(DDL)
-        for name, arity in HELPERS:
-            if arity == 1:
-                con.create_aggregate(name, arity, _Aggregate)
-            else:
-                con.create_function(name, arity, _scalar)
+        con.create_aggregate(*DSUM, _Aggregate)
+        register_price_asof(con, _scalar)
         register_printf(con, _scalar)
         con.execute(ATTACH_STEPS)
         con.execute(QUERY_ONLY)

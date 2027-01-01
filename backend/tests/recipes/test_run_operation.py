@@ -15,10 +15,10 @@ from app.mirror.apart import SqlChildren
 from app.mirror.run_apart import RunSql
 from app.recipes.usecases import stage6
 from app.recipes.usecases.run import RunLimits
-from tests.api.support import body
+from tests.api.support import body, client, create_app
 from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
 from tests.mirror.support import publish, unpublish
-from tests.recipes.run_support import GEN2, ROWS, V1, V2, Rig, board, card, codes, fn, make, sql
+from tests.recipes.run_support import GEN2, ROWS, V1, V2, K, Rig, board, card, codes, fn, make, sql
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.op("dashboards.run")]
 
@@ -40,7 +40,6 @@ def test_an_id_a_document_and_a_part_of_it_give_the_same_cards(rig: Rig) -> None
 
 @pytest.mark.error_code("DASHBOARD_UNKNOWN")
 @pytest.mark.error_code("WIDGET_UNKNOWN")
-@pytest.mark.error_code("PARAM_UNKNOWN")
 @pytest.mark.error_code("FORMAT_NEWER")
 @pytest.mark.error_code("RECIPE_TOO_LARGE")
 def test_what_is_not_there_is_refused(rig: Rig) -> None:
@@ -49,12 +48,28 @@ def test_what_is_not_there_is_refused(rig: Rig) -> None:
         return status, error["code"]
 
     assert refused("nope") == (404, "DASHBOARD_UNKNOWN")
-    assert refused(ONE, widgets=["a", "c"]) == (404, "WIDGET_UNKNOWN")
-    assert refused(ONE, widget_params={"c": {}}) == (404, "WIDGET_UNKNOWN")
-    assert refused(ONE, params={"p": 1}) == (404, "PARAM_UNKNOWN")
-    assert refused(ONE, widget_params={"a": {"p": 1}}) == (404, "PARAM_UNKNOWN")
+    assert refused(ONE, widgets=["c", "d"]) == (404, "WIDGET_UNKNOWN")
     assert refused({**ONE, "schemaVersion": 4}) == (422, "FORMAT_NEWER")
     assert refused({**ONE, "description": "x" * 600_000}) == (422, "RECIPE_TOO_LARGE")
+
+
+@pytest.mark.parametrize(
+    ("body_", "why"),
+    [
+        (b'{"document": ' + b"[" * 20_000 + b"]" * 20_000 + b"}", "it is nested too deeply"),
+        (b'{"document": "\xff"}', "it is not UTF-8 text"),
+        (b'{"document": {"n": ' + b"9" * 5000 + b"}}", "it holds a number too long to read"),
+    ],
+    ids=["deep", "not text", "digits"],
+)
+def test_a_body_nobody_can_read_is_refused_with_a_true_reason(rig: Rig, body_: bytes, why: str) -> None:
+    """V5, BL-2502: never a 500, and no fault of ours in the log."""
+    app = client(create_app(lambda: rig.container), raise_app_exceptions=False)
+    headers = {"content-type": "application/json"}
+    r = app.request("POST", f"/api/w/{K}/ops/dashboards.run", content=body_, headers=headers)
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "VALIDATION_FAILED")
+    assert r.json()["error"]["issues"] == [{"path": "/body", "message": f"The request's body cannot be read: {why}."}]
+    assert rig.container.log.lines == []
 
 
 @pytest.mark.error_code("RECIPE_INVALID")
@@ -65,16 +80,15 @@ def test_a_recipe_that_is_no_dashboard_is_refused_with_its_issues(rig: Rig) -> N
     assert (first["path"], {one["severity"] for one in notes}) == ("/layout/columns", {"note"})
     assert error["details"]["issues_total"] == 1 + len(notes)
     # right in shape, wrong at the top: no card can say it
-    status, error = rig.refused({**ONE, "period": {"year": "nope"}})
-    assert (status, error["details"]["issues"][0]["code"]) == (422, "UNKNOWN_REF")
+    status, error = rig.refused({**ONE, "title": "{{params.x}}"})
+    assert (status, error["details"]["issues"][0]["path"]) == (422, "/title")
 
 
-def test_a_dashboard_with_more_mistakes_than_are_listed_does_not_run(rig: Rig) -> None:
+def test_cards_with_more_mistakes_than_are_listed_each_say_their_own(rig: Rig) -> None:
     bad = {"type": "table", "columns": [{"key": "a", "label": "{{x}}"}] * 200}
     doc = board(*(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS a"), visualization=bad) for i in range(6)))
-    status, error = rig.refused(doc)
-    assert (status, error["code"]) == (422, "RECIPE_INVALID")
-    assert error["details"]["issues_total"] == 1206  # and a note a card: it has no place
+    got = rig.run(doc)["widgets"]
+    assert [(one["status"], one["issues_total"], len(one["issues"])) for one in got] == [("error", 200, 20)] * 6
 
 
 BAD_INPUTS: list[dict[str, Any]] = [
@@ -193,17 +207,17 @@ def test_a_third_run_is_refused_and_a_place_comes_back_after_a_failure(
         raise RuntimeError
 
     monkeypatch.setattr(RunSql, "query", breaks)
-    assert [rig.refused(doc)[1]["code"] for _ in range(3)] == ["INTERNAL"] * 3
+    rig.container.log.failures_expected = True
+    assert [codes(rig.run(doc)["widgets"][0]) for _ in range(3)] == [["INTERNAL"]] * 3
     assert [rig.refused("nope")[1]["code"] for _ in range(3)] == ["DASHBOARD_UNKNOWN"] * 3
     monkeypatch.setattr(RunSql, "query", real)
     assert rig.run(doc)["widgets"][0]["status"] == "ok"
 
 
-@pytest.mark.error_code("RUN_DEADLINE")
-def test_a_run_past_its_time_has_no_answer(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_past_its_time_says_so_on_each_card(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(run_s=1e-6))
-    status, error = rig.refused(ONE)
-    assert (status, error["code"], error["retryable"]) == (422, "RUN_DEADLINE", False)
+    got = rig.run(ONE)["widgets"]
+    assert [(one["status"], codes(one)) for one in got] == [("error", ["RUN_DEADLINE"])] * 2
 
 
 @pytest.mark.inv("INV-24")
@@ -268,11 +282,11 @@ def test_two_hostile_runs_end_in_their_time_and_other_reads_go_on(rig: Rig, monk
     monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(run_s=4.0))
     doc = board(card("a", sql("s", ONE_STEP)))
     begun = time.monotonic()
-    runs = [in_thread(lambda: rig.refused(doc)) for _ in range(2)]
+    runs = [in_thread(lambda: rig.run(doc)["widgets"][0]) for _ in range(2)]
     while any(thread.is_alive() for thread, _ in runs):
         assert rig.post("query.sql", {"sql": "SELECT count(*) AS n FROM r_postings"}).status_code == 200
         assert time.monotonic() - begun < SOON
-    assert [got[0][1]["code"] for _, got in runs] == ["RUN_DEADLINE"] * 2
+    assert [codes(got[0]) for _, got in runs] == [["RUN_DEADLINE"]] * 2
 
 
 @pytest.mark.parametrize(
@@ -302,7 +316,8 @@ def test_a_file_with_such_a_number_is_a_mistake_and_stops_no_other_dashboard(rig
     text = json.dumps({**ONE, "id": "huge", "params": [{"name": "p", "type": "number", "default": 5}]})
     text = text.replace('"default": 5', '"default": 1e99999999999999999999999')
     r = rig.post("dashboards.validate", {"text": text})
-    assert [one["code"] for one in body(r)["data"]["issues"]] == ["JSON_SYNTAX"]
+    first = body(r)["data"]["issues"][0]
+    assert (first["code"], first["path"], first["line"]) == ("BAD_VALUE", "/params/0/default", 1)
     (rig.folder / "huge.json").write_text(text, encoding="utf-8")
     rig.write(ONE)
     assert [one["status"] for one in rig.run("board")["widgets"]] == ["ok", "ok"]

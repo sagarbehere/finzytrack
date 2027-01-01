@@ -2,9 +2,9 @@
 // Generate the API's runtime tables from the contract (ADR-0038; ARCHITECTURE.md §4.1, §6.2; S0166, BL-0107).
 //
 // usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--operations PATH]
-//                        [--stdout keys|errors|decode|limits]
+//                        [--stdout keys|errors|decode|limits|steps]
 //
-// Reads contracts/openapi.json (or PATH) and writes four files under frontend/src/api/generated/ (with --stdout,
+// Reads contracts/openapi.json (or PATH) and writes five files under frontend/src/api/generated/ (with --stdout,
 // prints one of them instead; scripts/check_generated.py runs that and fails when the committed file differs):
 //   keys.gen.ts    every operation's declared scope and writes (`x-ft-scope`, `x-ft-writes`), by path and method:
 //                  the query keys are built from it (`api/keys.ts`), never by hand (ADR-0037);
@@ -18,7 +18,9 @@
 //   limits.gen.ts  every GET operation's query parameters with the limits their schema declares (`maxLength`,
 //                  `minLength`, `pattern`, `minimum`, `maximum`; of the one non-null branch of an `anyOf`), so a page
 //                  leaves out a value the operation would refuse instead of sending it (S0227 fix round 1, V6);
-//                  a parameter whose schema the walk cannot read stops the generator.
+//                  a parameter whose schema the walk cannot read stops the generator;
+//   steps.gen.ts   every part of a draft step by its input schema, with its required fields, parts, field kinds,
+//                  allowed texts and non-empty lists: the window reads a kept draft's steps back with it (S1074, BR-56).
 // Fails closed: an operation without both declarations, a scope that does not match its path (a ledger, config or
 // trail operation outside /api/w/{ws}/, an app one inside it, a ledger or trail write outside it), or an error schema
 // without its two constants, stops the generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
@@ -294,6 +296,110 @@ function limitsModule(doc) {
   )
 }
 
+// ---- the draft's step shapes (S1074, BL-1178; BR-56) --------------------------------------------------------------
+// Every part of a step the window reads back (`transactions.drafts.get`), by its input schema: the schemas the step's
+// `action` and `scope` unions name, and every schema they reach, but the scope's `filters` (`TransactionFilters`, read
+// as an object: the list's own filter model). For each: its required fields, its parts (a field holding a part, or a
+// list of parts as `[name]`), each field's kinds of value, the values a text may take (`enum` or `const`) and the
+// lists that must not be empty (`minItems` 1). `features/transactions/draft/encode.ts` decodes with it.
+const OPAQUE = new Set(['TransactionFilters'])
+
+function stepsModule(doc) {
+  const schemas = doc.components?.schemas ?? {}
+  const refName = (ref) => String(ref).split('/').at(-1)
+  const union = (prop, where) => {
+    const v = prop?.anyOf ? prop.anyOf.find((b) => b.oneOf !== undefined || b.discriminator !== undefined) : prop
+    const mapping = v?.discriminator?.mapping
+    if (mapping === undefined) fail(`StepInput.${where}: no discriminated union to read`)
+    return Object.fromEntries(Object.entries(mapping).map(([k, ref]) => [k, refName(ref)]))
+  }
+  const input = schemas.StepInput?.properties
+  if (input === undefined) fail('the contract has no StepInput')
+  const actions = union(input.action, 'action')
+  const scopes = union(input.scope, 'scope')
+  const refs = (x) =>
+    x !== null && typeof x === 'object'
+      ? Object.entries(x).flatMap(([k, v]) => (k === '$ref' ? [refName(v)] : refs(v)))
+      : []
+  const names = new Set()
+  const visit = (name) => {
+    if (names.has(name) || OPAQUE.has(name)) return
+    if (schemas[name] === undefined) fail(`an unresolved step schema ${name}`)
+    names.add(name)
+    for (const r of refs(schemas[name].properties ?? {})) visit(r)
+  }
+  for (const n of [...Object.values(actions), ...Object.values(scopes)]) visit(n)
+  const kinds = (v) => {
+    if (Array.isArray(v.anyOf)) return v.anyOf.flatMap(kinds)
+    if ('$ref' in v) return [names.has(refName(v.$ref)) ? 'part' : 'object']
+    if (v.type === 'array') {
+      const items = v.items ?? {}
+      if ('$ref' in items) return ['part']
+      if (items.type === 'string') return ['strings']
+      fail(`a list of ${JSON.stringify(items)} the step walk cannot read`)
+    }
+    if (!['string', 'integer', 'boolean', 'null'].includes(v.type)) fail(`a field of type ${JSON.stringify(v.type)}`)
+    return [v.type]
+  }
+  const values = (v) => {
+    if (Array.isArray(v.anyOf)) return v.anyOf.flatMap(values)
+    if (Array.isArray(v.enum)) return v.enum
+    if ('const' in v) return [v.const]
+    if (v.type === 'array') return values(v.items ?? {})
+    return []
+  }
+  const part = (v) => {
+    const own = refs(v).filter((r) => names.has(r))
+    if (own.length === 0) return undefined
+    const list = v.type === 'array' || (Array.isArray(v.anyOf) && v.anyOf.some((b) => b.type === 'array'))
+    return list ? [own[0]] : own[0]
+  }
+  const lines = []
+  for (const name of [...names].sort()) {
+    const props = schemas[name].properties ?? {}
+    const keys = Object.keys(props).sort()
+    const shape = { required: [...(schemas[name].required ?? [])].sort() }
+    const parts = Object.fromEntries(keys.flatMap((k) => (part(props[k]) === undefined ? [] : [[k, part(props[k])]])))
+    if (Object.keys(parts).length > 0) shape.parts = parts
+    shape.fields = Object.fromEntries(keys.map((k) => [k, [...new Set(kinds(props[k]))].sort()]))
+    const enums = Object.fromEntries(keys.flatMap((k) => (values(props[k]).length > 0 ? [[k, values(props[k])]] : [])))
+    if (Object.keys(enums).length > 0) shape.enums = enums
+    const nonEmpty = keys.filter((k) => typeof props[k].minItems === 'number' && props[k].minItems >= 1)
+    if (nonEmpty.length > 0) shape.nonEmpty = nonEmpty
+    lines.push(`  ${name}: ${JSON.stringify(shape)},`)
+  }
+  const table = (o) =>
+    Object.entries(o)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `  ${k}: '${v}',`)
+      .join('\n')
+  return (
+    header("the draft step's shapes") +
+    '// Every part of a draft step by its input schema (features/transactions/draft/encode.ts reads it back with it).\n' +
+    "/** A field's kinds of value: a text, a whole number, a yes or no, null, a list of texts, a part of the step\n" +
+    ' * (checked by its own shape), or another object (the filters). */\n' +
+    "export type FieldKind = 'string' | 'integer' | 'boolean' | 'null' | 'strings' | 'part' | 'object'\n\n" +
+    'export interface StepShape {\n' +
+    '  readonly required: readonly string[]\n' +
+    '  readonly parts?: Readonly<Record<string, string | readonly [string]>>\n' +
+    '  readonly fields: Readonly<Record<string, readonly FieldKind[]>>\n' +
+    '  readonly enums?: Readonly<Record<string, readonly string[]>>\n' +
+    '  readonly nonEmpty?: readonly string[]\n' +
+    '}\n\n' +
+    'export const stepShapes: Readonly<Record<string, StepShape>> = {\n' +
+    lines.join('\n') +
+    '\n}\n\n' +
+    '/** The schema of each action kind. */\n' +
+    'export const actionShapes: Readonly<Record<string, string>> = {\n' +
+    table(actions) +
+    '\n}\n\n' +
+    '/** The schema of each scope kind. */\n' +
+    'export const scopeShapes: Readonly<Record<string, string>> = {\n' +
+    table(scopes) +
+    '\n}\n'
+  )
+}
+
 const args = process.argv.slice(2)
 const at = args.indexOf('--contract')
 const contract = at >= 0 ? args[at + 1] : fileURLToPath(new URL('../../contracts/openapi.json', import.meta.url))
@@ -311,12 +417,13 @@ const outputs = {
   errors: () => errorsModule(doc, readOperations()),
   decode: () => decodeModule(doc),
   limits: () => limitsModule(doc),
+  steps: () => stepsModule(doc),
 }
 
 const which = args.indexOf('--stdout')
 if (which >= 0) {
   const name = args[which + 1]
-  if (!(name in outputs)) fail('--stdout needs keys, errors, decode or limits')
+  if (!(name in outputs)) fail('--stdout needs keys, errors, decode, limits or steps')
   process.stdout.write(outputs[name]())
 } else {
   const texts = Object.entries(outputs).map(([name, make]) => [name, make()]) // all made before any is written

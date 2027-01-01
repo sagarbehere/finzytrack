@@ -30,6 +30,8 @@ import { entry, proposal } from '../changes/proposalFixtures'
 
 /** One workspace per test: the window keeps one kept draft per workspace for its life (`useDraftSave`). */
 let wsCount = 0
+/** The page's error sink (the app's error path), to read what a refusal presented. */
+let sink: ReturnType<typeof installFoundations>['errors'] | null = null
 let WS = ''
 
 const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
@@ -90,6 +92,12 @@ function sidecar(server: ListServer) {
     calls: [] as { op: string; body: Record<string, unknown> }[],
     /** S1073: the promotion guard's facts `changes.save_guard` answers (a real ledger: no mark, txn.batch not promoted). */
     guard: { test_copy: false, promoted: ['balance.add', 'data.undo', 'txn.add'] },
+    /** S1074 fix round 3: the next propose refused at the transaction of the draft's first step of this action kind,
+     * named as the server names it (`TRANSACTION_NOT_READ {transaction}`). */
+    refuseAt: null as { kind: string; noTarget?: boolean } | null,
+    /** S1074 fix round 5: the next propose waits for `releasePropose()`. */
+    holdPropose: false,
+    releasePropose: null as (() => void) | null,
   }
   const meta = () => ({
     request_id: 'invented',
@@ -192,7 +200,56 @@ function sidecar(server: ListServer) {
           s.draft = null
           return ok({ last_save: 'none' })
         case 'transactions.propose_changes': {
+          if (s.holdPropose) {
+            s.holdPropose = false
+            await new Promise<void>((resolve) => {
+              s.releasePropose = resolve
+            })
+          }
           if (d === null || d.revision !== body['expected_revision']) return refused('DRAFT_STALE')
+          const at = s.refuseAt
+          const bad = at === null ? undefined : d.steps.find((x) => (x['action'] as { kind: string }).kind === at.kind)
+          const named = (bad?.['scope'] as { targets?: { id: string; content_hash: string }[] } | undefined)
+            ?.targets?.[0]
+          const row =
+            named === undefined
+              ? undefined
+              : (
+                  (await listed()) as {
+                    id: string
+                    content_hash: string
+                    date?: string
+                    payee?: string | null
+                    narration?: string
+                  }[]
+                ).find((t) => t.id === named.id && t.content_hash === named.content_hash)
+          if (at !== null && named !== undefined && row !== undefined) {
+            s.refuseAt = null
+            return reply(
+              {
+                error: {
+                  code: 'TRANSACTION_NOT_READ',
+                  class: 'invalid',
+                  message: 'Beancount would not read this transaction as the change asked for.',
+                  data_safe: true,
+                  next_step: 'Nothing was saved.',
+                  issues: [],
+                  retryable: false,
+                  retry_after_ms: null,
+                  details: {
+                    ...(at.noTarget === true ? {} : { target: { id: named.id, content_hash: named.content_hash } }),
+                    date: row.date,
+                    payee: row.payee ?? null,
+                    narration: row.narration,
+                  },
+                  correlation_id: 'c',
+                  outcome: null,
+                },
+                meta: meta(),
+              },
+              422,
+            )
+          }
           const plan = `p${String(s.calls.length)}`
           d.proposed = plan
           s.plans.set(plan, 'free')
@@ -249,15 +306,20 @@ function sidecar(server: ListServer) {
     }
     return reply(answer)
   }
-  return { s, fetch: fetchFn as unknown as typeof globalThis.fetch }
+  return { s, fetch: fetchFn as unknown as typeof globalThis.fetch, listed }
 }
 
-async function page(guard?: { test_copy: boolean; promoted: string[] }) {
+async function page(
+  guard?: { test_copy: boolean; promoted: string[] },
+  /** S1074 fix round 3: a kept draft the server holds before the page opens (read back: steps, no blocks). */
+  kept?: (rows: { id: string; content_hash: string; key_digest?: string | null }[]) => Step[],
+) {
   wsCount += 1
   WS = `00000000000000${wsCount.toString(16).padStart(2, '0')}`
   const server = createListServer({ count: 30, delay: 0, workspace: WS })
   const side = sidecar(server)
   if (guard !== undefined) side.s.guard = guard
+  if (kept !== undefined) side.s.draft = { id: 'd-kept', revision: 1, steps: kept(await side.listed()), proposed: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -292,6 +354,7 @@ async function page(guard?: { test_copy: boolean; promoted: string[] }) {
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
+            sink = f.errors
             installPlatform(app, { apple: true })
           },
         },
@@ -301,7 +364,7 @@ async function page(guard?: { test_copy: boolean; promoted: string[] }) {
   })
   mounted.push(w)
   await settle()
-  return { w, side: side.s }
+  return { w, side: side.s, listed: side.listed }
 }
 
 /** Waits until `ok()` holds, up to `rounds` settles. */
@@ -578,6 +641,308 @@ describe('[CAP-TXN-SAVE] BL-1165: the page’s save', () => {
     await new Promise((r) => setTimeout(r, 5200))
     await settle()
     expect(text(w)).toMatch(/Last save: 2 transactions at \d\d:\d\d/)
+  })
+})
+
+describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor keeps at once; the server judges at the save', () => {
+  /** Opens the posting editor on transaction `n`'s first line and types `units` into Units. */
+  async function postingEdit(n: number, units: string): Promise<void> {
+    const amount = rowOf(n)?.querySelector<HTMLElement>(`tr:first-of-type > td[aria-colindex="${String(amountCol())}"]`)
+    amount?.click()
+    await settle()
+    key(document.activeElement, { key: 'Enter' })
+    await settle()
+    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    if (box === null)
+      throw new Error(
+        `no posting editor: col ${String(amountCol())} active ${String(document.activeElement?.getAttribute('aria-colindex'))} toasts ${said().join('|')} dialog ${String(dialog()?.textContent)}`,
+      )
+    box.value = units
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  const amountCol = () =>
+    Number(
+      [...document.querySelectorAll('th[scope="col"]')]
+        .find((h) => h.textContent.trim().startsWith('Amount'))
+        ?.getAttribute('aria-colindex'),
+    )
+  const dialog = () => document.querySelector('[role="dialog"]')
+  const saveButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim().startsWith('Save')) ??
+    null
+  /** A press on the bar's Save: the pointer goes down outside the editor (which keeps), then the click. */
+  async function pressSave(): Promise<void> {
+    const b = saveButton()
+    b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    b?.click()
+    await settle()
+  }
+  const ops = (side: ReturnType<typeof sidecar>['s']) =>
+    side.calls.map((c) => c.op).filter((o) => o !== 'transactions.of_targets')
+  const postingStaged = (side: ReturnType<typeof sidecar>['s']) =>
+    stages(side).some((c) =>
+      ((c.body['append'] ?? []) as { action: { kind: string } }[]).some((a) => a.action.kind === 'posting'),
+    )
+
+  for (const sameRow of [false, true])
+    it(`Save pressed with the posting editor open keeps its edit first, then proposes with it (${sameRow ? 'the same row' : 'another row'})`, async () => {
+      const { side } = await page()
+      await typeInto(3, 'Riverside Deli')
+      key(editor(), { key: 'Enter' })
+      await settle()
+      await postingEdit(sameRow ? 3 : 5, '-7')
+      await pressSave()
+      await until(() => ops(side).includes('transactions.propose_changes'))
+      const order = ops(side)
+      expect(postingStaged(side)).toBe(true)
+      expect(order.lastIndexOf('transactions.drafts.stage')).toBeLessThan(order.indexOf('transactions.propose_changes'))
+      expect(said()).not.toContain('This row is being saved.')
+      expect(dialog()).toBeNull()
+    })
+
+  it('Review… pressed with the posting editor open keeps its edit first too', async () => {
+    const { side } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    await postingEdit(5, '-7')
+    const review = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent.trim().startsWith('Review'),
+    )
+    review?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    review?.click()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    expect(postingStaged(side)).toBe(true)
+  })
+
+  it('⌘S in the posting editor keeps its edit, then saves (RT1-4)', async () => {
+    const { side } = await page()
+    await postingEdit(5, '-7')
+    key(document.querySelector('[role="dialog"] input'), { key: 's', metaKey: true })
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    const order = ops(side)
+    expect(order.indexOf('transactions.drafts.stage')).toBeLessThan(order.indexOf('transactions.propose_changes'))
+    expect(postingStaged(side)).toBe(true)
+  })
+
+  it('must not pass (RT2-1): a press outside the posting editor (a link, the page left) drops its edit', async () => {
+    const { side } = await page()
+    await postingEdit(5, '-7')
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await nextTick()
+    expect(dialog()).toBeNull() // kept on the press itself: nothing left for a page change to drop
+    await settle()
+    expect(postingStaged(side)).toBe(true)
+  })
+
+  it('must not pass: a save the server refuses saves, loses the draft, names no transaction or offers Activity', async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' }) // kept at once, as typed
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    await settle()
+    // the transaction as the server names it (its date and payee), and the server's words
+    expect(text(w)).toMatch(
+      /Not saved\. \d{4}-\d{2}-\d{2} [^:]+: Beancount would not read this transaction as the change asked for\. Change it and save again\./,
+    )
+    expect(text(w)).not.toContain('line 1') // the transaction, never a line (the owner's "2", 2027-01-01)
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent.includes('Open in Activity'))).toBe(false)
+    expect(side.plans.size).toBe(0)
+    expect(side.draft?.steps).toHaveLength(1) // the draft as it was: the user changes the cell and saves again
+    await postingEdit(5, '-7')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    expect(text(w)).not.toContain('Beancount would not read') // the words go once the draft changes
+    await pressSave()
+    await until(() => side.plans.size > 0)
+    expect(side.plans.size).toBe(1)
+  })
+
+  it('must not pass (RT4-1, fix round 5): of two rows with one date and payee, "Show it" marks another, or the refusal moves the focus on its own', async () => {
+    const { w, side, listed } = await page()
+    const rows = (await listed()) as { id: string; date?: string; payee?: string | null; narration?: string }[]
+    const seen = new Map<string, number>()
+    let pair: [number, number] | null = null
+    rows.forEach((r, i) => {
+      const k = `${String(r.date)}|${String(r.payee)}`
+      const first = seen.get(k)
+      if (first === undefined) seen.set(k, i)
+      else pair ??= [first, i]
+    })
+    expect(pair).not.toBeNull()
+    const [a, b] = pair as unknown as [number, number]
+    const nOf = (i: number) => Number(/Invented transaction (\d+)/.exec(rows[i]?.narration ?? '')?.[1])
+    await postingEdit(nOf(b), '0') // the refused one: the second of the two look-alikes
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    // the other look-alike made the active row, so a page that leaves the focus where it was fails
+    rowOf(nOf(a))?.querySelector<HTMLElement>('tr:first-of-type > td[aria-colindex="5"]')?.click()
+    await settle()
+    expect(document.activeElement?.closest('tbody')?.textContent).toContain(`Invented transaction ${String(nOf(a))}`)
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+    // fix round 5 (the owner's "2"): nothing moves on its own
+    expect(document.activeElement?.closest('tbody')?.textContent).toContain(`Invented transaction ${String(nOf(a))}`)
+    // the words fit both rows; "Show it" makes the one the server named the active row, by its exact reference
+    const show = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (x) => x.textContent.trim() === 'Show it',
+    )
+    expect(show).toBeDefined()
+    show?.click()
+    await settle()
+    const active = document.activeElement?.closest('tbody')
+    expect(active?.textContent).toContain(`Invented transaction ${String(nOf(b))}`)
+    expect(active?.textContent).not.toContain(`Invented transaction ${String(nOf(a))}`)
+  })
+
+  it('must not pass: details with no reference name a transaction (or stop the save with a crash)', async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting', noTarget: true }
+    await pressSave()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    await settle()
+    // not the server's answer as the contract has it: the bar names nothing
+    expect(text(w)).not.toMatch(/Not saved\. \d{4}-\d{2}-\d{2}/)
+    // the server's refusal itself on the app's error path (a toast with its words), never a crash of the window's own
+    expect(sink?.notices.value.map((x) => [x.error.code, x.presentation])).toEqual([['TRANSACTION_NOT_READ', 'toast']])
+    expect(side.draft?.steps).toHaveLength(1)
+  })
+
+  it('must not pass (RT5-1): a refusal arriving while the user types in another row moves the focus or changes the draft', async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    side.holdPropose = true
+    await pressSave()
+    await until(() => side.releasePropose !== null)
+    await typeInto(12, 'Corn') // another row's payee, the editor open
+    const box = editor()
+    const staged = stages(side).length
+    side.releasePropose?.()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+    expect(document.activeElement).toBe(box)
+    expect(box?.value).toBe('Corn')
+    expect(stages(side).length).toBe(staged)
+    expect(side.draft?.steps).toHaveLength(1)
+  })
+
+  // fix round 6 (RT6-2, RT6-3, V6-F3): "Show it" pressed while an editor is open in another row
+  const showIt = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent.trim() === 'Show it') ?? null
+  const focusedRow = () => document.activeElement?.closest('tbody')?.textContent ?? ''
+  async function refusedAt5(w: VueWrapper, side: ReturnType<typeof sidecar>['s']): Promise<void> {
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    await settle()
+  }
+
+  it('must not pass (RT6-3, V6-F3): "Show it" pressed with a cell open in another row shows nothing or drops the focus', async () => {
+    const { w, side } = await page()
+    await refusedAt5(w, side)
+    await typeInto(12, 'Corn')
+    const staged = stages(side).length
+    showIt()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    editor()?.blur() // the press takes the focus: the cell keeps its edit (the editor's own rule), the draft changes
+    await settle()
+    expect(stages(side).length).toBe(staged + 1)
+    const pressed = showIt() // the press lands on what was pressed
+    expect(pressed).not.toBeNull()
+    pressed?.click()
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await settle()
+    expect(focusedRow()).toContain('Invented transaction 5')
+    expect(text(w)).not.toContain('Not saved.') // the draft changed: the refusal's words went with the press
+    expect(side.draft?.steps).toHaveLength(2)
+  })
+
+  it('must not pass (RT6-2): "Show it" pressed while the posting editor stays open moves the grid under it', async () => {
+    const { w, side } = await page()
+    await refusedAt5(w, side)
+    await postingEdit(12, 'abc') // a box that does not read: a press outside keeps the editor open
+    showIt()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    showIt()?.click()
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    await settle()
+    expect(dialog()).not.toBeNull()
+    expect(dialog()?.contains(document.activeElement)).toBe(true) // the focus back in the editor, at its reason
+    expect(text(w)).toContain('Change it and save again.')
+    expect(text(w)).not.toContain('not in the rows shown')
+    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    if (box === null) throw new Error('no posting editor')
+    box.value = '-7'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    key(box, { key: 'Enter' })
+    await settle()
+    expect(dialog()).toBeNull()
+    // Enter moves on from the edited row, never from the refused one "Show it" would have aimed the grid at
+    expect(focusedRow()).toContain('Invented transaction 12')
+  })
+
+  it("must not pass (F2): the same draft saved again with another answer keeps the last refusal's words", async () => {
+    const { w, side } = await page()
+    await postingEdit(5, '0')
+    key(document.querySelector('[role="dialog"] input'), { key: 'Enter' })
+    await settle()
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => text(w).includes('Not saved.'))
+    // the same draft proposed again (Review…), and now the server plans it (the ledger changed outside meanwhile);
+    // the review is left, so the draft is unchanged: the last refusal's words must not come back over it
+    const review = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.textContent.trim().startsWith('Review'),
+    )
+    expect(review).toBeDefined()
+    review?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    review?.click()
+    await until(() => side.plans.size > 0)
+    await settle()
+    key(document.activeElement, { key: 'Escape' })
+    await settle()
+    expect(ops(side)).not.toContain('changes.apply') // nothing saved: the draft is the one refused before
+    expect(text(w)).not.toContain('Not saved.')
+  })
+
+  it('V3-2: a draft read back (no blocks of its own, as after a reload) still names the transaction', async () => {
+    const { w, side } = await page(undefined, (rows) => {
+      const t = rows[4] as { id: string; content_hash: string; key_digest?: string | null }
+      return [
+        {
+          id: '00000000-0000-4000-8000-000000000001.0',
+          label: 'Amount · 1 txn',
+          reached_off_screen: false,
+          scope: { kind: 'targets', targets: [{ id: t.id, content_hash: t.content_hash, key_digest: t.key_digest }] },
+          action: {
+            kind: 'posting',
+            source_index: 0,
+            set: { price: { form: '@', number: '-2', currency: 'USD' } },
+            clear: [],
+          },
+        },
+      ]
+    })
+    await until(() => text(w).includes('Draft:'))
+    side.refuseAt = { kind: 'posting' }
+    await pressSave()
+    await until(() => ops(side).includes('transactions.propose_changes'))
+    await settle()
+    expect(text(w)).toMatch(/Not saved\. \d{4}-\d{2}-\d{2} [^:]+: Beancount would not read this transaction/)
   })
 })
 

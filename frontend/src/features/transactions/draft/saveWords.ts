@@ -131,3 +131,36 @@ export function hiddenCount(
   }
   return [...shown.values()].filter((s) => !s).length
 }
+
+/** A refused save's words naming the transaction the server refused (S1074 fix rounds 2 and 3; the owner's "2",
+ * 2027-01-01: the save names the transaction, not the line): `TRANSACTION_NOT_READ`'s transaction, its date and payee
+ * (its narration when it has none, or an empty one) as the steps leave them and the server sends them (fix round 4,
+ * RT4-1: as the grid draws the row), so the words need nothing the window holds and read the same after a reload. */
+export function refusedSaveWords(
+  transaction: { readonly date: string; readonly payee: string | null; readonly narration: string },
+  message: string,
+): string {
+  // fix round 4 (RT4-2): an empty payee names nothing: the narration then
+  const who = transaction.payee !== null && transaction.payee !== '' ? transaction.payee : transaction.narration
+  return `Not saved. ${transaction.date} ${who}: ${message} Change it and save again.`
+}
+
+/** Why a refused save's "Show it" found no row in the grid (S1074 fix round 6, V6-F2: the words fit the cause), from
+ * what the server states (`transactions.of_targets`: whether these filters, the search included, select it): they do
+ * not, so clearing them shows it; they do, so it is in the list but not loaded yet; no answer for it yet, the fact
+ * alone. */
+export function notShownWords(
+  target: { readonly id: string; readonly content_hash: string },
+  answer:
+    | readonly {
+        readonly transaction: { readonly id: string; readonly content_hash: string }
+        readonly selected: boolean
+      }[]
+    | undefined,
+): string {
+  const k = rowKey(target)
+  const mine = (answer ?? []).filter((i) => rowKey(i.transaction) === k)
+  if (mine.length === 0) return 'That transaction is not in the rows shown.'
+  if (mine.some((i) => i.selected)) return 'That transaction is not loaded yet. Scroll the list to load more rows.'
+  return 'That transaction is not in the rows shown. Clear the search or filters to see it.'
+}

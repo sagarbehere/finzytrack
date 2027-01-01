@@ -110,6 +110,11 @@ function onKeydown(e: KeyboardEvent): void {
   if (how === 'cancel') {
     e.preventDefault()
     end('cancel', props.original)
+  } else if (how === 'save' || how === 'filter') {
+    // R2-T8, R2-D1 (S1074 fix round 1, RT1-4): ⌘S and ⌘↵ keep the edit, then save; ⌘F keeps it, then goes to the
+    // filter bar
+    e.preventDefault()
+    keep(how)
   } else if (how === 'right' || how === 'left') {
     const all = stops()
     const last = how === 'right' ? all.at(-1) : all[0]

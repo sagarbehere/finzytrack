@@ -19,7 +19,7 @@ import { chordOf, pageKey } from '../../components/app/keyGroups'
 import type { CellEdit, PageKey, RowMenuItem } from '../../components/app/table/types'
 import { showToast } from '../../components/app/useToasts'
 import { transactionColumns, type TxnLine, type TxnRow } from './columns'
-import { addHandStep, twinKeys } from './draft/draft'
+import { addHandStep, rowKey, twinKeys } from './draft/draft'
 import {
   actsOfEdit,
   addLineAct,
@@ -31,7 +31,7 @@ import {
   removeLine,
   type Acts,
 } from './draft/edits'
-import { hiddenCount } from './draft/saveWords'
+import { hiddenCount, notShownWords } from './draft/saveWords'
 import { useDraftSave } from './draft/useDraftSave'
 import { promotionNotice } from './promotion'
 import { closedMark, draftTargets, lockedRows, rowMaker } from './rows'
@@ -41,9 +41,13 @@ const OF_TARGETS = '/api/w/{ws}/ops/transactions.of_targets' as const
 const SAVE_GUARD = '/api/w/{ws}/ops/changes.save_guard' as const
 
 /** What the page's table offers the draft's menu items. */
-interface TableFocus {
+export interface TableFocus {
   activeId(): string | null
   activeLine(): number | null
+  /** The block made the active one, focused and scrolled to (false: the grid does not hold it). */
+  activateBlock(id: string): Promise<boolean>
+  /** S1074 fix round 6 (RT6-2): whether a cell's editor is open. */
+  editing(): boolean
 }
 
 export function usePageDraft(
@@ -74,6 +78,20 @@ export function usePageDraft(
     draftOnly,
     undoLast: () => {
       undoLast()
+    },
+    // S1074 fix rounds 4 and 5: the bar's "Show it" makes a refused save's transaction the active row, by its exact
+    // reference (two rows may share a date and payee); false for one the grid does not hold. Fix round 6: nothing
+    // while a cell's editor stays open (RT6-2: the grid's active row would move under it, and the editor's Enter
+    // would then move on from the refused row; the press already gave the focus back to the editor, at its reason);
+    // why the grid does not hold the row, read from the rows drawn and the server's answer for these filters
+    reveal: {
+      show: (target) => {
+        const table = page.table()
+        if (table === null) return Promise.resolve(false)
+        if (table.editing()) return Promise.resolve(null)
+        return table.activateBlock(rowKey(target))
+      },
+      hidden: (target) => (held.value.has(rowKey(target)) ? null : notShownWords(target, ofTargets.data.value?.items)),
     },
   })
   const draft = computed(() => draftSave.state.value.draft)
@@ -139,6 +157,8 @@ export function usePageDraft(
       ambiguous: (k) => twins.value.has(k),
     }),
   )
+  /** The rows the grid holds (S1074 fix round 6: a refused save's "Show it" finds the row among them). */
+  const held = computed(() => new Set(blocks.value.map((b) => b.id)))
   const closedBy = computed(
     () =>
       new Map<string, string>(

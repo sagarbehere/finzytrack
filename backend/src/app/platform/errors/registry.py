@@ -64,6 +64,7 @@ class ErrorCode(StrEnum):
     PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
     EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
     PAD_AMBIGUOUS = "PAD_AMBIGUOUS"
+    PAD_FILLS_UNKNOWN = "PAD_FILLS_UNKNOWN"
     CHECK_DOES_NOT_AGREE = "CHECK_DOES_NOT_AGREE"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
@@ -162,6 +163,7 @@ class ErrorCode(StrEnum):
     TARGET_CHANGED = "TARGET_CHANGED"
     TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
+    TRANSACTION_NOT_READ = "TRANSACTION_NOT_READ"
     IDENTITY_KEY = "IDENTITY_KEY"
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
@@ -191,9 +193,7 @@ class ErrorCode(StrEnum):
     TOO_MANY_THEMES = "TOO_MANY_THEMES"
     RECIPE_INVALID = "RECIPE_INVALID"
     WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
-    PARAM_UNKNOWN = "PARAM_UNKNOWN"
     ANSWER_TOO_LARGE = "ANSWER_TOO_LARGE"
-    RUN_DEADLINE = "RUN_DEADLINE"
     RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
 
@@ -436,6 +436,19 @@ class TargetsDetails:
     which one (a stated limit, `app.transactions.propose`)."""
 
     targets: tuple[TargetRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionDetails:
+    """The one transaction a refused change is about (S1074 fix round 3, A-transactions B.2.2): its reference (as the
+    mirror holds it), and its date, payee (None: no payee) and narration as the change's steps leave them (fix round 4,
+    RT4-1: as the window draws the row), ledger text; so the window names it with no draft of its own at hand (after a
+    reload too)."""
+
+    target: TargetRef
+    date: str
+    payee: str | None
+    narration: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1222,6 +1235,23 @@ def specs() -> tuple[ErrorSpec, ...]:
             see=None,
         ),
         ErrorSpec(
+            ErrorCode.PAD_FILLS_UNKNOWN,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the ledger says the same the next time
+            # S1070 (broad review BR-8; owner triage 2026-12-31, "Yes"): Beancount's padding names its pad and check by
+            # place, date, accounts and commodity only; two entries at one place (a `lineno:` or `filename:` metadata
+            # line, a plugin's entries) or no check at that place leave what a pad fills unknown, so the change is not
+            # guessed. Fix round 1 (verifier V6): words true of each of those cases
+            message="Finzytrack cannot tell which balance check a pad fills here. Nothing was changed.",
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step=(
+                "This happens when balance checks or pads carry lineno or filename metadata lines, or when a plugin"
+                " adds or changes them. Remove those lines, then try again."
+            ),
+            details=None,
+            see=None,
+        ),
+        ErrorSpec(
             ErrorCode.CHECK_DOES_NOT_AGREE,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,  # the ledger and the check are the same the next time
@@ -1805,15 +1835,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Read the dashboard to see its cards' ids.",
             details=None,
         ),
-        ErrorSpec(
-            ErrorCode.PARAM_UNKNOWN,
-            ErrorClass.NOT_FOUND,
-            retryable=False,
-            message="This dashboard, or the card named, has no parameter of that name.",
-            data_safe=True,  # a read: nothing is written
-            next_step="Read the dashboard to see its parameters.",
-            details=None,
-        ),
         ErrorSpec(  # S2520 V4: an AI app's `dashboards.run`; no mistake of the recipe's
             ErrorCode.ANSWER_TOO_LARGE,
             ErrorClass.INVALID,
@@ -1821,15 +1842,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard's help texts and values are too long for one answer to an AI app.",
             data_safe=True,  # a read: nothing is written
             next_step="Ask for fewer cards at a time: name them in `widgets`.",
-            details=None,
-        ),
-        ErrorSpec(
-            ErrorCode.RUN_DEADLINE,
-            ErrorClass.INVALID,  # as a query past its time (QUERY_REFUSED): the same run would meet it again
-            retryable=False,
-            message="This dashboard took longer than 60 seconds in all and was stopped.",
-            data_safe=True,  # a read: nothing is written
-            next_step="Ask for a shorter period, or show fewer charts.",
             details=None,
         ),
         ErrorSpec(
@@ -2248,6 +2260,18 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,
+        ),
+        # S1074 fix round 3 (the owner's "2", 2027-01-01): the engine would not read one transaction of the change as
+        # asked, and the propose found which by itself (`app.transactions.propose`): the save names it
+        ErrorSpec(
+            ErrorCode.TRANSACTION_NOT_READ,
+            ErrorClass.INVALID,
+            retryable=False,  # the same change is read the same way the next time
+            message="Beancount would not read this transaction as the change asked for.",
+            data_safe=True,  # refused while planning: nothing was written
+            next_step="Nothing was saved. Check what you changed in it (the amounts, prices, costs and names), then "
+            "save again.",
+            details=TransactionDetails,  # a propose's refusal: no save was asked, so no outcome of a save
         ),
         # S1013 (INV-21 (c), B-J19): an identity key is set, removed, or removed with its posting
         ErrorSpec(

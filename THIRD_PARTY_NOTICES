@@ -9,6 +9,7 @@ annotated-doc 0.0.5  MIT
 annotated-types 0.8.0  MIT
 anthropic 1.13.0  MIT
 anyio 4.15.1  MIT
+certifi 2026.7.22  MPL-2.0
 click 8.5.0  BSD-3-Clause
 defusedxml 0.7.1  PSF-2.0
 docstring_parser 0.18.0  MIT
@@ -16,7 +17,9 @@ fastapi 0.143.0  MIT
 genai-prices 0.3.0  MIT
 griffelib 2.4.1  ISC
 h11 0.16.0  MIT
+httpcore 1.0.9  BSD-3-Clause
 httpcore2 2.18.0  BSD-3-Clause
+httpx 0.28.1  BSD-3-Clause
 httpx2 2.18.0  BSD-3-Clause
 idna 3.20  BSD-3-Clause
 jiter 0.19.0  MIT

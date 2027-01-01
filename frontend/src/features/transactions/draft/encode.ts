@@ -8,7 +8,14 @@
 // - **Decode** follows the wire's rule (S1012): an optional part answered as null is not given. The one required part
 //   that may be null is `set`'s value (`set payee` to null: no payee), which is kept (I10; an inventory test over the
 //   contract holds it the only one). A step of a kind or scope this build does not know is refused whole.
-import type { StepAnswer, StepInput } from '../../../api/schemas'
+import {
+  actionShapes,
+  scopeShapes,
+  stepShapes,
+  type FieldKind,
+  type StepAnswer,
+  type StepInput,
+} from '../../../api/schemas'
 import { effectiveSteps, type Draft, type DraftStep } from './draft'
 
 export const NOT_SENT_YET = 'Drop my edit and Apply my edit are not sent to the draft yet.'
@@ -34,190 +41,14 @@ export function encodeStep(step: DraftStep): Encoded {
   return { ok: true, input }
 }
 
-/** Each part of a step by its contract schema name: the fields it requires, the parts it holds, by field (a list of
- * parts as `[name]`), and the fields that must be a text, a whole number or a list of at least one. Tests hold every
- * list equal to the contract's (`contracts/openapi.json`), so a step read back malformed is refused whole (F5, V2-6). */
-/** A field's kinds of value: a text, a whole number, a yes or no, null, a list of texts, a part of the step (checked by
- * its own shape), or another object (the filters). */
-export type FieldKind = 'string' | 'integer' | 'boolean' | 'null' | 'strings' | 'part' | 'object'
-
-export const SHAPES: Readonly<
-  Record<
-    string,
-    {
-      readonly required: readonly string[]
-      readonly parts?: Readonly<Record<string, string | readonly [string]>>
-      /** Every field the shape has, with the kinds of value it may hold (F5, V2-6, V3-6). */
-      readonly fields: Readonly<Record<string, readonly FieldKind[]>>
-      /** The values a text field may take (the contract's `enum` or `const`; a list's items for a list of texts). */
-      readonly enums?: Readonly<Record<string, readonly string[]>>
-      readonly nonEmpty?: readonly string[]
-    }
-  >
-> = {
-  SetField: {
-    required: ['kind', 'field', 'value'],
-    fields: { field: ['string'], kind: ['string'], value: ['null', 'string', 'strings'] },
-    enums: { field: ['date', 'flag', 'payee', 'narration', 'tags', 'links'], kind: ['set'] },
-  },
-  AppendText: {
-    required: ['kind', 'field', 'text'],
-    fields: { field: ['string'], kind: ['string'], text: ['string'] },
-    enums: { field: ['payee', 'narration'], kind: ['append'] },
-  },
-  TagsEdit: {
-    required: ['kind'],
-    fields: { add: ['strings'], kind: ['string'], remove: ['strings'] },
-    enums: { kind: ['tags'] },
-  },
-  LinksEdit: {
-    required: ['kind'],
-    fields: { add: ['strings'], kind: ['string'], remove: ['strings'] },
-    enums: { kind: ['links'] },
-  },
-  PostingEdit: {
-    required: ['kind', 'source_index'],
-    parts: { set: 'PostingSet' },
-    fields: { clear: ['strings'], kind: ['string'], set: ['part'], source_index: ['integer'] },
-    enums: { clear: ['units', 'commodity', 'cost', 'price'], kind: ['posting'] },
-  },
-  PostingSet: {
-    required: [],
-    parts: { cost: 'CostSpec', price: 'PriceSpec' },
-    fields: {
-      account: ['null', 'string'],
-      commodity: ['null', 'string'],
-      cost: ['null', 'part'],
-      price: ['null', 'part'],
-      units: ['null', 'string'],
-    },
-  },
-  CostSpec: {
-    required: ['form'],
-    fields: {
-      currency: ['null', 'string'],
-      date: ['null', 'string'],
-      form: ['string'],
-      label: ['null', 'string'],
-      per: ['null', 'string'],
-      total: ['null', 'string'],
-    },
-    enums: { form: ['{}', '{{}}'] },
-  },
-  PriceSpec: {
-    required: ['form', 'number', 'currency'],
-    fields: { currency: ['string'], form: ['string'], number: ['string'] },
-    enums: { form: ['@', '@@'] },
-  },
-  PostingAdd: {
-    required: ['kind', 'posting'],
-    parts: { posting: 'PostingSpec' },
-    fields: { kind: ['string'], posting: ['part'] },
-    enums: { kind: ['posting_add'] },
-  },
-  PostingSpec: {
-    required: ['account'],
-    parts: { cost: 'CostSpec', price: 'PriceSpec', meta: ['MetaValue'] },
-    fields: {
-      account: ['string'],
-      commodity: ['null', 'string'],
-      cost: ['null', 'part'],
-      meta: ['part'],
-      price: ['null', 'part'],
-      units: ['null', 'string'],
-    },
-  },
-  MetaValue: {
-    required: ['key', 'type', 'value'],
-    fields: { key: ['string'], type: ['string'], value: ['string'] },
-    enums: { type: ['text', 'date', 'number', 'bool', 'account', 'commodity', 'amount'] },
-  },
-  PostingRemove: {
-    required: ['kind', 'source_index'],
-    fields: { kind: ['string'], source_index: ['integer'] },
-    enums: { kind: ['posting_remove'] },
-  },
-  ReplaceAccount: {
-    required: ['kind', 'to_account'],
-    fields: { from_account: ['null', 'string'], kind: ['string'], to_account: ['string'] },
-    enums: { kind: ['replace_account'] },
-  },
-  MetaEdit: {
-    required: ['kind', 'op', 'key'],
-    fields: {
-      key: ['string'],
-      kind: ['string'],
-      op: ['string'],
-      source_index: ['integer', 'null'],
-      to: ['null', 'string'],
-      type: ['null', 'string'],
-      value: ['null', 'string'],
-    },
-    enums: {
-      kind: ['meta'],
-      op: ['set', 'remove', 'rename'],
-      type: ['text', 'date', 'number', 'bool', 'account', 'commodity', 'amount'],
-    },
-  },
-  DeleteAction: { required: ['kind'], fields: { kind: ['string'] }, enums: { kind: ['delete'] } },
-  KeepAction: { required: ['kind'], fields: { kind: ['string'] }, enums: { kind: ['keep'] } },
-  AddAction: {
-    required: ['kind', 'transaction'],
-    parts: { transaction: 'NewTransaction' },
-    fields: { kind: ['string'], transaction: ['part'] },
-    enums: { kind: ['add'] },
-  },
-  NewTransaction: {
-    required: ['date', 'narration', 'postings'],
-    parts: { postings: ['PostingSpec'], meta: ['MetaValue'] },
-    fields: {
-      date: ['string'],
-      flag: ['string'],
-      links: ['strings'],
-      meta: ['part'],
-      narration: ['string'],
-      payee: ['null', 'string'],
-      postings: ['part'],
-      tags: ['strings'],
-    },
-    nonEmpty: ['postings'],
-  },
-  TargetsScope: {
-    required: ['kind', 'targets'],
-    parts: { targets: ['HeldTarget'] },
-    fields: { kind: ['string'], targets: ['part'] },
-    enums: { kind: ['targets'] },
-    nonEmpty: ['targets'],
-  },
-  AllScope: {
-    required: ['kind', 'filters', 'at_step'],
-    parts: { at_step: 'AtStep', excluded: ['HeldTarget'] },
-    fields: { at_step: ['part'], excluded: ['part'], filters: ['object'], kind: ['string'] },
-    enums: { kind: ['all'] },
-  },
-  HeldTarget: {
-    required: ['id', 'content_hash', 'key_digest'],
-    fields: { content_hash: ['string'], id: ['string'], key_digest: ['string'] },
-  },
-  AtStep: { required: ['ledger_version', 'count'], fields: { count: ['integer'], ledger_version: ['string'] } },
-}
-
-/** The schema of each action kind and scope kind. */
-export const ACTION_SHAPES: Readonly<Record<string, string>> = {
-  set: 'SetField',
-  append: 'AppendText',
-  tags: 'TagsEdit',
-  links: 'LinksEdit',
-  posting: 'PostingEdit',
-  posting_add: 'PostingAdd',
-  posting_remove: 'PostingRemove',
-  replace_account: 'ReplaceAccount',
-  meta: 'MetaEdit',
-  delete: 'DeleteAction',
-  keep: 'KeepAction',
-  add: 'AddAction',
-}
-const SCOPE_SHAPES: Readonly<Record<string, string>> = { targets: 'TargetsScope', all: 'AllScope' }
+/** Each part of a step by its contract schema name, generated from the contract (`api/generated/steps.gen.ts`, S1074,
+ * BR-56): the fields it requires, the parts it holds, by field (a list of parts as `[name]`), each field's kinds of
+ * value, the values a text may take and the lists that must not be empty, so a step read back malformed is refused
+ * whole (F5, V2-6). */
+export const SHAPES = stepShapes
+/** The schema of each action kind and scope kind (generated). */
+export const ACTION_SHAPES = actionShapes
+const SCOPE_SHAPES = scopeShapes
 
 /** Whether a value read back is of one of the kinds `allowed` (a part is checked by its own shape afterwards). */
 function fits(value: unknown, allowed: readonly FieldKind[]): boolean {

@@ -279,6 +279,23 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.platform.observability.log:bound_context", "structlog.contextvars.bound_contextvars"): (
         "binds context variables"
     ),
+    # S3008: the `Http` adapter. `HttpxHttp.get` blocks its caller's worker thread and runs an event loop of its own
+    # there for one request, so none of this runs on the edge's loop, where it refuses to
+    # run (`tests/platform/test_http.py`).
+    ("app.platform.adapters.http:HttpxHttp._outcome", "anyio.fail_after"): "a cancel scope with a deadline (memory)",
+    ("app.platform.adapters.http:HttpxHttp._read", "response.headers.get"): "a header's value (memory)",
+    (
+        "app.platform.adapters.http:HttpxHttp._read",
+        "response.headers.get('content-encoding', 'identity').strip",
+    ): MEMORY,
+    (
+        "app.platform.adapters.http:HttpxHttp._read",
+        "response.headers.get('content-encoding', 'identity').strip().lower",
+    ): MEMORY,
+    ("app.platform.adapters.http:HttpxHttp._read", "bytearray"): MEMORY,
+    ("app.platform.adapters.http:HttpxHttp._read", "response.aiter_raw"): "makes the async iterator the loop awaits",
+    ("app.platform.adapters.http:HttpxHttp._read", "body.extend"): "at most the answer's byte cap (memory)",
+    ("app.platform.adapters.http:HttpxHttp._send", "httpx.Request"): "builds the request (memory)",
     # S1507: the `Llm` adapter. Its key read, client build, history parse and history write run on a worker thread
     # (`PydanticAiLlm._build`, `_turn_result`); what stays on the loop is in memory or is the async library itself.
     ("app.platform.adapters.llm:Guard._headers", "name.lower"): MEMORY,
