@@ -99,7 +99,7 @@ def parts(value: Any) -> list[Any]:
     return []
 
 
-def test_a_copy_shares_nothing_that_can_change_with_the_value(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_copy_shares_nothing_that_can_change_with_the_value() -> None:
     """RT3-2: what was judged is what is written, by construction: marks inside or not, empty or not."""
     many = Many(grid=[[1, "a", None], []], named={"a": (1, "b")}, free={"a": [1, {"b": None}], "c": []})
     record = Problem(3, QUOTED)
@@ -111,7 +111,7 @@ def test_a_copy_shares_nothing_that_can_change_with_the_value(monkeypatch: pytes
         theirs = {id(p) for p in parts(value)}
         assert parts(shown)
         assert not [p for p in parts(shown) if id(p) in theirs]
-    assert plain(cleaned(many)) == plain(many)
+    assert cleaned(many) == many  # a copy of what no mark can stand in is equal to it
 
 
 def fill_list(m: Mixed) -> None:
@@ -329,6 +329,7 @@ class Strictly(BaseModel):
     words: list[Literal["a", "b"]]
     maybe: Literal["a"] | None
     member: Open_
+    perhaps: Open_ | Literal[1] | None
     some: Literal[Open_.A]
     text: str
     number: int
@@ -341,14 +342,14 @@ class Strictly(BaseModel):
 
 def _strict(**given: Any) -> Strictly:
     sound: dict[str, Any] = {
-        "word": "a", "words": ["a", "b"], "maybe": None, "member": Open_.A, "some": Open_.A, "text": "t", "number": 1,
-        "ratio": 1.5, "flag": True, "by": {"a": 1}, "pair": (1, 2), "two": [Plain(row=1)],
+        "word": "a", "words": ["a", "b"], "maybe": None, "member": Open_.A, "perhaps": Open_.A, "some": Open_.A,
+        "text": "t", "number": 1, "ratio": 1.5, "flag": True, "by": {"a": 1}, "pair": (1, 2), "two": [Plain(row=1)],
     }  # fmt: skip
     return Strictly.model_construct(None, **{**sound, **given})
 
 
 def test_a_value_exactly_as_declared_passes() -> None:
-    for value in (_strict(), _strict(word=1, maybe="a", two=[Part(a=1)]), _strict(two=[])):
+    for value in (_strict(), _strict(word=1, maybe="a", perhaps=1, two=[Part(a=1)]), _strict(two=[])):
         assert plain(cleaned(value)) == value.model_dump(mode="json")
 
 
@@ -402,6 +403,10 @@ NOT_AS_DECLARED: dict[str, tuple[Any, str]] = {
     "a word in a list": (_strict(words=["a", QUOTED]), "words.each: str for a Literal"),
     "a word or null": (_strict(maybe=QUOTED), "maybe: str for a Literal | NoneType"),
     "a member made at run time": (_strict(member=Open_("late")), "member: Open_ for Open_"),
+    "a member or null, made at run time": (
+        _strict(perhaps=Open_("late")),
+        "perhaps: Open_ for Open_ | a Literal | NoneType",
+    ),
     "a member of a Literal made at run time": (_strict(some=Open_("late")), "some: Open_ for a Literal"),
     "an enum's text for a text": (_strict(text=Text.A), "text: Text for str"),
     "a subclass of text for a text": (_strict(text=Sub("a")), "text: Sub for str"),

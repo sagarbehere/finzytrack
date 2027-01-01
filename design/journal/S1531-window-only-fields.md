@@ -208,7 +208,8 @@ The owner, of this and two other questions: "All as recommended" (here A).
 - **The walk always copies,** every record, list and dictionary, whether or not its type leads to a mark (agent). Each is read once, whole, into a container nobody else holds (`list(…)`, `dict(…)`), and only that is judged and written. Copying only where a mark can stand would leave a second rule and the same question for the next reader; no answer rests on timing (the owner's EP-33, on `next`).
 - **The walk of `2f661acc` could be made endless,** the same fault as RT3-2: it stepped through the operation's own list, so a list that grows as fast as it is read never ends. The first form of `test_a_change_during_the_walk_is_judged_or_not_there` did that: run on that code it took 50 GB and ended the session (2027-01-01, 17:52); alone under a 2 GB limit it was killed after 11 s. It now adds 50 rows at most, whatever code it runs on. The new walk steps only through copies of a fixed length, so it ends; a value that holds itself ends in Python's recursion limit (`test_a_value_that_holds_itself_ends_in_an_error`).
 - **No test here rests on threads:** the one that did passed on the old code too. The moment of the change is set by the test (`test_an_answer_filled_between_the_walk_and_the_encoder_goes_out_as_judged`).
-- **Nothing real is blocked** by comparing the words (checked before the product changed): @@PROBE@@
+- **Nothing real is blocked** by comparing the words (a probe compares each with its declaration and its words): over the whole backend suite, the tests with a real engine among them, 6,565 answers of all 69 operations and 9,268 refusals of 73 codes. What differs are this slice's own cleaned details and planted values, and one test's deliberately malformed refusal.
+- **A copy no mark can stand in equals its original:** 16 tests of the dispatcher compare an AI's answer with the model itself, so only a copy a mark can stand in carries the note that it was cleaned (agent).
 - **Limits are not compared** (`Field(ge=1)`, a length, a pattern): pydantic did so when the value was made, and a value out of its limits is still a value of its type (agent; stated in the docstring and in §2.1).
 - **What `Annotated` may add is told by where it is defined:** pydantic's `Field` and the limits it and `Strict` make. Everything else is refused, whatever it looks like (agent).
 - **The request's id is made in `Dispatcher.call`,** one step earlier, so the log line has it. The workspace is named only when it is open, never as the caller wrote it (agent).
@@ -216,17 +217,17 @@ The owner, of this and two other questions: "All as recommended" (here A).
 
   | Answer | The walk alone | Longest wait of the event loop, four at once |
   |---|---|---|
-  | `query.sql`, 1,000 rows of 29 cells | 0.5, 0.5 | 31, 35 |
-  | `query.sql`, 10,000 rows of 28 cells | 4, 11 (its encoding: 102 to 107) | not measured |
-  | 1,000 transactions of 4 postings, a marked field each | 9, 17 | 38, 43 |
-  | the same, unmarked | 8, 16 | 53, 47 |
+  | `query.sql`, 1,000 rows of 29 cells | 0.5, 0.6 | 31, 35 to 40 |
+  | `query.sql`, 10,000 rows of 28 cells | 4, 11 to 14 (its encoding: 102 to 115) | not measured |
+  | 1,000 transactions of 4 postings, a marked field each | 9, 17 to 26 | 38, 43 to 55 |
+  | the same, unmarked | 8, 16 | 53, 43 to 47 |
 - **Inferences added:** none.
 
 ## Hand-off, fix round 3
-- **Seen failing on `2f661acc`:** @@BASE@@
+- **Seen failing on `2f661acc`:** 38 of the 302 cases of `tests/ops/test_window_only.py` (its own source by `PYTHONPATH`; capped at 4 GB and 300 s). Of the rows for near misses only the `Literal`'s and the enum's fail there: the others were refused already and had no test. One row was added later.
 - **Checks and their must-not-pass tests:** the two tables of round 3 above; all in `tests/ops/test_window_only.py`.
-- **Mutants:** @@MUT@@
+- **Mutants:** 37 on the copying, the comparison, the allow-lists, the refusal and the log line: 35 killed, and 3 on the note of a cleaned copy, written after: 3 killed. One survivor was a missing case (an enum's member or null), now a row, and is killed. The other is equivalent: a cleaned model's extra fields as an empty dictionary or as null, where no model has any. Of V3-F2's list, two more change nothing a caller sees: the cache of an alias's cleaning (slower without it), and a limit inside a `Field`'s own list, whose code is gone.
 - **Stated limits:** as in round 2, and a field's limits, which are not compared.
 
 ## Retro
-- Build 120 min, fix 330 min, 2 verifier rounds, findings 3H/5M/10L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.
+- Build 120 min, fix 510 min, 3 verifier rounds, findings 3H/9M/14L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

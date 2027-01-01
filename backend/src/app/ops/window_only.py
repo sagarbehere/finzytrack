@@ -91,7 +91,7 @@ JSON_LEAVES: Final = frozenset({str, int, float, bool, NoneType})  # not money: 
 LEAVES: Final = frozenset({str, int, float, bool, NoneType, dt.datetime})  # not money: the types of a field
 """The plain types a field may name."""
 CLEANED: Final = "window-only"
-"""The private attribute of a model the walk copied: the names taken out of it (none: of a model inside it)."""
+"""The private attribute of a copy a marked field can stand in: the names taken out of it (none: of a model inside)."""
 
 
 class CannotClean(RuntimeError):
@@ -167,7 +167,7 @@ def lost_any(value: object) -> bool:
 
 
 def is_cleaned(model: BaseModel) -> frozenset[str] | None:
-    """The names taken out of a model the walk copied; None for a model as its operation made it."""
+    """The names taken out of a copy a marked field can stand in; None for any other model."""
     return (model.__pydantic_private__ or {}).get(CLEANED)
 
 
@@ -180,6 +180,8 @@ class _Walk:
     """The cleaning of each declared type, made once per call."""
 
     classes: dict[type[Any], dict[str, _Clean]] = dataclasses.field(default_factory=dict[type[Any], dict[str, _Clean]])
+    leading: set[type[Any]] = dataclasses.field(default_factory=set[type[Any]])
+    """The models a marked field can stand in, at any depth: their copies say that they were cleaned."""
     aliases: dict[TypeAliasType, _Clean] = dataclasses.field(default_factory=dict[TypeAliasType, _Clean])
 
     def of(self, hint: object) -> _Clean:
@@ -217,6 +219,8 @@ class _Walk:
         fields = self.classes.get(cls)
         if fields is None:
             gone = marked(cls)
+            if _leads(cls):
+                self.leading.add(cls)
             fields = self.classes[cls] = {n: _gone if n in gone else self.of(h) for n, h in _hints(cls).items()}
         if issubclass(cls, BaseModel):
             held = dict(value.__dict__)
@@ -231,20 +235,21 @@ class _Walk:
                 new[name] = clean(one)
             except CannotClean as e:
                 raise e.within(name)  # noqa: B904 (the same exception, told where)
-        return _model(cls, new) if issubclass(cls, BaseModel) else _details(cls, new)
+        return _model(cls, new, cls in self.leading) if issubclass(cls, BaseModel) else _details(cls, new)
 
 
 def _gone(_value: Any) -> Any:
     return WindowOnly
 
 
-def _model(cls: type[BaseModel], new: dict[str, Any]) -> BaseModel:
+def _model(cls: type[BaseModel], new: dict[str, Any], leads: bool) -> BaseModel:
     kept = {name: v for name, v in new.items() if not is_out(v)}
     shown = cls.__new__(cls)
     object.__setattr__(shown, "__dict__", kept)
     object.__setattr__(shown, "__pydantic_fields_set__", set(kept))
     object.__setattr__(shown, "__pydantic_extra__", None)
-    object.__setattr__(shown, "__pydantic_private__", {CLEANED: frozenset(new) - frozenset(kept)})
+    private = {CLEANED: frozenset(new) - frozenset(kept)} if leads else None  # else it equals the one it is a copy of
+    object.__setattr__(shown, "__pydantic_private__", private)
     return shown
 
 
