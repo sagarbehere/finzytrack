@@ -46,3 +46,16 @@
 - New regexes, dependencies, rows filed: none. Contracts: two texts of `contracts/dashboard-catalog.json`.
 - **Stated limit**: when the filter leaves one tag the column stays marked, so `appendTotal` refuses there too; without rows by tag, `where.tag` alone gives the total.
 - Not run: CI, any test on Windows or macOS (pyright covers their types), an acceptance flow (no screen), a real AI app.
+
+## Verifier
+- Round 1 (Full), head 469d0a8f: the verifier PASS, no findings; the finance red team PASS WITH FINDINGS (0 High, 0 Medium, 1 Low), no wrong number.
+- Attacks: the verifier, 8 values of the filter in 5 shapes by every way in, 480 random steps against a calculation of its own, 28 function chains and 5 pivots, 7 mutants, all killed; the red team, 1,320 steps and 124,967 rows against its own model and 10,101 rows against bean-query, none different.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | A link from #food's row by its tag opens all #food (140.00, the row says 100.00). B.4 states it as a limit; no shipped dashboard has such a link. |
+
+- The red team's question on a `kpi` of these rows, and both reviewers' on a pie: BL-2543, widened to the `kpi`.
+
+## Retro
+- Build 79 min, fix 0 min, 1 verifier round, 1 red team, findings 0H/0M/1L. Cheaper gate: none; both questions are of cards that no screen draws yet.
