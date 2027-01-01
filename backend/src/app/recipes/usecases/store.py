@@ -26,11 +26,11 @@ fine, and only once that id, a list, or a link to it asks; the only file of an i
 a newer format, one that changed during the call and one our own code fails on cannot be shown, no more than one whose
 frame has an error: of the damaged files these come last (the owner, 2026-12-31, BL-2533; S2528), and the names decide
 among those that can be shown, and among those that cannot. A pristine one is served as the shipped text, so it never
-does. A file without an error whose check did not end (`Checked.settled`), or with a statement no run takes
-(`Checked.never_runs`), comes after a fine one and before a damaged one, and is served with that same check. Stated
-limit: a check that did not end is not kept, so an id with many files of slow SQL costs each of them at each call
-(within `app.recipes.operations.CHECKS_S`), and which of two such files opens may change while other
-checks hold every place.
+does. A file without an error whose check did not end (`Checked.settled`), or with a statement that needs too much
+memory (`Checked.never_runs`), comes after a fine one and before a damaged one, and is served with that same check; one
+whose SQL reads another step counts as fine. Stated limit: a check that did not end is not kept, so an id with many
+files of slow SQL costs each of them at each call (within `app.recipes.operations.CHECKS_S`), and which of two such
+files opens may change while other checks hold every place.
 
 A file that is not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its
 counts include that one error, so the two always agree (F7).
