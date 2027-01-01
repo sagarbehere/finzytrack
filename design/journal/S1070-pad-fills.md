@@ -314,3 +314,22 @@ Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 it
   source). V4-2's passes there by design (both pads share one day); its power is mutant M6.
 - **Self-mutation** (plan `s1070/mut/engine-r4.toml`, a copy with `PYTHONPATH` set to it, through `heavy_gate.py`):
   2 tried, 2 killed (`M6-first-pad-only`, `V41-day-preferred-only`, the round's base rule).
+
+## Landing
+- Merged `next` at c8f75471 (S1071's records, S1072's lane merges, S1073, S1075) in 68612ed8; the generated files
+  regenerated with their own commands, the backlog's rows of both sides kept. BL-1198 filed (V5-1's limit); BL-1190
+  stays open (the backend's SQL pairing). The pre-commit hook of the merge took 41 s, over the 30 s T0 budget (the
+  machine loaded; noted, not acted on).
+
+## Retro
+- Build 1 day, fix 4 rounds, 5 verifier rounds plus 1 data-safety red-team round, findings 0H/4M/19L (round 1: 0H/2M/4L
+  verifier, 0H/1M/2L red team; round 2: 0H/0M/4L; round 3: 0H/1M/3L; round 4: 0H/0M/3L; round 5: 0H/0M/3L). Owner
+  touches: 4 (options notes for fix rounds 2, 3 and 4; the landing with a stated limit after round 5). Cheaper gate:
+  single-field mutants on every fact a matcher compares, run at the hand-off, would have found V1/RT1-1/RT1-2 and V4-2
+  before review. Process checks: mutants 39 tried / 38 killed at first run, 1 survivor turned into a test (round 2);
+  check_fix_rounds 0 catch / 0 false positive; node-id-guard xdist flake 1 sighting (round 2, backend suite at load
+  above 12 after the launchd storm; passed on rerun).
+- For the owner's daily batch: `PAD_FILLS_UNKNOWN`'s words ("Finzytrack cannot tell which balance check a pad fills
+  here. Nothing was changed." / "This happens when balance checks or pads carry lineno or filename metadata lines, or
+  when a plugin adds or changes them. Remove those lines, then try again.") are the agent's; change them if they read
+  badly.
