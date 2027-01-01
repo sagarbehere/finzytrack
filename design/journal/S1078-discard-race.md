@@ -164,3 +164,28 @@
 - `keptStoreDiscard.test.ts` "DRAFTS_FULL …": a create refused `DRAFTS_FULL` let Discard empty the window; now the dead stop refuses Discard (another window holds the draft). Verifier verdict: pending.
 - `keptStoreDiscard.test.ts` RT1-1: the words are the stop's, counting the queued Undo. `keptStore.test.ts` RT-D and `saveFlow.test.ts` MU6: the stop, said in the bar with Reload, no toast. `useDraftSave.test.ts`: the round-2 toast case became the stop-in-the-bar case. Verifier verdict: pending.
 
+## Verifier, round 4
+- Round 4, head e7f5e9071: data-safety red team FAIL on RT4-F1 alone (scratch `s1078-rt4/`; held: in one window no edit is lost, misdirected, written twice or falsely shown as saved); verifier PASS WITH FINDINGS, no High (scratch `s1078-verify4/`). Orchestrator A's disposition (PROCESS.md §3.1 item 4, IMP-0157): one GUI window is the supported setup; a two-window finding is no High unless bytes go wrong, and none does; no further product-code fix round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT4-F1 = V4-2 | High (the round rule) / Low | d | Two windows: a Discard waiting when the stop arrives also shows its "may already be saved" toast beside the stop's line (words only). Into BL-1204; stated limit in B.2.3. |
+| V4-1 | Medium | a | Two windows: a reread after `DRAFT_STALE` adopts another window's new draft and stages into it, with no stop. Into BL-1204; B.2.3's RT3-1 limit widened (two windows meet without a lost answer). |
+| RT4-F3 | Low | d | In one window the words hedge "may already be saved" where no save can have happened. Into BL-1204 (the store's words). |
+| RT4-F4 | Low | e | The stop's line shows twice in the bar. Into BL-1204 (the bar). |
+| V4-4 | Low | d | A page reloaded while its last first stage lands meets "Another window holds your draft" with no other window. Into BL-1204; stated limit in B.2.3. |
+| V4-5 | Low | c | Mutants `gen-err`, `hook-reload-no-flow` survive. Into BL-1204 (its model test). |
+| RT4-F2 | Low | a | One window: a first stage refused `INTERNAL` read as "nothing applied" (needs a server bug). BL-1205, due with BL-1204. |
+| V4-3 | Low | a | One window, since 523ec159e: an Undo while a stage is in flight, then the stage refused for good, leaves both calls stuck; nothing later is kept until Discard. BL-1205, due with BL-1204. |
+| V4-6 | Low | d | B.2.3's Discard paragraph contradicted itself on `DRAFTS_FULL`. Fixed (docs): a `DRAFTS_FULL` answer to the Discard's repeat ends nothing and reports "may already be saved"; outside a Discard it is the dead stop. |
+
+## Landing
+- Merged origin/next at be2f0aed (IMP-0157, IMP-0158, EP-34; records only) in 709db0c46; no generated input changed (`check_generated` green); `uv sync --locked` and `pnpm install --frozen-lockfile` run. BL-1204 and BL-1205 checked free on origin/next and every origin/lane/*.
+- Verifier's head: e7f5e9071 (round 4); the red team's head: e7f5e9071 (round 4). The landing commit adds only records and docs (the round-4 dispositions, B.2.3's limits, V4-6); no product code changed after e7f5e9071.
+- BL-1199, BL-1201, BL-1202 done; BL-1204 amended with the round-4 two-window findings; BL-1205 filed. The roadmap's `next` row and next action 2 updated.
+- One test-only change in the landing: the whole Playwright suite at the first lands commit (3bdcdc280) failed once in WebKit ("Save pressed with the posting editor open … (the same row)"): `discardDraft`'s reload ended a `transactions.of_targets` read still out (a POST, which the harness never excuses). The helper now also waits until no such read is unanswered before it reloads (the event, not a delay); `transactionsEdit.spec.ts` and `oneWindow.spec.ts` 48 passed, 3 skipped, in Chromium, WebKit and Kolkata. The first pre-push full gate at 3bdcdc280 failed only `backend/tests/test_node_id_guard.py`'s two xdist cases, on their fixed 120 s inner timeout under load (the machine's 15-minute load near 15; BL-1203 names that timeout); alone they pass (6 of 6, 28 s); no backend code changed in this slice.
+
+## Retro
+- Build 1 day, fix 3 rounds, 4 verifier rounds plus 4 data-safety red-team rounds, findings 5H/9M/16L, questions aside (as the round tables count them, a finding both reviewers raised once). Owner touches: 4 (BL-1201's "2", F2's limit, round 2's "1", round 3's "2"). Cheaper gate: a model-based test of the kept store's interleavings (two windows, lost answers) at the brief would have found rounds 2 to 4's Highs at once; the supported-setup question (one window) at the brief would have made them Lows (IMP-0157, IMP-0158). Process checks: mutants at every hand-off, each survivor a test or an equivalence reason; `check_fix_rounds` held the options notes of rounds 2 and 3.
+- For the owner's daily batch: the dead stop's words ("Your draft was ended in another window. N changes made here could not be confirmed: they may already be saved or discarded. Check Activity, then Reload.") are the agent's; change them if they read badly.
+

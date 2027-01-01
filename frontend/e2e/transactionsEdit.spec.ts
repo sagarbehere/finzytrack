@@ -22,8 +22,14 @@ test.use({ ownRun: true })
 /** The calls of the ops below sent and not yet answered, by page (S1074 fix round 4): `discardDraft` waits for the
  * stages (F3), and a posting edit is kept once the editor's commodity list was answered (closing the editor earlier
  * ends that read, which the harness counts as a failed request); S1078 fix round 2: `discardDraft` reloads only when
- * no settle the page sent is unanswered (a reload ends it, a failed request to the harness). */
-const TRACKED = ['transactions.drafts.stage', 'commodities.list', 'transactions.drafts.settle'] as const
+ * no settle the page sent is unanswered (a reload ends it, a failed request to the harness); S1078's landing: nor a
+ * `transactions.of_targets` read (a POST, which the harness never excuses; seen once in WebKit). */
+const TRACKED = [
+  'transactions.drafts.stage',
+  'commodities.list',
+  'transactions.drafts.settle',
+  'transactions.of_targets',
+] as const
 const callsOut = new WeakMap<Page, Map<string, Set<unknown>>>()
 function trackCalls(page: Page): void {
   if (callsOut.has(page)) return
@@ -388,6 +394,7 @@ async function discardDraft(page: Page, bar: Locator): Promise<void> {
     // the sent steps are kept: the page reads its kept draft back and settles it (TS18); the next press after the
     // settle's answer (awaited from before the reload)
     await answered(page, 'transactions.drafts.settle') // a settle already sent (the kept steps' own) answered first
+    await answered(page, 'transactions.of_targets') // a read a reload would end (a failed request to the harness)
     const settled = page.waitForResponse((r) => r.url().includes('/ops/transactions.drafts.settle'))
     await page.reload()
     await settled
