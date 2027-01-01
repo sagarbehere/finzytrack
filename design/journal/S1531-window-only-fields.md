@@ -80,4 +80,4 @@ Built: `app.platform.window_only` (the mark), `app.ops.window_only` (`taken_out`
 ## Security red team
 
 ## Retro
-- Build 120 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the whole `tests/architecture` folder before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive.
+- Build 120 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: the whole `tests/architecture` folder and the meta-tests before the first commit. Process checks: event-loop scan 1 catch / 0 false positive; module-state scan 0 catch / 1 false positive; pyright 1 catch / 0 false positive; check_invariants 1 catch / 0 false positive; check_money_dates 0 catch / 1 false positive.

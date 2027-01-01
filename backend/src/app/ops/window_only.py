@@ -39,7 +39,7 @@ from app.platform.window_only import WINDOW_ONLY_KEY, carries_mark
 
 __all__ = ["marked", "offered", "problems", "taken_out"]
 
-PLAIN: Final = frozenset({str, int, float, bool, NoneType})
+PLAIN: Final = frozenset({str, int, bool, NoneType})
 FOLLOWED: Final = frozenset({list, tuple, dict, Union, UnionType})
 """The kinds of annotation the walk goes through (a `set`'s or another's members it does not)."""
 
