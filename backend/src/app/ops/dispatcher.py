@@ -51,8 +51,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    client's version tracker would read nothing): a strict dispatcher raises `MissingLedgerVersion`, production answers
    `INTERNAL` and logs `op.no_ledger_version {op}` (S0230, T10);
 7. **window-only fields** (S1531, B-J14; `app.ops.window_only`): an AI caller's answer loses them just before it is
-   encoded (`_answer`), a refusal's details as it leaves `call` (`_refusal`). The caller who gets it is the one judged,
-   never the one it was made for, so a shared run's and a kept answer lose them too.
+   encoded (`_answer`), a refusal's details as it leaves `call` (`_refusal`), where its issues are judged by the same
+   rule (S1535). The caller who gets it is the one judged, never the one it was made for, so a shared run's and a kept
+   answer lose them too.
 
 **Stated limits.** An engine code an operation raises but does not declare (a rare one of the queue's) is answered
 `INTERNAL`, which is never retryable, though the code may have been. A joined operation holds at most two worker
@@ -242,7 +243,7 @@ class Dispatcher:
             try:
                 return await self._call(name, ws, payload, caller, rid, encode, left)
             except DomainError as e:
-                if e.details is None or not is_ai_caller(caller):
+                if not is_ai_caller(caller):
                     raise
                 raise await self.offload(partial(_refusal, e)) from None
         except CannotClean as e:
@@ -440,17 +441,34 @@ class Dispatcher:
         return error(ErrorCode.INTERNAL)
 
 
+ISSUES: Final = tuple[Issue, ...]
+"""What a refusal's issues are declared as (`DomainError`): each a place and a message, and nothing else."""
+
+
 def _refusal(e: DomainError) -> DomainError:
     """The refusal as an AI caller may have it, on a worker thread: another of its kind, its details a copy without
-    window-only fields (S1531). Never `e` changed: a shared run's callers all get the same one."""
-    spec = spec_for(e.code)
-    if spec is None or spec.details is None:
-        raise CannotClean(e.details, "no details").within(str(e.code))
+    window-only fields (S1531) and its issues a copy of what is exactly `Issue` (S1535). The texts in an issue are not
+    judged (`app.ops.window_only`'s stated limits). Never `e` changed: a shared run's callers all get the same one."""
     try:
-        details = taken_out(e.details, spec.details)
+        return type(e)(e.code, _details(e), _issues(e.issues))
     except CannotClean as wrong:
         raise wrong.within(str(e.code))  # noqa: B904 (the same exception, told where)
-    return type(e)(e.code, details, e.issues)
+
+
+def _details(e: DomainError) -> object | None:
+    if e.details is None:
+        return None
+    spec = spec_for(e.code)
+    if spec is None or spec.details is None:
+        raise CannotClean(e.details, "no details")
+    return taken_out(e.details, spec.details)
+
+
+def _issues(issues: tuple[Issue, ...]) -> tuple[Issue, ...]:
+    try:
+        return taken_out(issues, ISSUES)
+    except CannotClean as wrong:
+        raise wrong.within("issues")  # noqa: B904 (the same exception, told where)
 
 
 def _word(text: str) -> str:
@@ -503,7 +521,8 @@ def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> B
 
 
 def _issue(loc: tuple[int | str, ...], message: str) -> Issue:
-    """A located issue: the JSON pointer of the value and pydantic's message (it names the rule, never the value)."""
+    """A located issue: the JSON pointer of the value and pydantic's message: it names the rule, and never
+    the value but a wrong `kind`, the caller's own text (BL-1584)."""
     return Issue(path=pointer(loc), message=message)
 
 

@@ -32,7 +32,7 @@ import pytest
 from anyio import to_thread
 from pydantic import BaseModel, JsonValue, create_model
 
-from app.domain.errors import DomainError
+from app.domain.errors import DomainError, Issue
 from app.main import REGISTRY
 from app.mcp.encoding import Wrapping, tool_error, tool_result
 from app.mcp.server import McpServer
@@ -408,3 +408,9 @@ def test_every_output_and_every_detail_is_in_a_form_the_rule_can_answer_for() ->
 def test_an_envelope_is_all_an_answer_is() -> None:
     """The walk starts at the envelope, so `meta` is held too."""
     assert set(Envelope.model_fields) == {"data", "meta"}
+
+
+def test_an_issue_is_a_place_and_a_message_and_nothing_else() -> None:
+    """S1535: an AI gets a refusal's issues exactly as `Issue` declares them, in a form the walk can answer for."""
+    assert get_type_hints(Issue, include_extras=True) == {"path": str, "message": str}
+    assert problems(Issue) == []

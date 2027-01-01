@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, JsonValue, PrivateAttr, create_model
 
 from app.domain.errors import Issue
 from app.mcp.encoding import Wrapping, _plain, tool_result  # pyright: ignore[reportPrivateUsage]
+from app.mcp.server import McpServer
 from app.ops.context import OpContext
 from app.ops.dispatcher import Dispatcher, http_json
 from app.ops.encoding import chunked_json, plain
@@ -52,6 +53,10 @@ class Row(BaseModel, frozen=True):
 
 class Plain(BaseModel, frozen=True):
     row: int
+
+
+class Wanted(BaseModel, frozen=True):
+    wrong: bool
 
 
 class Rows(BaseModel, frozen=True):
@@ -632,6 +637,113 @@ def test_a_refusal_that_lost_a_detail_keeps_its_issues_its_code_and_its_class() 
     shown = _refusal(whole)
     assert shown is not whole
     assert (type(shown), shown.code, shown.issues) == (type(whole), whole.code, issues)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class RowIssue(Issue):
+    raw_line: Annotated[str | None, WindowOnly]
+
+
+WRONG_ISSUES: list[tuple[str, Any, tuple[str, str, str]]] = [
+    ("a subclass with a marked field", (RowIssue("/a", "m", QUOTED),), ("issues.each", "RowIssue", "Issue")),
+    ("one after a good one", (Issue("/a", "m"), RowIssue("/a", "m", None)), ("issues.each", "RowIssue", "Issue")),
+    ("a model", (ROW,), ("issues.each", "Row", "Issue")),
+    ("a dictionary", ({"path": "/a", "message": QUOTED},), ("issues.each", "dict", "Issue")),
+    ("a text", (QUOTED,), ("issues.each", "str", "Issue")),
+    ("a list, which could grow", [Issue("/a", "m")], ("issues", "list", "tuple")),
+    ("an empty list", [], ("issues", "list", "tuple")),
+    ("nothing at all", None, ("issues", "NoneType", "tuple")),
+    ("a path that is no text", (Issue(cast("Any", ROW), "m"),), ("issues.each.path", "Row", "str")),
+    ("a message that is no text", (Issue("/a", cast("Any", [QUOTED])),), ("issues.each.message", "list", "str")),
+]
+
+
+@pytest.mark.parametrize("with_details", [True, False], ids=["details", "no details"])
+@pytest.mark.parametrize(("issues", "said"), [w[1:] for w in WRONG_ISSUES], ids=[w[0] for w in WRONG_ISSUES])
+def test_a_refusal_whose_issues_are_not_exactly_issues_is_internal(issues: Any, said: Any, with_details: bool) -> None:
+    """S1535 (BL-1583): judged as the details are, and also where there are none."""
+    from app.domain.errors import DomainError
+    from app.platform.errors import ErrorCode, RuleNoneFitsDetails, error
+
+    code, details = (
+        (ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(QUOTED)) if with_details else (ErrorCode.VALIDATION_FAILED, None)
+    )
+
+    def run(_ctx: OpContext, _inp: NoInput) -> Any:
+        raise error(code, details, issues)
+
+    log = RecordingLog()
+    with pytest.raises(DomainError) as e:
+        ask(Plain, run, errors=(code,), strict=False, log=log)
+    assert (e.value.code, e.value.details, e.value.issues) == (ErrorCode.INTERNAL, None, ())
+    place, found, declared = said
+    ((event, fields),) = log.lines
+    assert event is OP_NOT_AS_DECLARED
+    assert fields == {"op": "test.rows", "place": f"{code}.{place}", "found": found, "declared": declared}
+
+
+def test_a_refusals_issues_reach_an_ai_as_a_copy_that_says_the_same() -> None:
+    """S1535: what was judged is what is written; the one raised, which the window may get too, stays as it was."""
+    from app.domain.errors import DomainError
+    from app.platform.errors import ErrorCode, error
+
+    issues = (Issue("/edits/2", "one"), Issue("", "two"))
+    raised = error(ErrorCode.VALIDATION_FAILED, issues=issues)
+
+    def run(_ctx: OpContext, _inp: NoInput) -> Any:
+        raise raised
+
+    with pytest.raises(DomainError) as got:
+        ask(Plain, run, errors=(ErrorCode.VALIDATION_FAILED,))
+    shown = got.value
+    assert shown is not raised
+    assert (type(shown), shown.code, shown.details, shown.issues) == (type(raised), raised.code, None, issues)
+    assert not {id(i) for i in shown.issues} & {id(i) for i in issues}
+    assert raised.issues is issues
+
+
+def test_over_mcp_a_marked_issue_is_internal_and_over_http_the_window_gets_it_as_raised() -> None:
+    """The security red team's RT4-1, end to end."""
+    from app.platform.errors import ErrorCode, error
+
+    def run(_ctx: OpContext, inp: Wanted) -> Any:
+        issue = RowIssue("/a", "m", QUOTED) if inp.wrong else Issue("/a", "m")
+        raise error(ErrorCode.VALIDATION_FAILED, issues=(issue,))
+
+    read = query(
+        name="test.rows", version=1, scope="ledger", summary="s", input=Wanted, output=Rows,
+        errors=(ErrorCode.VALIDATION_FAILED,), run=run,
+    )  # fmt: skip
+    container = FakeContainer(FixedAccess(Open(K)))
+    container.agents = True
+    container.containers[K] = WorkspaceContainer(K, "/nowhere", GenerationFloors(Everyone()))
+    ops = Registry((read,))
+    app = create_app(lambda: container, routers=(), ops=ops)
+    whole = body(client(app).get(f"/api/w/{K}/ops/test.rows?wrong=true"))["error"]
+    assert (whole["code"], whole["issues"]) == (
+        "VALIDATION_FAILED", [{"path": "/a", "message": "m", "raw_line": QUOTED}],
+    )  # fmt: skip
+
+    def said(wrong: bool) -> Any:
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "test_rows", "arguments": {"workspace": K, "wrong": wrong}},
+        }
+        ai = Caller("agent", "Tests", key=AGENT_KEY_ID)
+        server = McpServer(ops, fresh=False)
+        answer = asyncio.run(
+            server.handle(json.dumps(call).encode(), ai, Dispatcher(ops, container, to_thread.run_sync), "1", key=None)
+        )
+        assert answer is not None
+        return json.loads(json.loads(answer)["result"]["content"][0]["text"])
+
+    assert (said(False)["code"], said(False)["issues"]) == ("VALIDATION_FAILED", [{"path": "/a", "message": "m"}])
+    refused = said(True)
+    assert (refused["code"], refused["issues"]) == ("INTERNAL", [])
+    assert QUOTED not in json.dumps(refused)
+    assert QUOTED not in repr(container.log.__dict__)
 
 
 # -- the schema --------------------------------------------------------------------------------------------------------
