@@ -38,6 +38,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   started runs to its end whether or not its client left;
 - an `agent_heap_group` (S2520) that is no lower-case word, on an operation that states no `agents_at_once`, or whose
   operations state different ones (the group has one count, so one bound);
+- a window-only mark (`app.platform.window_only.WindowOnly`; S1531, B-J14) where the kernel would not take the field
+  out for an AI caller (`app.ops.window_only.problems`): in the output or in the details of a code it may answer, on
+  anything but a model's (a dataclass's) own field; or anywhere in an input, where it would mean nothing;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -54,6 +57,7 @@ from typing import Any, Final
 
 from app.ops.fields import REQUEST_ID_PATTERN
 from app.ops.op import Op
+from app.ops.window_only import problems as mark_problems
 from app.platform.errors import ErrorCode, error, spec_for
 
 __all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
@@ -105,6 +109,10 @@ def registry_problems(ops: tuple[Op[Any, Any], ...]) -> list[str]:
         if op.agent_heap_group is not None:
             bounds.setdefault(op.agent_heap_group, set()).add(op.agents_at_once)
     out.extend(f"the group {name!r}: its operations state different bounds" for name, n in bounds.items() if len(n) > 1)
+    for code in sorted({code for op in ops for code in op.all_errors()}):  # S1531
+        spec = spec_for(code)
+        if spec is not None and spec.details is not None:
+            out.extend(f"{code}: {p}" for p in mark_problems(spec.details))
     joined = [op.name for op in ops if op.joined]
     if len(joined) > 1:
         out.append(f"{', '.join(map(repr, joined))}: only one operation may be joined (one join per open)")
@@ -154,6 +162,8 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
+    yield from mark_problems(op.output)  # S1531
+    yield from mark_problems(op.input, marks_allowed=False)
     if op.agents_at_once is not None:  # S0311: a bound of 0 would refuse every agent call of it
         if op.agents_at_once < 1:
             yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"

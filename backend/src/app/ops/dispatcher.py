@@ -49,7 +49,10 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    on the event loop held `/health` for about 94 ms). The HTTP edge's is `http_json`, the envelope's JSON; the MCP
    adapter passes its own (S0230, T3). A `ledger` operation whose run named no `ledger_version` is a bug of ours (the
    client's version tracker would read nothing): a strict dispatcher raises `MissingLedgerVersion`, production answers
-   `INTERNAL` and logs `op.no_ledger_version {op}` (S0230, T10).
+   `INTERNAL` and logs `op.no_ledger_version {op}` (S0230, T10);
+7. **window-only fields** (S1531, B-J14; `app.ops.window_only`): an AI caller's answer loses them just before it is
+   encoded (`_answer`), a refusal's details as it leaves `call` (`_refusal`). The caller who gets it is the one judged,
+   never the one it was made for, so a shared run's and a kept answer lose them too.
 
 **Stated limits.** An engine code an operation raises but does not declare (a rare one of the queue's) is answered
 `INTERNAL`, which is never retryable, though the code may have been. A joined operation holds at most two worker
@@ -79,6 +82,7 @@ from app.ops.gate import served
 from app.ops.op import Kind, Op
 from app.ops.ports import AppPorts
 from app.ops.registry import Registry
+from app.ops.window_only import taken_out
 from app.platform.agent_keys import May
 from app.platform.ai_provider import AiProvider
 from app.platform.callers import Caller, is_ai_app, is_ai_caller
@@ -110,11 +114,6 @@ pool, which a stop never waits for, S0205 R2-1)."""
 
 type Encoder = Callable[[Envelope[Any]], bytes]
 """Turns an answer's envelope into the bytes the caller sends, on the worker thread (step 6)."""
-
-
-def _bare(_envelope: Envelope[Any]) -> bytes:
-    """No bytes: the answer book keeps an envelope, which each caller of it encodes for itself."""
-    return b""
 
 
 def http_json(envelope: Envelope[Any]) -> bytes:
@@ -225,7 +224,26 @@ class Dispatcher:
         left: Callable[[], bool] = lambda: False,
     ) -> Answered:
         """`left`: whether the caller's client has gone, as its edge knows (S2517). It reaches only a query that
-        declares `stops_when_left`; the call itself is never ended for it."""
+        declares `stops_when_left`; the call itself is never ended for it. Every way out passes `_answer` or, for a
+        refusal, `_refusal`: the one place an AI caller's window-only fields are taken out (S1531)."""
+        try:
+            return await self._call(name, ws, payload, caller, request_id, encode, left)
+        except DomainError as e:
+            shown = _refusal(caller, e)
+            if shown is e:
+                raise
+            raise shown from None
+
+    async def _call(
+        self,
+        name: str,
+        ws: str | None,
+        payload: BaseModel | Mapping[str, object],
+        caller: Caller,
+        request_id: str | None,
+        encode: Encoder,
+        left: Callable[[], bool],
+    ) -> Answered:
         may = self.check_caller(caller)
         op = self.registry.get(name)
         _offered(op, caller)
@@ -245,7 +263,7 @@ class Dispatcher:
         )
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
-            return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
+            return await self.offload(partial(self._answered, caller, op, admitted, outcome, rid, encode))
         run = partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode)
         if op.queues is not None and admitted is not None:
             # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
@@ -271,7 +289,7 @@ class Dispatcher:
             first = await admitted.once(key, body, work)
         except ReusedKey:
             raise error(ErrorCode.REQUEST_ID_REUSED) from None
-        return Answered(first, await self.offload(partial(encode, first)))
+        return await self.offload(partial(_answer, ctx.caller, first, encode))
 
     async def _in_turn(self, admitted: WorkspaceContainer, ctx: OpContext, run: Callable[[], Answered]) -> Answered:
         """A queued stage's turn (S0307 fix round 1, RT-2): a call whose open ended while it waited is refused as the
@@ -285,8 +303,8 @@ class Dispatcher:
     def _envelope(
         self, op: Op[Any, Any], admitted: WorkspaceContainer, ctx: OpContext, inp: BaseModel, rid: str
     ) -> Envelope[Any]:
-        """A run's envelope, encoded by each caller of the answer book for itself."""
-        return self._finish(op, admitted, _run(op, ctx, inp), rid, _bare).envelope
+        """A run's whole envelope, which the answer book keeps; each caller of it is answered by `_answer`."""
+        return self._finish(op, admitted, _run(op, ctx, inp), rid)
 
     def _stopped(self, admitted: WorkspaceContainer | None) -> bool:
         """The run's stop check (S0307, T7): its workspace's open has ended (a switch or a close) since it was
@@ -329,12 +347,23 @@ class Dispatcher:
         rid: str,
         encode: Encoder,
     ) -> Answered:
-        return self._finish(op, admitted, _run(op, ctx, inp), rid, encode)
+        return self._answered(ctx.caller, op, admitted, _run(op, ctx, inp), rid, encode)
+
+    def _answered(
+        self,
+        caller: Caller,
+        op: Op[Any, Any],
+        admitted: WorkspaceContainer | None,
+        outcome: _Outcome,
+        rid: str,
+        encode: Encoder,
+    ) -> Answered:
+        return _answer(caller, self._finish(op, admitted, outcome, rid), encode)
 
     def _finish(
-        self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str, encode: Encoder
-    ) -> Answered:
-        """Steps 4-6, on a worker thread; raises the refusal."""
+        self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str
+    ) -> Envelope[Any]:
+        """Steps 4-5 and the whole envelope, on a worker thread; raises the refusal."""
         with bound_context(correlation_id=rid, ws=admitted.key if admitted is not None else None):
             try:
                 if admitted is not None and op.kind in GATED_AFTER_RUN:
@@ -362,8 +391,7 @@ class Dispatcher:
                 raise error(ErrorCode.INTERNAL)
         workspace = admitted.key if admitted is not None else None
         meta = Meta(request_id=rid, workspace_id=workspace, ledger_version=version, config_version=None)
-        envelope = Envelope[op.output](data=output, meta=meta)
-        return Answered(envelope, encode(envelope))
+        return Envelope[op.output](data=output, meta=meta)
 
     def _still_served(self, admitted: WorkspaceContainer, outcome: _Outcome) -> None:
         """Step 4: the gate's refusal wins over the run's answer; another open of the same key is "try again"."""
@@ -382,6 +410,19 @@ class Dispatcher:
             raise UndeclaredErrorCode(op.name, e.code) from e
         self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
         return error(ErrorCode.INTERNAL)
+
+
+def _answer(caller: Caller, envelope: Envelope[Any], encode: Encoder) -> Answered:
+    """Step 6, on a worker thread: the answer as `caller` may have it (S1531: an AI's without window-only fields)."""
+    shown = taken_out(envelope) if is_ai_caller(caller) else envelope
+    return Answered(shown, encode(shown))
+
+
+def _refusal(caller: Caller, e: DomainError) -> DomainError:
+    """The refusal as `caller` may have it: an AI's details without window-only fields (S1531); `e` itself when there
+    is nothing to take out. Never `e` changed: a shared run's callers all get the same one."""
+    details = taken_out(e.details) if is_ai_caller(caller) else e.details
+    return e if details is e.details else type(e)(e.code, details, e.issues)
 
 
 def _offered(op: Op[Any, Any], caller: Caller) -> None:

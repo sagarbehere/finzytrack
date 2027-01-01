@@ -18,7 +18,7 @@ import re
 import typing
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, Literal
+from typing import Annotated, Final, Literal
 
 from app.domain.errors import (
     Conflict,
@@ -32,6 +32,7 @@ from app.domain.errors import (
     NotFound,
     Unavailable,
 )
+from app.platform.window_only import WindowOnly
 
 type NotReadyPhase = Literal["WARMING"]
 """Why the open workspace cannot serve a request yet (ADR-0019: the open workspace's phases short of serving; a
@@ -674,9 +675,9 @@ class CurrencyUnknownDetails:
 @dataclass(frozen=True, slots=True)
 class RuleNoneFitsDetails:
     """No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
-    is given to the window only (T15: an AI caller gets null), to help the user make a rule."""
+    is given to the window only (T15: an AI caller's details have no such key), to help the user make a rule."""
 
-    first_line: str | None
+    first_line: Annotated[str | None, WindowOnly]
 
 
 @dataclass(frozen=True, slots=True)
@@ -706,12 +707,13 @@ class RuleInvalidDetails:
 class ColumnsNotConfirmedDetails:
     """The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
     number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
-    the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none)."""
+    the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI
+    caller's details have no such key)."""
 
     rule: str
     proposal: int | None
     title_row: int | None
-    titles: tuple[str, ...]
+    titles: Annotated[tuple[str, ...], WindowOnly]
 
 
 @dataclass(frozen=True, slots=True)

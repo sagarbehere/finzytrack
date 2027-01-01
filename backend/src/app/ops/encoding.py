@@ -13,6 +13,8 @@ recursively. A model whose JSON a field-by-field writing could change (a compute
 for serialization, a custom serializer, an excluded field, extra fields) is written in one call (`serialize_part` on
 the whole model). `plain` is the same for `model_dump(mode="json")`: the JSON-ready Python value, in pieces.
 
+A field taken out of a model for an AI caller (S1531, `app.ops.window_only`) is not there, so it is not written.
+
 `tests/mcp/test_encoder.py` holds both to one call's answer byte for byte (property tests). Stated limit: a list
 nested inside a list's item is written with its item, so only lists that are a model's fields are cut.
 """
@@ -52,11 +54,12 @@ def json_slices(items: list[Any], write: Callable[[list[Any]], bytes]) -> bytes:
 
 
 def serialize_part(model: BaseModel, include: Any, *, json: bool) -> Any:
-    """One call of the model's own serializer over the part `include` names (None: the whole model)."""
+    """One call of the model's own serializer over the part `include` names (None: the whole model). No warnings: a
+    union's serializer warns of a model a window-only field was taken out of (S1531), quoting its values to the log."""
     serializer = type(model).__pydantic_serializer__
     if json:
-        return serializer.to_json(model, include=include)
-    return serializer.to_python(model, mode="json", include=include)
+        return serializer.to_json(model, include=include, warnings=False)
+    return serializer.to_python(model, mode="json", include=include, warnings=False)
 
 
 def _piecewise(model: BaseModel) -> bool:
@@ -76,6 +79,8 @@ def chunked_json(model: BaseModel) -> bytes:
         return serialize_part(model, None, json=True)
     parts: list[bytes] = []
     for name, field in type(model).model_fields.items():
+        if name not in model.__dict__:
+            continue
         value = getattr(model, name)
         key = to_json(name)
         if isinstance(value, BaseModel) and _exactly(value, field.annotation):
@@ -95,6 +100,8 @@ def plain(model: BaseModel) -> Any:
         return serialize_part(model, None, json=False)
     out: dict[str, Any] = {}
     for name, field in type(model).model_fields.items():
+        if name not in model.__dict__:
+            continue
         value = getattr(model, name)
         if isinstance(value, BaseModel) and _exactly(value, field.annotation):
             out[name] = plain(value)

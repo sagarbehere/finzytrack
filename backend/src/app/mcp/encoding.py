@@ -21,6 +21,9 @@ it (`{"type": "object", "properties": {"untrusted": {"type": "string"}}, "requir
 "additionalProperties": false}`, keeping the node's own `title` and `x-ft-type`), so an agent's client can check the
 answer against what the server declares (MCP: a structured result conforms to its `outputSchema`).
 
+**Window-only fields** (S1531, B-J14; `app.ops.window_only`) are not in the schema, and the dispatcher took them out of
+the answer and of a refusal's details before they came here: such a detail has no key at all.
+
 **The result** (`tool_result`, run on the worker thread through the dispatcher's encoder hook, so nothing of it is
 encoded on the event loop): `structuredContent` holds the wrapped data (no envelope: the agent needs no request id),
 and one text block holds the same JSON, for clients that read only text. Both are written in pieces (BL-0384:
@@ -53,6 +56,7 @@ from pydantic_core import to_json
 from app.domain.errors import DomainError
 from app.ops.encoding import CHUNK, json_slices, plain
 from app.ops.envelope import Envelope
+from app.ops.window_only import offered
 from app.platform.engine_jobs.text import Words, envelope_words
 from app.platform.errors import ErrorCode, ErrorSpec, SaveOutcome, details_fit, error, outcome_of, spec_for
 
@@ -236,7 +240,7 @@ class Wrapping:
     @classmethod
     def of(cls, model: type[BaseModel]) -> Wrapping:
         """Raises `UnsupportedShape` for a shape it cannot follow (the module's docstring)."""
-        source = model.model_json_schema(mode="serialization")
+        source = offered(model.model_json_schema(mode="serialization"))
         plan = _plan(source, source.get("$defs", {}), ())
         return cls(plan, _schema(source, source.get("$defs", {}), deep=False))
 
@@ -369,13 +373,16 @@ def error_fields(err: DomainError, outcome: SaveOutcome | None = None) -> dict[s
 
 
 def _agent_details(code: str, details: object) -> tuple[dict[str, Any] | None, bool]:
-    """The details as the agent receives them, and whether any text in them was wrapped."""
+    """The details as the agent receives them, and whether any text in them was wrapped or a field taken out."""
     if details is None or not dataclasses.is_dataclass(details) or isinstance(details, type):
         return None, False
     hints = get_type_hints(type(details))
     out: dict[str, Any] = {}
     wrapped = False
     for f in dataclasses.fields(details):
+        if not hasattr(details, f.name):  # window-only, taken out: the composed words could quote it, so ours (S1531)
+            wrapped = True
+            continue
         value: object = getattr(details, f.name)
         if (code, f.name) in TRUSTED_DETAILS or _closed(hints.get(f.name)):
             out[f.name] = _plain(value)
@@ -394,9 +401,12 @@ def _records(records: list[dict[str, Any]], ours: frozenset[str]) -> list[dict[s
 def _plain(value: object) -> Any:
     """A detail's value as JSON data (a nested dataclass as its fields)."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return dataclasses.asdict(value)
+        fields = [f.name for f in dataclasses.fields(value) if hasattr(value, f.name)]  # S1531: one taken out is gone
+        return {name: _plain(getattr(value, name)) for name in fields}
     if isinstance(value, (list, tuple)):
         return [_plain(v) for v in cast("list[object]", value)]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in cast("dict[str, object]", value).items()}
     return value
 
 
