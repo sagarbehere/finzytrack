@@ -230,3 +230,39 @@ def test_the_grid_holds_each_reason_and_its_near_misses() -> None:
         counts[w] = counts.get(w, 0) + 1
     assert set(counts) == {NEGATIVE, ZERO, LEFT_OUT, None}
     assert sum(counts.values()) == len(UNITS) * len(PRICES) * len(COSTS) == 210
+
+
+# ---- an edit of the cost alone (verifier S1079 round 1, V1-1) -------------------------------------------------------
+# A change that sets only a posting's cost is judged too: without it, a cost put on a leg whose units are left out (a
+# lot with no date, S1011 RT-1) and a total cost put over zero units (F6) would plan, which the base refused.
+
+ELIDED = '2024-01-06 * "elided"\n  Expenses:Food  10 USD\n  Assets:Cash\n'
+ZERO_PER = '2024-01-07 * "zero per"\n  Assets:Broker  0 VTI {200 USD}\n  Assets:Cash  0 USD\n'
+COST_ONLY: list[tuple[str, str, dict[str, Any], str]] = [
+    (
+        "a cost put on a leg whose units are left out",
+        "elided",
+        {"index": 1, "cost": {"form": "{}", "per": "2", "currency": "USD"}},
+        LEFT_OUT,
+    ),
+    (
+        "a total cost put on a leg whose units are left out",
+        "elided",
+        {"index": 1, "cost": {"form": "{{}}", "total": "10", "currency": "USD"}},
+        LEFT_OUT,
+    ),
+    (
+        "a total cost put over zero units",
+        "zero per",
+        {"index": 0, "cost": {"form": "{{}}", "total": "10", "currency": "USD"}},
+        ZERO,
+    ),
+]
+
+
+@pytest.mark.parametrize(("why", "who", "op", "reason"), COST_ONLY, ids=[c[0] for c in COST_ONLY])
+def test_must_not_pass_an_edit_of_the_cost_alone_is_not_judged(
+    tmp_path: Path, why: str, who: str, op: dict[str, Any], reason: str
+) -> None:
+    lg = Ledger.make(tmp_path, {"main.beancount": HEAD + ELIDED + "\n" + ZERO_PER})
+    refused_with(lg.produce(edit(lg, who, postings=[op])), reason)

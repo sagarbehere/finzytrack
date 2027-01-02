@@ -53,5 +53,14 @@
 - Population (the refused set is unchanged): a differential grid (`scratchpad/s1079/diff_grid.py`), run on the base's engine and on this one: 2562 shapes (7 postings of 6 transactions written with `@`, `@@`, `{}`, `{{}}`, a written zero under `@@` × units {kept, 5, -5, 0, 0.00, left out} × price {kept, none, @ 2, @ 0, @ -2, @@ 10, @@ 0, @@ -10} × cost {kept, none, {per}, {per # total}, {}, {{total}}, {{}} with no amount}; plus 210 added postings). Refused or planned flips: **0**. Base: 1320 `bad_request`, 21 `nothing_to_change`, 1221 planned; head: 648 `negative_price`, 277 `units_left_out`, 395 `zero_under_total`, 21 `nothing_to_change`, 1221 planned. In-suite, the grid's oracle (`expected`) is written from the rule as stated, never from the code: 210 added shapes, 123 named (60, 27, 36), 87 none.
 - New regexes: none.
 
+## Verifier, round 1
+- Round 1, head 040c65109: PASS WITH FINDINGS. Attacks: a grid of 32,839 shapes, base against head: 0 refused or planned flips, 0 wrong stated reasons; mutants of its own.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1-1 | Medium | c | No test pinned an edit that sets only the cost: mutant M1 (`_asked` skips a change whose units and price are kept) survived the engine suite and planned 260 shapes the base refused. Fixed in tests (the verifier's proposed test): `test_must_not_pass_an_edit_of_the_cost_alone_is_not_judged` (3 cases), green at head, M1 killed (`scripts/mutants.py`, plan `scratchpad/s1079/mut/v1-1.toml`); a test-only fix, no new round (§3.5 item 2). |
+
+- Data-safety red team, round 1, head 040c65109: PASS, no findings. 36,593 cases: 0 refused or planned flips, all 17,061 planned writes byte-identical to the base's. Stated limits: metadata lines not exercised by its helper; the backend and the window reviewed by reading.
+
 ## Golden changes
-- The reason of a shape refused before as `bad_request` is now its own, each still refused: `test_txn_batch_postings.py` (zero under a total: `zero_under_total`; an amount left out under `@@`: `units_left_out`; "a negative price" leaves the `bad_request` list for `test_refusal_reasons.py`), `test_txn_build.py` (units left out under a cost: `units_left_out`; the not-one-transaction list admits the three reasons, each pinned in the new file), `test_txn_batch_delete_add.py` (three units-under-cost cases: `units_left_out`), the e2e's bar words (`transactionsEdit.spec.ts`: "A price cannot be negative."). Verifier verdict: pending.
+- The reason of a shape refused before as `bad_request` is now its own, each still refused: `test_txn_batch_postings.py` (zero under a total: `zero_under_total`; an amount left out under `@@`: `units_left_out`; "a negative price" leaves the `bad_request` list for `test_refusal_reasons.py`), `test_txn_build.py` (units left out under a cost: `units_left_out`; the not-one-transaction list admits the three reasons, each pinned in the new file), `test_txn_batch_delete_add.py` (three units-under-cost cases: `units_left_out`), the e2e's bar words (`transactionsEdit.spec.ts`: "A price cannot be negative."). Verifier verdict: accepted (round 1, no golden-change finding).
