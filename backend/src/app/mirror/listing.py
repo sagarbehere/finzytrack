@@ -2556,7 +2556,8 @@ class MeasuredAccounts:
     - `kinds`: each one's canonical kind; a name the mirror gives none is absent;
     - `closed`: the accounts with a `close`, at any date (as `accounts.balances`' "closed now");
     - `first`: the date of each account's own first posting in each commodity;
-    - `paths`: each one's path below its root (S2539); absent for a root, and for a name only posted to.
+    - `paths`: each one's path below its root (S2539); absent for a root, and for a name only posted to;
+    - `display_names`: the `display-name` of each `open` whose value is a text.
 
     A mirror whose postings are out of date order has none (`_day_cuts`): no day of it could be cut."""
 
@@ -2565,6 +2566,7 @@ class MeasuredAccounts:
     closed: frozenset[str]
     first: Mapping[tuple[str, str], str]
     paths: Mapping[str, AccountPath]
+    display_names: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2645,12 +2647,14 @@ def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
     kinds |= {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
     names = sorted(kinds.keys() | _holding_accounts(con))
     _day_cuts(con)
+    (said,) = open_meta(con, [("display-name",)])
     return MeasuredAccounts(
         parent=_parents(con, names),
         kinds={name: kind for name, kind in kinds.items() if kind is not None},
         closed=frozenset(_text(n) for n, _ in _run(con, _CLOSED, ())),
         first=first,
         paths={_text(n): _path(path, parts) for n, path, parts in _run(con, _PATHS, ())},
+        display_names={n: one.text for n, one in said.items() if one.kind == "text" and one.text is not None},
     )
 
 

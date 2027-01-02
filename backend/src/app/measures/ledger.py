@@ -15,8 +15,9 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
   `level` steps below the root (1 is a root's child; an account above that stays itself). `account_meta` takes the
   accounts whose own `open` says so (`app.measures.facts`).
 - **Names.** A row by account has its label and the label's parts (`app.domain.account_labels`; S2539), None when the
-  ledger has no `open` that would say them. `<label> itself` names a row of an account's own postings alone when the
-  ledger has accounts below it, whatever other rows there are, so every period says the same.
+  ledger has no `open` that would say them. `<label> itself` names the row of an account with accounts below it in the
+  ledger when, of the accounts the step chose, the row takes in that account alone (`own_alone`). No posting, period or
+  other row decides it, so a series calls an account the same throughout, and so do its rows by payee, tag or key.
 - **Held on a day** (`HELD`): `value`, `cost` and `unrealized_gain` take accounts, days, closed accounts and metadata as
   a balance does, and a row's currency is the one they are in: a holding valued in EUR and paid in USD has a row in
   each. An empty cell is a figure not known, or none in that currency; it is never 0. `unpriced` names what has neither
@@ -218,7 +219,7 @@ def measured(
     periods = rows.periods()
     found, cut = rows.rows(periods, limit)
     scheduled, excluded = rows.after_today(periods)
-    labels = _names(ask, accounts, reader, {group[0] for _, group, _ in found})
+    labels = _names(accounts, {name: row for name, (row, _) in rows.shown.items()})
     lines = tuple((*_heads(ask, period, group, labels), *figures) for period, group, figures in found)
     return MeasuredRows(
         _columns(ask, rows.kinds), lines, cut, scheduled, excluded, len(rows.closed_left_out),
@@ -243,28 +244,24 @@ def _opens(ask: Ask, reader: Reader) -> Opens:
     return dict(zip(keys, found, strict=True))
 
 
-DISPLAY_NAME: Final = ("display-name",)
+def own_alone(rows: Mapping[str, str | None], parent: Mapping[str, str | None]) -> frozenset[str]:
+    """The accounts whose row holds their own postings alone though the ledger has accounts below them: `<label>
+    itself` (the module's docstring, "Names"). `rows` gives the row each account the step chose counts in."""
+    shared = {row for name, row in rows.items() if row != name}
+    parents = set(parent.values())
+    return frozenset(name for name, row in rows.items() if row == name and name in parents and name not in shared)
 
 
-def _names(ask: Ask, accounts: MeasuredAccounts, reader: Reader, shown: Iterable[str | None]) -> Labels:
-    """The labels of the accounts `shown` in a row (the module's docstring, "Names")."""
-    if "account" not in ask.by:
-        return {}
-    found = reader.open_meta([DISPLAY_NAME])
-    if isinstance(found, MirrorUnavailable):
-        raise NoReading(found)
-    (said,) = found
-    parents = set(accounts.parent.values())
+def _names(accounts: MeasuredAccounts, rows: Mapping[str, str | None]) -> Labels:
+    """The label of each row's account; `rows` as `own_alone`'s."""
+    alone = own_alone(rows, accounts.parent)
     out: dict[str, AccountLabel] = {}
-    for name in shown:
+    for name in set(rows.values()):
         if name is None:
             continue
-        own = said.get(name)
-        label = label_of(accounts.paths.get(name), own.text if own is not None and own.kind == "text" else None)
-        if label is None:
-            continue
-        rolled = ask.level is not None and len(_line(name, accounts.parent)) > ask.level
-        out[name] = itself(label) if name in parents and not rolled else label
+        label = label_of(accounts.paths.get(name), accounts.display_names.get(name))
+        if label is not None:
+            out[name] = itself(label) if name in alone else label
     return out
 
 

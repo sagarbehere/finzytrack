@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domain.invisible import shows_nothing
+
 __all__ = ["AccountLabel", "AccountPath", "itself", "label_of"]
 
 
@@ -34,8 +36,8 @@ class AccountLabel:
 
 
 def label_of(path: AccountPath | None, display_name: str | None) -> AccountLabel | None:
-    """The label of the account at `path`; a `display_name` of spaces alone is none."""
-    if display_name is not None and display_name.strip():
+    """The label of the account at `path`; a `display_name` that shows nothing is none."""
+    if display_name is not None and not shows_nothing(display_name):
         return AccountLabel(display_name, (display_name,))
     return None if path is None else AccountLabel(path.text, path.segments)
 

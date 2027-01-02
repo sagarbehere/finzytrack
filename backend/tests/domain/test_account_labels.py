@@ -20,10 +20,16 @@ def test_a_display_name_is_the_whole_label_and_its_one_part() -> None:
     assert label_of(None, "Everything") == AccountLabel("Everything", ("Everything",))
 
 
-@pytest.mark.parametrize("blank", ["", " ", "\n\t", "\u00a0"])
+@pytest.mark.parametrize("blank", ["", " ", "\n\t", "\u00a0", "\u200b", "\ufeff", " \u2060\u00ad "])
 def test_a_blank_display_name_is_none(blank: str) -> None:
     assert label_of(HEALTH, blank) == label_of(HEALTH, None)
     assert label_of(None, blank) is None
+
+
+def test_a_name_with_something_to_see_is_kept_as_written() -> None:
+    """A joiner inside a name is part of how it is written."""
+    for name in ("\u200bCar", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "  pad  "):
+        assert label_of(HEALTH, name) == AccountLabel(name, (name,))
 
 
 def test_nothing_known_is_no_label() -> None:

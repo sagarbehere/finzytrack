@@ -19,7 +19,7 @@
 | 7 | A parent no `open` names (`Expenses:Food` when only `Expenses:Food:Dining` is opened), a row with `account_level` and of BB0's tree | its path, from a child's | The engine writes the same two columns on `m_account_parents` (Decisions 1) |
 | 8 | Two accounts with one label (`Assets:Health` and `Expenses:Health`; two equal `display-name`s) | a mark, a number or a root added to one of them | Nothing is added. `account`, the full name, is in every such row and is unique: a screen keys rows, links and read-outs by it. A function that groups by `account_label` would add two accounts, so the catalog says to group by `account` |
 | 9 | Segments in other scripts (`Vermögen:Café`, `Банк:Счёт`, `現金`) | a case or a width | Split at the separator alone; no character is changed |
-| 10 | Which rows are `<label> itself` | from the rows a card happens to have | From the ledger's accounts: a row that counts an account's own postings alone, of an account that has accounts below it. Not from the other rows, so a series does not say `Car` in March and `Car itself` in April. With `account_level` the row at that depth holds all below it and is plain |
+| 10 | Which rows are `<label> itself` | from the rows a card happens to have | From the accounts the step chooses and the ledger's tree: the row of an account with accounts below it, when of the chosen accounts it takes in that one alone. Never from the postings, the period or the other rows, so a series does not say `Car` in March and `Car itself` in April. With `account_level` a row that one account below counts in too is plain (corrected in fix round 1, F1) |
 
 - Goal: `dashboards.run` gives each row of a `ledger` step by `account` its label and the places it may break, and no code outside `kernel.grammar` takes an account name apart.
 - Vertical design: `B-dashboards-core.md` B.4 Dimensions, B.7 Frames, B.15 row BC12c, B.15a M10; `B-dashboards-boards.md` Part 1 "Account names on cards", B.8 item 19 (b), B.8b edits 15, 19, 20; conventions §3 and §6.
@@ -31,7 +31,7 @@
 - Dependencies added: none. Boards: none (backend); the words are those of B-boards boards 2 and 3.
 - Acceptance tests: M10's must-not-pass (no split at `:` in `app/`; `Expenses:Insurance:Health` is `Insurance:Health` with `[Insurance, Health]`, also under a renamed root); each row of the table; every account of every corpus ledger against Beancount's `sans_root` and `split`; a mirror of the old DDL is never answered from; an AI app gets every part marked untrusted.
 - Expected doc impact: `surface.toml` and `.md`, the mirror README, shared-layer §7.2's list, B-core B.4 as built and B.7, B-boards B.8 item 19, the catalog and contracts, capability rows, roadmap. User docs: none (BC22).
-- Neighbours: (1) ways in: the open's build and the rebuild after a save, both through `rows.table_rows`; `run`, `check_only`, HTTP and MCP. (2) shared: a frame's cells (`text_list`, new: the functions, a card's memory and bytes, the AI app's encoder and its budget). (3) silent: `accounts.list`, `accounts.get`, `query.sql` and the released views answer as before; a step without `by: account` reads no labels.
+- Neighbours: (1) ways in: the open's build and the rebuild after a save, both through `rows.table_rows`; `run`, `check_only`, HTTP and MCP. (2) shared: a frame's cells (`text_list`, new: the functions, a card's memory and bytes, the AI app's encoder and its budget). (3) silent: `accounts.list`, `accounts.get`, `query.sql` and the released views answer as before; a step without `by: account` shows no label (the run reads the paths and names once with its accounts, whatever its steps: corrected in fix round 1, F5).
 - Not here: the `tree` key, subtree totals, `join`, `pivot`'s new arguments (BB0).
 - Waiting on an answer (EP-33): none.
 - Open questions: none hits the rubric.
@@ -64,3 +64,26 @@
 ## Golden changes
 - `corpora/ledgers/mirror-checksums.json`, `contracts/mirror-ddl.sql`, the catalog and the API contracts: generated, the new columns and the type `text_list`.
 - `test_the_columns_say_what_they_hold`, `test_the_columns_stand_in_one_order_whatever_the_step_writes`, `test_balances_of_the_one_day_of_a_step_add_up`: two more columns after `account` (this brief). `test_an_account_with_no_row_does_not_settle_the_type` names its column instead of its place. `test_v03_sums` gives v0.3's calls the frame without the two, as they were recorded.
+
+## Verifier
+- Round 1, head 27a28a70: PASS WITH FINDINGS, 0 High, 1 Medium, 4 Low. The three decisions (the parents' columns, who is `itself` by the ledger and not by the card's rows, a list refused) judged right.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | b | With `account_level` a row of the parent's own postings alone was called `Food` (8.00 of 20.00). The step's chosen accounts decide now: `test_a_rolled_row_of_the_parents_own_postings_alone_is_itself`, `test_a_rolled_row_that_one_account_below_counts_in_is_plain_in_every_month` |
+| F2 | Low | a | A `display-name` of U+200B or U+FEFF gave a blank label. The import's one list of characters that show nothing moved to `app.domain.invisible`, which both ask: `test_a_blank_display_name_is_none` |
+| F3 | Low | c | The test of the splits claimed every form. It now says which the counter knows; SQL's `instr(…, ':')` is one of them |
+| F4 | Low | e | `display-name` was read for each step. It is read once with the run's accounts: `test_a_run_reads_the_names_once_whatever_its_steps` |
+| F5 | Low | d | The brief's sentence on a step without `by: account` corrected |
+
+## Decisions, fix round 1
+Options note: not needed: the first fix round.
+1. **One name for the rows of one account** (agent): by metadata, a balance's row may hold Food's own money alone (`group: x`) beside one of Dining's. Both are `Food`: the metadata cell says which part, and a flow's rows by the same key are made by postings, which never decide a name.
+2. **`INVISIBLE` keeps its name in `html_text`** (agent), which imports it: the email's code and its test against Unicode's lists are unchanged.
+
+## Hand-off, fix round 1
+- **A product-code fix of a Medium on a Full slice: a fresh verifier round follows** (PROCESS.md §3.5).
+- **Changed:** `app.measures.ledger` (`own_alone`, `_names`), `MeasuredAccounts.display_names`, `app.domain.invisible` (moved), `scripts/concept_counters.py` (one more form). The engine, the mirror's DDL and the contracts are as at 27a28a70.
+- **For BB0's tree:** ask `own_alone(rows, parent)`, where `rows` gives each account the step chose the row it counts in (`_Rows.shown`). In the tree that is the nearest it may roll up to: a parent's node is a plain `Car` when a chosen account below it counts in it, and the row of its own postings beside it is always `itself(label)`. When no chosen account is below it there is no subtree to show: one row, `Car itself`, `match: exact`. Never by depth, nor by which rows have postings.
+- **Self-mutation (changed lines):** 10 (the three parts of who is `itself`, the text-only name, what shows nothing, the counter's two forms): 10 killed, 0 survived.
+- **Stated limit:** a plain name does not say that all below the account is in the figure (`not_under` may leave some out).

@@ -17,7 +17,8 @@ that home per side. The check fails when:
     `regex`, or any call's `pattern=`/`regex=` argument; `(?i)`, `re.I` and `re.IGNORECASE` make `a-z` count as
     upper case) that holds a `:` beside an upper-case class (`[A-Z`, `\\p{Lu}`, `\\p{L`, `[:upper:]`) or a root
     name; an account name taken apart or put together by hand (`split`, `rsplit`, `partition`, `rpartition`,
-    `count`, `index`, `find`, `rfind` given `":"` as any argument or as `sep=`, `":".join`, `re.split(":", …)`);
+    `count`, `index`, `find`, `rfind` given `":"` as any argument or as `sep=`, `":".join`, `re.split(":", …)`, and in a text
+    SQL's `instr(…, ':')`);
     a parent tested by hand (`startswith`/`endswith` of a text ending in `:`); `.isupper()` or `.istitle()`.
   - `currency-grammar` (`kernel.grammar.parse_currency`): a regex made only of upper-case classes (no `a-z`),
     quantifiers, groups, alternation, anchors and the marks Beancount allows (`'._-`); `c == c.upper()`.
@@ -410,6 +411,7 @@ FRONTEND_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/|<!--.*?-->", re.DOTALL)
 
 _GROUP_OPENERS = re.compile(r"\(\?(?:[:=!]|<[=!]|P<\w+>|P=\w+\)|[aiLmsux-]+[:)])")
 _UPPER_CLASS = re.compile(r"\[[^\]]*A-Z|\\p\{Lu?|\[:upper:\]")
+_SQL_COLON = re.compile(r"\binstr\s*\([^()]*,\s*':'\s*\)", re.IGNORECASE)
 _ROOT_WORD = re.compile(r"Assets|Liabilities|Equity|Income|Expenses")
 _CLASS = re.compile(r"\[(\^?)((?:\\.|[^\]\\])*)\]")
 _DIGIT = r"(?:\\d|\[[^\]]*(?:0-9|\\d)[^\]]*\])"
@@ -754,11 +756,16 @@ class _Scanner:
             self.say(node, function, "tolerance", "arithmetic on a number's scale")
         elif isinstance(node, ast.JoinedStr):
             self.fstring(node, function)
+            written = "".join(str(v.value) if isinstance(v, ast.Constant) else "_" for v in node.values)
+            if _SQL_COLON.search(written):
+                self.say(node, function, "account-grammar", "an account name taken apart by hand (SQL's instr)")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if node.value in ROOT_OPTIONS:
                 self.say(node, function, "account-roots", f"the root option {node.value!r} read by hand")
             elif node.value in TOLERANCE_OPTIONS:
                 self.say(node, function, "tolerance", f"the tolerance option {node.value!r} read by hand")
+            elif _SQL_COLON.search(node.value):
+                self.say(node, function, "account-grammar", "an account name taken apart by hand (SQL's instr)")
         elif isinstance(node, ast.Tuple | ast.List | ast.Set):
             if any(_root_literal(e) for e in node.elts):
                 self.say(node, function, "account-kinds", "a list of root names")

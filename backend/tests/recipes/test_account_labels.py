@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from app.mirror import listing
 from app.recipes import run_operation
 from app.recipes.usecases.run import RunLimits
 from tests.api.support import create_app
@@ -87,6 +88,72 @@ def test_a_row_at_the_level_holds_all_below_it_and_is_plain(tmp_path: Path) -> N
     assert labels(r, **food, account_level=1) == {"Expenses:Food": ("Food", ["Food"])}
     assert labels(r, **food, account_level=2) == labels(r, **food)
     assert labels(r, **food, account_level=3) == labels(r, **food)
+
+
+FOOD = {"under": ["Expenses:Food"]}
+CALLED = ("account", "account_label", "currency", "flow")
+
+
+@pytest.mark.parametrize(
+    "only",
+    [
+        {**FOOD, "self_only": True},
+        {**FOOD, "not_under": ["Expenses:Food:Dining"]},  # the only account below it
+        {"meta": {"group": "x"}},  # which Food alone says
+    ],
+)
+def test_a_rolled_row_of_the_parents_own_postings_alone_is_itself(tmp_path: Path, only: dict[str, Any]) -> None:
+    """F1. All of Food is 20.00 USD; the step counts its own 8.00. Must not pass: `Food` beside 8.00."""
+    r = rig(tmp_path, Book(opens={"Expenses:Food": {"group": "x"}}))
+    for more in ({}, {"account_level": 1}, {"account_level": 2}):
+        got = r.card(step(measure="flow", by=["account"], accounts=only, **more, **YEAR))
+        assert table(got, *CALLED) == [("Expenses:Food", "Food itself", "USD", "8.00")], more
+
+
+def test_a_rolled_row_that_one_account_below_counts_in_is_plain_in_every_month(tmp_path: Path) -> None:
+    """Of two accounts below Food one is left out, and Dining has no posting in May: the step chose it all the same."""
+    legs = [("Expenses:Food", "3.00", "USD"), ("Expenses:Food:Snacks", "1.00", "USD"), ("Assets:Cash", "-4.00", "USD")]
+    more = txn("2026-05-01", *legs)
+    r = rig(tmp_path, Book(txns=(*BOOK, more)))
+    accounts = {**FOOD, "not_under": ["Expenses:Food:Snacks"]}
+    got = r.card(step(measure="flow", by=["account"], account_level=1, every="month", accounts=accounts, **YEAR))
+    assert table(got, "period", "account_label", "currency", "flow") == [
+        ("2026-03", "Food", "USD", "20.00"),
+        ("2026-04", "Food", "INR", "700.00"),
+        ("2026-05", "Food", "USD", "3.00"),
+    ]
+
+
+def test_an_account_below_that_was_never_posted_to_still_makes_it_plain(tmp_path: Path) -> None:
+    r = rig(tmp_path, Book(txns=spent("Expenses:Car"), opened=["Expenses:Car:Fuel"]))
+    car = {"accounts": {"under": ["Expenses:Car"]}}
+    assert labels(r, **car, account_level=1) == {"Expenses:Car": ("Car", ["Car"])}
+    assert labels(r, **car) == {"Expenses:Car": ("Car itself", ["Car itself"])}
+
+
+def test_rows_of_one_account_by_something_else_have_one_name(tmp_path: Path) -> None:
+    """By its `open`'s metadata too: each row is a part of Food, and the other cell says which."""
+    r = rig(tmp_path, Book(opens={"Expenses:Food": {"group": "x"}}))
+    by = {"by": ["account", "meta.group"], "account_level": 1}
+    got = r.card(step(measure="balance", accounts=FOOD, as_of="2026-03-31", **by))
+    assert table(got, "account_label", "meta.group", "balance") == [("Food", "x", "8.00"), ("Food", None, "12.00")]
+
+
+def test_a_run_reads_the_names_once_whatever_its_steps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F4. Must not pass: every `open`'s metadata read again for each card."""
+    asked: list[Any] = []
+    real = listing.open_meta
+
+    def counted(con: sqlite3.Connection, keys: Any) -> Any:
+        asked.append(keys)
+        return real(con, keys)
+
+    monkeypatch.setattr(listing, "open_meta", counted)
+    r = rig(tmp_path, Book(opens={"Expenses:Gym": {"display-name": "Club"}}))
+    cards = [card(f"c{n}", step(measure="flow", by=["account"], **YEAR)) for n in range(5)]
+    widgets = r.run(board(*cards))["widgets"]
+    assert all("Club" in [name for (name,) in table(one, "account_label")] for one in widgets)
+    assert asked == [[("display-name",)]]
 
 
 def test_a_parent_nobody_opened_has_its_path(tmp_path: Path) -> None:
