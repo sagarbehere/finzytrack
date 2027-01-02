@@ -28,6 +28,24 @@ class Period:
     """A month's number, or the number of a quarter's first month; None in the other series."""
 
 
+@dataclass(frozen=True, slots=True)
+class StepFlow:
+    """What a step's `flow` was asked for, never what its rows say: two flows with the same one count the same days in
+    the same periods (S2537)."""
+
+    first: date | None
+    """None for a flow since the start."""
+    last: date
+    every: Every | None
+    exclude: bool
+    """Whether what is dated after today is left out."""
+    period: str | None
+    """The column that names the whole period of a row, in a series."""
+    closed: bool
+    """Whether closed accounts may have rows of their own (`include_closed`). Without them a step by account leaves
+    their flow out, and in any other step it counts all the same; the mark does not say which of the two it is."""
+
+
 def split(first: date, last: date, every: Every) -> Iterator[Period]:
     """The periods from `first` to `last`, both included."""
     start: date | None = first

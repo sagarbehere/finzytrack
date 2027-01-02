@@ -11,6 +11,8 @@
   Built-in `sum` of `Decimal`s adds in the thread's context, Python's default of 28 digits, and rounds silently (S1503,
   the broad review's E-6: `-Decimal('1234567890123456789012345678.91')` is `-1234567890123456789012345679`);
   `scripts/check_money_dates.py` refuses it with a `Decimal` start.
+- `percent_of(part, whole, places)` is a share as a percentage, rounded half to even once, from the exact quotient
+  (S2537): a `Decimal` division rounds to its context first, so a share just above a tie would become the tie.
 - `is_amount(text)` says whether a text is a number in that notation, as the mirror writes the ledger's.
 - `negated(d)` turns a sign exactly (`copy_negate`, exact at any length; unary minus rounds to the context), a zero
   staying a zero without a sign.
@@ -25,6 +27,7 @@ import decimal
 import re
 from collections.abc import Iterable
 from decimal import Decimal
+from fractions import Fraction
 from typing import Final
 
 __all__ = [
@@ -35,6 +38,7 @@ __all__ = [
     "exact_sum",
     "is_amount",
     "negated",
+    "percent_of",
     "plain",
 ]
 
@@ -80,6 +84,12 @@ def exact_sum(values: Iterable[str | Decimal]) -> Decimal:
             raise ValueError(msg)
         total = exact.add(total, value)
     return total
+
+
+def percent_of(part: str, whole: str, places: int) -> Decimal:
+    """`part` as a percentage of `whole` (decimal texts, `whole` not zero) with `places` decimals, rounded half to even
+    (ADR-0023) once: `round` of a `Fraction` is exact, and what it gives is written as it is. A zero has no sign."""
+    return Decimal(f"{round(Fraction(part) / Fraction(whole) * 100, places):.{places}f}")
 
 
 def negated(value: Decimal) -> Decimal:

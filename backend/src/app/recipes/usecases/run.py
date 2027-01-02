@@ -43,7 +43,7 @@ import sys
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import partial
 from itertools import accumulate, islice
@@ -696,26 +696,28 @@ class _Steps:
         return kept
 
     def _fn(self, step: Obj, place: Parts, inputs: Sequence[Parts], issues: list[Issue]) -> Frame | None:
-        (source,) = inputs  # each function that runs reads one step (stage 4 counts them)
-        if source in self.cut:
-            rule = f'"{step["inputs"][0]}" gives more rows than are read, and nothing is worked out from a part of them'
-            issues.append(issue(Code.BAD_ARG, (*place, "inputs", 0), rule=rule))
-            return None
+        for n, source in enumerate(inputs):  # as many as the function reads (stage 4 counts them)
+            if source in self.cut:
+                name = step["inputs"][n]
+                rule = f'"{name}" gives more rows than are read, and nothing is worked out from a part of them'
+                issues.append(issue(Code.BAD_ARG, (*place, "inputs", n), rule=rule))
+                return None
         values, period = self.values(cast("int", place[1]) if place[0] == "widgets" else None)
         args = arguments(step, place, values, period, issues.append)
         if args is None:
             return None
-        read = cast("Frame", self.done[source])
-        if read.pivot is not None:
-            rule = f'"{step["inputs"][0]}" gives a pivot, and a function reads rows'
-            issues.append(issue(Code.BAD_ARG, (*place, "inputs", 0), rule=rule))
-            return None
+        read = [cast("Frame", self.done[source]) for source in inputs]
+        for n, one in enumerate(read):
+            if one.pivot is not None:
+                rule = f'"{step["inputs"][n]}" gives a pivot, and a function reads rows'
+                issues.append(issue(Code.BAD_ARG, (*place, "inputs", n), rule=rule))
+                return None
         said: list[Issue] = []
-        frame = functions.apply(step["fn"], read, args, place, said.append, self.operating)
+        frame = functions.apply(step["fn"], read[0], args, place, said.append, self.operating, *read[1:])
         if frame is None:
             issues += said
             return None
-        kept = self._kept(frame, place, cells=step["fn"] in functions.SUMS, cut=False)
+        kept = self._kept(frame, place, cells=step["fn"] in functions.MAKES, cut=False)
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
             return None
@@ -742,7 +744,7 @@ class _Steps:
             return None
         if cut or kept < len(frame.rows):
             self.cut.add(place)
-        return Frame(frame.shape, frame.columns, frame.rows[:kept], frame.pivot)
+        return replace(frame, rows=frame.rows[:kept])
 
 
 @dataclass(slots=True)
@@ -919,7 +921,10 @@ def _pivot(found: Pivot) -> Obj:
 
 
 def _measured(one: MeasuredColumn) -> Column:
-    return Column(one.name, one.type, one.currency_column, one.day_column, one.adds, period=one.period, whole=one.whole)
+    return Column(
+        one.name, one.type, one.currency_column, one.day_column, one.adds,
+        period=one.period, whole=one.whole, flow=one.flow,
+    )  # fmt: skip
 
 
 def _param_size(one: Resolved) -> int:

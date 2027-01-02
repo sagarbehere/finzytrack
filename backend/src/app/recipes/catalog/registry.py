@@ -307,6 +307,29 @@ def _functions() -> tuple[Entry, ...]:
             example={"args": {"fields": ["amount"], "orderBy": "date"}},
         ),
         _fn(
+            "ratio",
+            "A flow as a percentage of another.",
+            "Divides the `flow` of each row of the first input by the `flow` of the second input's row of the "
+            "same currency and, in a series (`every`), the same period, and adds `rate`, a percentage (52.9 is "
+            "52.9%) to `places` decimals, rounded half to even once. Each input is the `flow` of a `ledger` "
+            "step, or that flow after `sortBy` or `groupBy`; nothing else is divided: no value, cost, gain or "
+            "balance, nothing from SQL. To count only some postings or accounts, use the step's own `where` and"
+            " `accounts`; the functions `where` and `limit` come after `ratio`, and a step with "
+            "`include_closed` false is refused, for a rate needs every account. Both steps have the same "
+            "`from`, `to`, `every` and `future`. The second input has one row for each currency (and period): "
+            "no `by`, or its rows added up first with `groupBy` (not by `tag`: a posting counts under each of "
+            "its tags), and no second measure. The first may have more, such as `by` account: each account as a"
+            " share of the whole. Every row of the first input is kept; where the second has no row, its flow "
+            "is zero. Where there is no `rate`, the text column `note` has a code: `DIVISOR_ZERO` (the second "
+            "flow is zero) or `DIVISOR_NEGATIVE` (it is below zero; income is, unless its step says `sign` "
+            '"negated"). A `ledger` step leaves a row of zero out: `zeros` "keep" on the first input keeps its '
+            "line, such as 0.0% of an income that was all spent. Rates are never added. A card names `rate` in "
+            "its `valueField`.",
+            "rows: the first input's columns, rate, note",
+            inputs=(_rows(), _rows()),
+            example={"args": {"as": "percent", "places": 1}},
+        ),
+        _fn(
             "envelopeRollover",
             "Envelope budget per period with what carries over.",
             "Per period: budget, actual, what is available and what carried over; `reset` with `resetFrom` starts "

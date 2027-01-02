@@ -65,7 +65,7 @@ from app.domain.investments.valuation import Part, Worth, money, totals
 from app.domain.money import exact_sum, negated, plain
 from app.measures.facts import Fact, FactType, MetaIs, Shown, Where, fact_of, meets, named, nearest, shown, type_of
 from app.measures.holdings import HeldOn, Market, NoReading
-from app.measures.periods import Every, Period, split
+from app.measures.periods import Every, Period, StepFlow, split
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import DatedAmount, Facts, MeasuredAccounts, MetaValue, TxnFilter
 from app.mirror.reader import Reader
@@ -145,6 +145,8 @@ class MeasuredColumn:
     """Whether its cells say which period a row is of."""
     whole: bool = False
     """Whether a sum with an empty amount in it is not known either: a cost's and a gain's."""
+    flow: StepFlow | None = None
+    """For a `flow`, what it was asked for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -765,7 +767,10 @@ def _columns(ask: Ask, kinds: Kinds) -> tuple[MeasuredColumn, ...]:
     out.append(MeasuredColumn("currency", "text"))
     for measure in ask.measures:
         if measure == "flow":
-            out.append(MeasuredColumn("flow", "money", "currency", adds="repeated" if "tag" in ask.by else "yes"))
+            period = None if ask.every is None else "period"
+            flow = StepFlow(ask.start, ask.end, ask.every, ask.exclude, period, ask.include_closed)
+            adds = "repeated" if "tag" in ask.by else "yes"
+            out.append(MeasuredColumn("flow", "money", "currency", adds=adds, flow=flow))
             continue
         day = None if ask.every is None else "period_to"  # without a series every row is of the one day
         if measure != "balance":
