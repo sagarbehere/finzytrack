@@ -78,4 +78,33 @@
 - Self-mutation on the changed lines: 8 tried, 8 killed (the ungated load ignored, the holders ignored, no wait when full, one worker enough, the load not kept for the claim, the record failing open, the scan without the package folder, the scan without glob prefixes). 0 survivors.
 - Docs: PROCESS.md §8 item 5, GATES.md's heavy-slot paragraph, IMP-0152's Status, `heavy_gate.py`'s docstring and the hook's comment (V1-4) state the owner's rule.
 
+## Verifier, round 2
+- Round 2, head b75cd4e53: PASS WITH FINDINGS, no High. Probes in the session scratchpad (`s1080-verify2/`: `probe_share.py`, `test_v2_probes.py`, `mut.log`, the mutant trees M1 and M4, C0).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Medium | e | One run on an idle machine took all 14 cores for its whole life, so three agents ran as one. Owner: at most half the cores (Decisions, fix round 2); fixed in `share`, `test_the_share_is_what_the_others_and_ungated_work_leave`, `test_the_counts_never_add_up_past_the_cores`. |
+| V2-2 | Medium | e | Older copies of the gate in other checkouts ignore the counts, so the total can reach 18 or 22 on 14 until every checkout has merged next. Stated as a limit in `heavy_gate.py`'s docstring and GATES.md; the landing step below. |
+| V2-3 | Low | c | The shell's runner starts in `shell/src-tauri`, so the scan missed a Rust read relative to the crate root. Fixed: `ShellRunnerFolder`. |
+| V2-4 | Low | d | The 1-minute load lags a run that just ended; the lag counts as work outside the gate. Stated limit. |
+| V2-5 | Low | d | A holder counts as busy with every worker it was given, so one in a quiet phase hides outside work. Stated limit. |
+| V2-6 | Low | c | The HookModes rig took the machine's real core count (a 2-core machine would leave the hook under MIN_WORKERS). Fixed: `FT_HEAVY_GATE_CPUS=4`, idle readings. |
+| V2-7 | Low | c | No test that the command line honours `FT_HEAVY_GATE_CPUS` (mutant M1 survived) nor that a 1-core machine starts a run (M4). Fixed: `test_the_command_line_reads_the_core_count_it_is_given`, `OneCoreMachine`. |
+
+## Decisions, fix round 2
+- Options note: not needed: V2-1 was put to the owner as a question and answered before this round, which builds the answer.
+- **How big one run may be (V2-1).** Asked by orchestrator A: "S1080's rule 'total ≤ cores' has a consequence I missed when I asked you: a run that starts on an idle Mac takes all 14 cores and keeps them for its whole life. A full push holds them about an hour, mostly single-threaded checks. Every other heavy run waits meanwhile, so 3 agents in parallel effectively become 1. How big may one run be?", with "At most half the cores (Recommended)", "At most two-thirds" and "Keep as built". Owner, 2027-01-02, in session, relayed by orchestrator A: "At most half the cores (Recommended)". Built: `share` caps a run at `max(1, cores // 2)` (7 on 14), and less when the other holders and outside work leave less; `MIN_WORKERS` and the wait unchanged; the total stays at most the cores. (owner)
+- **A machine with fewer cores than MIN_WORKERS** (V2-7): a run needs `min(MIN_WORKERS, max(1, cores // 2))`, never more than the cap, so a machine of 1 to 3 cores runs with 1 worker, never a deadlock (the first version, `min(MIN_WORKERS, cores)`, waited forever on 2 and 3 cores under the cap; found by `OneCoreMachine`'s 2-core case and the 3-core command-line case). (agent)
+- **Landing step (V2-2):** at landing, orchestrator A merges next into lane/accounts and asks B to merge next into its lanes at once, so the older copies that ignore the counts leave the machine soon. (orchestrator A, per its round-2 message)
+
+## Hand-off, fix round 2
+- Checks, each with its must-not-pass test (red at b75cd4e53: 10 failures across the new and changed cases):
+  - The half-cores cap → `MachineShare.test_the_share_is_what_the_others_and_ungated_work_leave` (7 of 14 idle, 7 of 15), `test_the_counts_never_add_up_past_the_cores` (each count at most half, the total at most the cores, 500 random machines), `test_the_count_is_in_the_lease_and_the_next_claim_reads_it` (7, then 7, then a third run waits), `WorkerCount.test_without_an_override_a_run_on_an_idle_machine_gets_half_the_cores`.
+  - The command line's core count → `test_the_command_line_reads_the_core_count_it_is_given` (6, 10 and 3 cores; kills M1).
+  - A small machine → `OneCoreMachine` (1 core and 2 cores each start a run with 1 worker; kills M4).
+  - The shell's runner folder → `ShellRunnerFolder`; the repository rescan still finds exactly the 14 reviewed files.
+  - The HookModes rig pinned to 4 cores and idle readings (V2-6).
+- Self-mutation on the changed lines: 5 tried, 5 killed (no half cap, a two-thirds cap, the command line ignoring the core count (M1), the need ignoring small machines (M4), the scan without the shell's runner folder). 0 survivors. The verifier's `test_v2_probes.py` cases are in the suite as `ShellRunnerFolder` and `OneCoreMachine`.
+- Docs: IMP-0152's Status, PROCESS.md §8 item 5, GATES.md, `heavy_gate.py`'s docstring (the cap and the three stated limits) and the hook's comment.
+
 ## Retro

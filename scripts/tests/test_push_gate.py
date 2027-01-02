@@ -1584,6 +1584,9 @@ class DocsSelectionInventory(unittest.TestCase):
 # S1080 (BL-1183): how package code names a path outside its own folder, as far as this scan sees
 _TOPS = ("engine", "backend", "frontend", "shell", "contracts", "corpora", "formal", "scripts", "design", ".claude",
          ".github", ".githooks")
+# S1080 fix round 2 (V2-3): the folder each package's runner starts in (the hook's `cd`), where a run-time relative read
+# starts; the package folder for the others
+_RUNNER_FOLDER = {"shell": "shell/src-tauri"}
 _CALL = re.compile(r"\b(?:join|resolve|Path|URL|joinpath)\(")
 _CODE = re.compile(r"\.(?:py|pyi|ts|mts|cts|tsx|js|mjs|cjs|vue|rs|json|toml)$")
 
@@ -1605,7 +1608,8 @@ def _candidates(body: str, rel: str, joined: bool, imported: bool = False) -> li
             return []
     if body.startswith(("./", "../")):
         # an import specifier resolves from its file only; any other string may be read from the runner's folder
-        bases = [posixpath.dirname(rel)] + ([] if imported else [rel.split("/")[0]])
+        bases = [posixpath.dirname(rel)] + ([] if imported else [_RUNNER_FOLDER.get(rel.split("/")[0],
+                                                                                     rel.split("/")[0])])
         paths = [posixpath.normpath(posixpath.join(base, body)) + ("/" if body.endswith("/") else "")
                  for base in bases]
         paths = [p for p in paths if not p.startswith("..") and p not in (".", "./")]
@@ -1657,6 +1661,16 @@ def package_paths(rel: str, text: str) -> set[str]:
                 before.endswith(("vi.mock(", "vi.importActual(")) or rel.endswith(".vue") and "import" in before
             found.update(_candidates(m.group(2), rel, joined, imported))
     return found
+
+
+class ShellRunnerFolder(unittest.TestCase):  # S1080 fix round 2 (V2-3; the verifier's test)
+    """The shell's runner starts in shell/src-tauri (`cd shell/src-tauri && cargo test`), so a Rust read relative to
+    the crate root is read from there."""
+
+    def test_a_rust_read_from_the_crate_root_is_seen(self) -> None:
+        found = package_paths("shell/src-tauri/src/a.rs",
+                              'let s = std::fs::read_to_string("../../frontend/dist/index.html").unwrap();\n')
+        self.assertIn("frontend/dist/index.html", found, found)
 
 
 class RecordFailsClosed(unittest.TestCase):  # S1080 fix round 1 (V1-3; the verifier's test)
@@ -1874,10 +1888,13 @@ class HookModes(Scratch):
         (shim / "mktemp").write_text(f'#!/bin/sh\nexec /usr/bin/mktemp -d "{self.tmp.name}/reports.XXXXXX"\n')
         (shim / "mktemp").chmod(0o755)
         readings = Path(self.tmp.name) / "readings"  # S1000: the heavy-run gate in a folder of its own, quiet
-        readings.write_text("1 80\n")
+        readings.write_text("0.5 80\n")
         self.hook_env = {**self.env, "FT_TEST_GATE_LOG": str(self.log), "PATH": f"{shim}:{self.env['PATH']}",
                          "FT_HEAVY_GATE_DIR": str(Path(self.tmp.name) / "heavy-gate"),
                          "FT_HEAVY_GATE_READINGS": str(readings), "FT_HEAVY_GATE_INTERVAL_S": "0",
+                         # S1080 fix round 2 (V2-6): a fixed core count, never the machine's (a 2-core machine would
+                         # leave the hook's run one worker, under MIN_WORKERS)
+                         "FT_HEAVY_GATE_CPUS": "4",
                          "FT_HEAVY_GATE_SPACING_S": "0", "FT_PRIVACY_DENYLIST": str(Path(self.tmp.name) / "deny.txt")}
         self.all_checks = hook_labels(hook.decode("ascii"))
         # every check of a branch push (a pushed tag's message scan runs only when a tag is pushed)

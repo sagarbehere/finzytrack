@@ -38,9 +38,16 @@ every checkout and lane, so the number of agents stops mattering:
   nothing; so a push run inside a gated command, or a gated tool inside the pre-push hook, never deadlocks.
 - **A worker count per slot** (S1002, BL-1002; S1080, BL-1183, IMP-0152): a holder's command gets
   `FT_HEAVY_WORKERS=<n>`, decided when its slot is taken and written in its lease (`share`): the cores less the other
-  holders' counts less the whole cores of the 1-minute load beyond them (work outside the gate), so a run that starts
-  on an idle machine gets every core, and the counts together never pass the cores (owner, 2027-01-02: "Keep total
-  <= cores"). With fewer than MIN_WORKERS (2) left the run waits, like a wait for a slot. The cores are this process's affinity set on Linux (what a container or `taskset`
+  holders' counts less the whole cores of the 1-minute load beyond them (work outside the gate), and never more than
+  half the cores (owner, 2027-01-02: "At most half the cores"), so a run on an idle machine gets half and the counts
+  together never pass the cores (owner, 2027-01-02: "Keep total <= cores"). With fewer than MIN_WORKERS (2) left the
+  run waits, like a wait for a slot; a machine whose half is less than that needs only its half (1 on 1 to 3 cores).
+  Stated limits (S1080 verifier round 2): while another checkout runs an older copy of this file, that copy ignores
+  the counts in the leases and gives its run a fixed share, so the total can pass the cores (18 or 22 on 14) until
+  every checkout has merged next; the 1-minute load lags a run that just ended by about a minute, and that lag counts
+  as work outside the gate, so a claim right after another run's end gets fewer workers; a holder counts as using
+  every worker it was given, so a holder in a quiet phase (a single-threaded check) hides that much work outside the
+  gate. The cores are this process's affinity set on Linux (what a container or `taskset`
   allows), else the machine's count (`core_count`). The same number goes in each test runner's own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
   `VITEST_MAX_WORKERS` (vitest applies it over its command line and config). Playwright's config and
   `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`
@@ -177,11 +184,12 @@ MIN_WORKERS = 2  # S1080 fix round 1: with fewer cores left than this, a run wai
 def share(cpus: int, others: list[int], load: float | None = None) -> int:
     """S1080 (BL-1183, IMP-0152; fix round 1, owner 2027-01-02: "Keep total <= cores"): a new run's worker count, the
     cores less the other holders' counts less the whole cores of the 1-minute load beyond them (work outside the gate);
-    0 when nothing is left. So the holders' counts never add up past the cores, and an idle machine (load under one
-    core) gives every core."""
+    0 when nothing is left. So the holders' counts never add up past the cores. Fix round 2 (owner, 2027-01-02: "At
+    most half the cores (Recommended)"): never more than half the cores (at least one), so one run on an idle machine
+    leaves the other half to the next."""
     held = sum(others)
     ungated = math.floor(max(0.0, load - held)) if load is not None else 0
-    return max(0, max(1, cpus) - held - ungated)
+    return max(0, min(max(1, cpus // 2), max(1, cpus) - held - ungated))
 
 
 def busy_limit(cpus: int) -> float:
@@ -671,7 +679,7 @@ class Gate:
             # S1080 (BL-1183, IMP-0152; fix round 1): the cores the other holders and the work outside the gate leave
             count = self.fixed_workers or share(self.cpus, [lease_workers(d, self.cpus) for d in held.values()],
                                                 self.last_load)
-            need = min(MIN_WORKERS, self.cpus)
+            need = min(MIN_WORKERS, max(1, self.cpus // 2))  # never more than the cap: 1 on 1 to 3 cores
             if count < need:
                 return None, (f"only {count} cores free ({self.cpus} cores, load {self.last_load or 0:.1f}; "
                               f"{self._held_text(held) or 'no holder'}); a run needs {need}")
