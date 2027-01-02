@@ -571,7 +571,9 @@ def test_s2001_exactly_txn_add_data_undo_and_balance_add_are_promoted() -> None:
 
 
 @pytest.mark.inv("INV-01")
-@pytest.mark.parametrize("mutator", ["account.edit", "txn.batch", "balance.edit", "balance.delete", MUTATOR])
+@pytest.mark.parametrize(
+    "mutator", ["account.edit", "txn.batch", "balance.edit", "balance.delete", "import.commit", MUTATOR]
+)
 def test_s2001_every_other_mutator_is_still_refused_on_a_real_workspace(mutator: str) -> None:
     """S2001: the owner cleared `balance.add` only; the engine's other shipped producers (`account.edit`, `txn.batch`),
     the check's edit and delete (AC4b, not built) and the test producer stay refused on a workspace with no test-copy
