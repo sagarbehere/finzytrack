@@ -4,6 +4,7 @@ by multiplication. The example's sums are bean-query's over the same entries (`M
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from app.content.demo import Size, anchor_from_iso, default_fragments, generate
+from app.mirror.query import SLOT
 from app.recipes.usecases.run import RunLimits
 from tests.ops.operations_real_engine_support import LINEAGE
 from tests.recipes.contained_support import ran_as_agent
@@ -139,6 +141,7 @@ def test_neither_input_is_a_pivot(books: Rig) -> None:
     for n, inputs in enumerate((("p", "income"), ("income", "p"))):
         got = books.card(INCOME, by, made, ratio(*inputs))
         assert (codes(got), got["issues"][0]["path"]) == (["BAD_ARG"], f"/widgets/0/steps/3/inputs/{n}")
+        assert '"p" gives a pivot' in said(got["issues"][0])
 
 
 @pytest.mark.parametrize(
@@ -157,6 +160,7 @@ def test_what_the_checker_refuses(books: Rig, args: dict[str, Any], place: str) 
     got = books.card(INCOME, SAVINGS, ratio(**args))
     assert got["status"] == "error"
     assert {one["path"].split("/steps/2")[1] for one in got["issues"]} == {place}
+    assert "BAD_ARG" not in codes(got)  # the checker says it, before anything runs
 
 
 def test_it_reads_two_steps(books: Rig) -> None:
@@ -176,6 +180,18 @@ def test_its_rows_take_the_runs_memory(books: Rig, monkeypatch: pytest.MonkeyPat
         assert got["status"] == "error" or rows(got) == RATES[: len(rows(got))]
         assert got["status"] == "error" or cut == (len(rows(got)) < len(RATES))
     assert seen == {"ok", "error"}
+
+
+def test_every_cell_of_its_rows_is_counted(books: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """To the byte: the rows of the three steps fit, and with one byte less they do not."""
+    income = [("CHF", "-50.00"), ("EUR", "80.00"), ("INR", "25000.00"), ("USD", "5312.50")]
+    rated = [(*row[:2], None if row[2] is None else Decimal(row[2]), row[3]) for row in RATES]
+    frames: list[tuple[Any, ...]] = [*income, *(row[:2] for row in RATES), *rated]
+    need = sum(SLOT + sys.getsizeof(row) + sum(map(sys.getsizeof, row)) for row in frames)
+    for size, whole in ((need, True), (need - 1, False)):
+        monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda size=size: RunLimits(frames_bytes=size))
+        got = books.card(INCOME, SAVINGS, ratio())
+        assert (got["status"] == "ok" and rows(got) == RATES) is whole
 
 
 @pytest.mark.needs_process_control

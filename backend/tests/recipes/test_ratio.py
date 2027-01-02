@@ -204,6 +204,9 @@ def test_amounts_of_two_periods_are_divided_only_when_on_says_how() -> None:
     assert rates(march, march) == [(Decimal("100.0"), None)]
     last_year = flow(("2025-03", 3, "USD", "20"), columns=SERIES)
     assert rates(march, last_year, on=["period_month", "currency"]) == [(Decimal("50.0"), None)]
+    unmarked = flow(("2025", "USD", "20"), columns=(Column("period", "text"), *FLOW))
+    assert rates(march, unmarked) == [(Decimal("50.0"), None)]  # its step does not say that this is its period
+    assert rates(unmarked, march) == [(Decimal("200.0"), None)]
     assert rates(march, flow(("USD", "40"))) == [(Decimal("25.0"), None)]  # a month of the whole: one says no period
 
 
@@ -322,6 +325,8 @@ def test_a_function_that_left_nothing_out_changes_nothing() -> None:
     }
     for fn, args in calls.items():
         assert rates(savings, made(fn, income, **args)) == [(None, "DIVISOR_ZERO")]
+    added = made("groupBy", flow(("USD", "60"), ("USD", "40")), key="currency", sum=["flow"])  # fewer rows, all counted
+    assert rates(savings, added) == [(None, "DIVISOR_ZERO")]
 
 
 def test_rows_left_out_of_the_first_are_its_authors_choice() -> None:
