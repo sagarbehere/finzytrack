@@ -47,9 +47,12 @@ enforcement tests ran: each test file on an `enforced` Enforced-by line ran at l
 test `ONE_SYSTEM_TESTS` names, on another system than its own; IMP-0149), read from the runners' JUnit reports in DIR
 (REPORTS: pytest's for the backend and the engine, vitest's, and run_meta_tests.py's for the meta-tests and the oracle
 tests). A report that is missing or does not parse, and an
-enforcement test no report covers, fail. This sees what the static scan cannot: a conftest hook that deselects or
+enforcement test no report covers, fail. With `--parts` (S1080, BL-1183: the pre-push hook's part selection, `none` or
+part names from `PART_REPORTS` and `shell`, one space apart) the reports of the parts not named are not required: the
+hook did not run those suites, whose tests passed at the clone's green commit and read nothing that changed since; the
+meta-tests' and the oracle's reports are always required. An argument in another shape fails. This sees what the static scan cannot: a conftest hook that deselects or
 marks items, the pytest configuration, string indirection.
-Usage: python3 scripts/check_invariants.py [--ran DIR]
+Usage: python3 scripts/check_invariants.py [--ran DIR [--parts PARTS]]
 Exit 0 = ok, 1 = problems.
 """
 
@@ -111,6 +114,22 @@ REPORTS = {
     "scripts/tests/": ("scripts.xml", "", "path"),
     "scripts/oracle/tests/": ("oracle.xml", "", "path"),
 }
+
+# S1080 (BL-1183): the report each part's runner writes, when the pre-push hook runs that part's suites (the shell's
+# Rust tests write none)
+PART_REPORTS = {"engine": "engine.xml", "backend": "backend.xml", "frontend": "frontend.xml"}
+PART_NAMES = ("engine", "backend", "frontend", "shell")
+
+
+def parse_parts(text: str) -> tuple[str, ...] | None:
+    """`none`, or distinct part names one space apart; None for any other shape."""
+    if text == "none":
+        return ()
+    names = text.split(" ")
+    if not text or any(n not in PART_NAMES for n in names) or len(set(names)) != len(names):
+        return None
+    return tuple(names)
+
 
 # S2511 (IMP-0149; owner, 2026-12-29: "approved, allow those three tests by name with that wording"): "An enforcement
 # test may be skipped at a push only if it is listed by its exact name with the one system it needs, and the push runs
@@ -731,7 +750,8 @@ def _defined_tests(text: str, unittest_only: bool) -> tuple[list[tuple[str | Non
     return out, {c.name for c in classes}
 
 
-def ran_problems(text: str, reports: Path, root: Path = ROOT, system: str = sys.platform) -> list[str]:
+def ran_problems(text: str, reports: Path, root: Path = ROOT, system: str = sys.platform,
+                 parts: tuple[str, ...] | None = None) -> list[str]:
     """S0105 (BL-0078): every enforcement test file ran, and skipped none but those `ONE_SYSTEM_TESTS` allows on
     `system`; for a Python file, every test function and
     method it defines ran (round 1 F1: a hook that deselects the invariant's own test while another test of the file
@@ -745,6 +765,8 @@ def ran_problems(text: str, reports: Path, root: Path = ROOT, system: str = sys.
             problems.append(f"{path}: no runner report covers this enforcement test, so it is not proven to run")
             continue
         report, base, kind = entry
+        if parts is not None and any(r == report and p not in parts for p, r in PART_REPORTS.items()):
+            continue  # S1080: this push did not run that part's suites
         if report not in loaded:
             try:
                 loaded[report] = list(ET.parse(reports / report).getroot().iter("testcase"))
@@ -801,10 +823,16 @@ def ran_problems(text: str, reports: Path, root: Path = ROOT, system: str = sys.
 def main(root: Path = ROOT, argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Invariant coverage check.")
     ap.add_argument("--ran", type=Path, help="the folder of the test runners' JUnit reports (pre-push, S0105)")
+    ap.add_argument("--parts", help="with --ran: the parts whose suites ran (S1080), `none` or names one space apart")
     args = ap.parse_args([] if argv is None else argv)
     text = (root / "design/INVARIANTS.md").read_text(encoding="utf-8")
     if args.ran is not None:
-        problems = ran_problems(text, args.ran, root)
+        parts = None if args.parts is None else parse_parts(args.parts)
+        if args.parts is not None and parts is None:
+            print(f"check-invariants: --parts {args.parts!r} is not `none` or part names one space apart",
+                  file=sys.stderr)
+            return 1
+        problems = ran_problems(text, args.ran, root, parts=parts)
         for e in problems:
             print(f"check-invariants: {e}", file=sys.stderr)
         return 1 if problems else 0

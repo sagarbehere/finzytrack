@@ -1220,6 +1220,39 @@ class EnforcementTestsRan(unittest.TestCase):
                 (self.reports / report).write_text("<testsuite><testcase")
                 self.assertTrue(any(report in p for p in ci.ran_problems(RAN_INVARIANTS, self.reports, self.root)))
 
+    def test_the_parts_a_push_did_not_run_are_excused(self) -> None:  # S1080 (BL-1183, IMP-0152)
+        """`--parts`: the pre-push hook's part selection; the reports of the parts it did not run are not required
+        (their enforcement tests passed at the green commit and read nothing that changed); the meta-tests' and the
+        oracle's reports always are."""
+        self.write()
+        for report in ("backend.xml", "engine.xml"):
+            (self.reports / report).unlink()
+        ran = getattr(ci, "ran_problems")
+        self.assertEqual(ran(RAN_INVARIANTS, self.reports, self.root, parts=("frontend",)), [])
+        # must-not-pass: a part that ran is still proven, and the always-run reports are always required
+        self.assertTrue(any("backend.xml" in p for p in ran(RAN_INVARIANTS, self.reports, self.root,
+                                                             parts=("backend", "frontend"))))
+        self.assertTrue(any("engine.xml" in p for p in ran(RAN_INVARIANTS, self.reports, self.root)))
+        (self.reports / "frontend.xml").unlink()
+        self.assertTrue(any("frontend.xml" in p for p in ran(RAN_INVARIANTS, self.reports, self.root,
+                                                              parts=("frontend",))))
+        self.assertEqual(ran(RAN_INVARIANTS, self.reports, self.root, parts=()), [])
+        (self.reports / "scripts.xml").unlink()
+        self.assertTrue(any("scripts.xml" in p for p in ran(RAN_INVARIANTS, self.reports, self.root, parts=())))
+
+    def test_the_parts_on_the_command_line(self) -> None:  # S1080
+        self.put("design/INVARIANTS.md", RAN_INVARIANTS)
+        self.write()
+        (self.reports / "backend.xml").unlink()
+        self.assertEqual(ci.main(self.root, ["--ran", str(self.reports), "--parts", "engine frontend shell"]), 0)
+        self.assertEqual(ci.main(self.root, ["--ran", str(self.reports), "--parts", "engine backend frontend"]), 1)
+        for bad in ("", "none backend", "frontend screens", "Backend", " frontend"):  # must-not-pass: fails closed
+            with self.subTest(bad=bad):
+                self.assertEqual(ci.main(self.root, ["--ran", str(self.reports), "--parts", bad]), 1)
+        for report in ("engine.xml", "frontend.xml"):
+            (self.reports / report).unlink()
+        self.assertEqual(ci.main(self.root, ["--ran", str(self.reports), "--parts", "none"]), 0)
+
     def test_an_enforcement_test_no_report_covers_fails(self) -> None:
         self.put("scripts/acceptance/tests/test_x.py", "# INV-01\n")
         text = RAN_INVARIANTS.replace("`scripts/check_x.py`", "`scripts/acceptance/tests/test_x.py`")
