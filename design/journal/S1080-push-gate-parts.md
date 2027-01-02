@@ -118,4 +118,10 @@
 
 - Verifier heads: round 1 41dee804c, round 2 b75cd4e53, round 3 26f50f0e3.
 
+## Landing
+- Merged origin/next (9ecf27ba: S1078, S1079 and the records) cleanly; environments synced (`uv sync --locked`, `pnpm install --frozen-lockfile`). The lands commit's full gate runs as the pre-push hook at that commit, through the gate in force (the main checkout's `heavy_gate.py`), so its green record is in this checkout (IMP-0157, IMP-0159).
+- Landing step (orchestrator A's, V2-2): merge next into lane/accounts at landing and ask B to merge next into its lanes at once.
+
 ## Retro
+- Build about 240 min, fix about 150 min, 3 verifier rounds, findings 0H/3M/12L. Cheaper gate: at the brief, state each mechanism's effect on the machine's total (the worker sum, one run's largest share) as a property to test, so the floor and the whole-machine run would have gone to the owner before review. Process checks: meta-tests 3 catch / 0 false positive (hook shapes, the engine gate's pinned line, an in-process wait without end), PartsReachInventory 4 catch / 0 false positive (reads I had not listed), mutants 0 survivors of 34, guard_bash 2 refusals / 0 false positive.
+- Owner batch: the local push now runs only the suites a change can reach (a frontend-only push about 7 min, was about 36-58 min), and one heavy run takes at most half the cores.
