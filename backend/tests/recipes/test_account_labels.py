@@ -150,6 +150,7 @@ def test_a_list_is_not_compared_and_makes_no_groups(tmp_path: Path, name: str, a
     got = r.card(step(measure="flow", by=["account"], **YEAR), fn("f", name, "main", **args))
     assert (got["status"], codes(got)) == ("error", ["BAD_ARG"])
     assert got["issues"][0]["path"].endswith(at)
+    assert '"label_parts" holds lists' in got["issues"][0]["args"]["rule"]
 
 
 def test_the_functions_carry_the_list_beside_the_row(tmp_path: Path) -> None:
