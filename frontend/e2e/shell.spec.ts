@@ -95,7 +95,7 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     await page.keyboard.press('ArrowDown')
     await expect(nav(page).getByRole('link', { name: /Dashboards/ })).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page).toHaveURL(/\/dashboards$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
     await expect(nav(page).getByRole('link', { name: /Dashboards/ })).toHaveAttribute('aria-current', 'page')
   })
@@ -103,7 +103,7 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
   test('⌘1-⌘8 and ⌘, open every page (⌘7 is Activity, S0252); ⌘[ and ⌘] go back and forward', async ({ page }) => {
     const { mod } = await openShell(page)
     const pages: [string, string, string][] = [
-      ['1', '/dashboard', 'Dashboards'],
+      ['1', '/dashboards', 'Dashboards'],
       ['2', '/import', 'Import'],
       ['3', '/transactions', 'Transactions'],
       ['4', '/accounts', 'Accounts'],

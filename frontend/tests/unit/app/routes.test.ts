@@ -22,16 +22,22 @@ describe('[ADR-0018] rehomeTarget: a path without a workspace goes to the open o
 
   it('sends /, an unknown page and the cut Query page (/analyze) to Dashboards, without the query', () => {
     for (const path of ['/', '/nope', '/analyze', '/accounts/extra'])
-      expect(rehomeTarget(path, { x: '1' }, OPEN)).toEqual({ path: `/w/${OPEN}/dashboard`, query: {} })
+      expect(rehomeTarget(path, { x: '1' }, OPEN)).toEqual({ path: `/w/${OPEN}/dashboards`, query: {} })
   })
 
   it('treats a malformed workspace key as no workspace', () => {
-    expect(rehomeTarget('/w/xyz/accounts', {}, OPEN)).toEqual({ path: `/w/${OPEN}/dashboard`, query: {} })
-    expect(rehomeTarget('/w/AAAAAAAAAAAAAAAA/accounts', {}, OPEN)).toEqual({ path: `/w/${OPEN}/dashboard`, query: {} })
+    expect(rehomeTarget('/w/xyz/accounts', {}, OPEN)).toEqual({ path: `/w/${OPEN}/dashboards`, query: {} })
+    expect(rehomeTarget('/w/AAAAAAAAAAAAAAAA/accounts', {}, OPEN)).toEqual({ path: `/w/${OPEN}/dashboards`, query: {} })
+  })
+
+  it("S2538: v0.3's dashboards address opens the same dashboard with its choices", () => {
+    const query = { tab: 'year-summary', year: '2025' }
+    expect(rehomeTarget('/dashboard', query, OPEN)).toEqual({ path: `/w/${OPEN}/dashboards`, query })
+    expect(rehomeTarget(`/w/${OPEN}/dashboard/`, query, OPEN)).toEqual({ path: `/w/${OPEN}/dashboards`, query })
   })
 
   it('keeps a valid workspace key that names another workspace (an unknown page there goes to its Dashboards)', () => {
-    expect(rehomeTarget(`/w/${OTHER}/nope`, {}, OPEN)).toEqual({ path: `/w/${OTHER}/dashboard`, query: {} })
+    expect(rehomeTarget(`/w/${OTHER}/nope`, {}, OPEN)).toEqual({ path: `/w/${OTHER}/dashboards`, query: {} })
   })
 
   it('pagePath puts the page under the workspace', () => {

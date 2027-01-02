@@ -70,6 +70,10 @@ describe('chords', () => {
     expect(matchesChord({ key: 'o', alt: true }, e('ø', 'KeyO'), true)).toBe(true) // a Mac's ⌥O
     expect(matchesChord({ key: 'u', alt: true }, e('Dead', 'KeyU'), true)).toBe(true) // a Mac's ⌥U, a dead key
     expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO'), false)).toBe(true) // Alt+O elsewhere
+    // S2538: ⌥[ and ⌥] are the two keys right of P, whatever they type
+    expect(matchesChord({ key: '[', alt: true }, e('“', 'BracketLeft'), true)).toBe(true)
+    expect(matchesChord({ key: ']', alt: true }, e('+', 'BracketRight'), false)).toBe(true)
+    expect(matchesChord({ key: '[', alt: true }, e('[', 'Digit8'), false)).toBe(false)
     expect(matchesChord({ key: 'r', alt: true, shift: true }, e('®', 'KeyR', { shiftKey: true }), true)).toBe(true)
     // must not pass: another place, no ⌥, or ⌥ with ⌘
     expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyP'), true)).toBe(false)

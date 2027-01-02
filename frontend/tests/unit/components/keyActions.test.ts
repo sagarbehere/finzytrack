@@ -48,7 +48,7 @@ describe('the catalogue', () => {
     for (const a of all) {
       expect(a.id, a.id).toMatch(/^[a-z]+(\.[a-z_]+)+$/)
       expect(a.words.length, a.id).toBeGreaterThan(0)
-      expect(['shell', 'table', 'editor', 'page', 'dialog'], a.id).toContain(a.scope)
+      expect(['shell', 'table', 'editor', 'page', 'dialog', 'tablist'], a.id).toContain(a.scope)
       expect(a.where.length, a.id).toBeGreaterThan(0)
       expect(a.chords.length, a.id).toBeGreaterThan(0)
     }

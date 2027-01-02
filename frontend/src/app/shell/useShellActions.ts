@@ -10,6 +10,7 @@
 import { useQueryClient } from '@tanstack/vue-query'
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
 
+import { provideReadAgain } from '../../components/app/readAgain'
 import { useFocusCheck } from '../focusCheck'
 import { pagePath } from '../routes'
 import { useOpenWorkspace } from './openWorkspace'
@@ -23,6 +24,11 @@ export function useShellActions(open?: () => string | null) {
   const router = useRouter()
   const client = useQueryClient()
   const check = useFocusCheck()
+  const refresh = (): void => {
+    void check.run('refresh').then(() => client.refetchQueries({ type: 'active' }, { cancelRefetch: false }))
+  }
+  // S2538: the shell itself (it gives `open`) lets its pages press the same Refresh
+  if (open !== undefined) provideReadAgain(refresh)
   return {
     /** Open `page`; true once it is open, false when the move was refused (the user kept unsaved edits). */
     async goTo(page: PageId): Promise<boolean> {
@@ -39,8 +45,6 @@ export function useShellActions(open?: () => string | null) {
     forward(): void {
       router.forward()
     },
-    refresh(): void {
-      void check.run('refresh').then(() => client.refetchQueries({ type: 'active' }, { cancelRefetch: false }))
-    },
+    refresh,
   }
 }

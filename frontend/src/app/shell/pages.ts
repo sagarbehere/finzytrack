@@ -37,7 +37,7 @@ export const PAGES: readonly Page[] = [
   {
     id: 'dashboards',
     label: 'Dashboards',
-    path: '/dashboard',
+    path: '/dashboards',
     key: goKey('dashboards'),
     description: 'Your dashboards of charts and tables',
   },

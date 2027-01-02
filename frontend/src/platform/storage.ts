@@ -46,8 +46,9 @@ export function browserStorage(): Storage {
   }
 }
 
-/** A workspace's settings: `table/<tableId>` (S0225, the DataTable's column settings). */
-type WorkspaceSetting = `table/${string}`
+/** A workspace's settings: `table/<tableId>` (S0225, the DataTable's column settings); `dashboards.tabs` (S2538: the
+ * open dashboards, each with its choices). */
+type WorkspaceSetting = `table/${string}` | 'dashboards.tabs'
 
 export interface WorkspaceStorage {
   read(name: WorkspaceSetting): unknown

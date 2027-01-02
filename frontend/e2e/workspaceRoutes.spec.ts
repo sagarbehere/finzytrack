@@ -29,7 +29,7 @@ test.describe('[ADR-0018] [CAP-UI-ROUTER] the workspace routes, keyboard only', 
   test('/analyze opens Dashboards; Query is not in the sidebar and ⌘7 opens Activity (S0252)', async ({ page }) => {
     await page.goto('/analyze')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
-    await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/dashboard$/)
+    await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/dashboards$/)
     await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(nav(page).getByRole('link', { name: /Query/ })).toHaveCount(0)
     const { mod } = await shortcutKeys(page)

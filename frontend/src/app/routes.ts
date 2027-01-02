@@ -40,7 +40,9 @@ export function rehomeTarget(path: string, query: Query, open: string): { path: 
     rest = prefixed[2] ?? '/'
   }
   // a trailing slash names the same page (S0220 verifier V3): `/accounts/` is `/accounts`
-  const trimmed = rest.length > 1 ? rest.replace(/\/+$/, '') : rest
+  const bare = rest.length > 1 ? rest.replace(/\/+$/, '') : rest
+  // S2538: v0.3's `/dashboard?tab=…` is the dashboards page, `/dashboards` in v0.4 (B-boards "The dashboards page")
+  const trimmed = bare === '/dashboard' ? HOME.path : bare
   const page = ALL_PAGES.find((p) => p.path === trimmed)
   return page === undefined ? { path: pagePath(HOME, ws), query: {} } : { path: pagePath(page, ws), query }
 }

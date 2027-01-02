@@ -52,6 +52,8 @@ const printable = (key: string) => /^.$/u.test(key)
 /** A key whose Shift is read exactly without ⌘ or ⌥: a named key, and Space (Shift+Space types no other character). */
 const named = (key: string) => !printable(key) || key === ' '
 const letter = (key: string) => /^[a-z]$/i.test(key)
+/** The other characters a ⌥ chord may have, by their key's place: a Mac's ⌥[ types “ (S2538; the two keys right of P). */
+const PLACES: Readonly<Record<string, string>> = { '[': 'BracketLeft', ']': 'BracketRight' }
 /** A ⌘ chord on a printable character that is not a letter (`/`, `?`, `,`, `[`, a digit): it is matched by the
  * character the layout makes, whatever Shift it took (S1046, Q1; conventions §5): a German Mac types `/` with ⇧7, so
  * ⌘/ is ⌘⇧7 there, and on a French one the digits take Shift. Its Shift never counts, in the matcher, the clash rules
@@ -116,6 +118,7 @@ export function matchesChord(c: KeyChord, e: PressFacts, apple: boolean): boolea
     // ⌘ with a character the layout makes (⌘/ is ⌘⇧7 on a German Mac): the character, Shift as the layout needs it
     if (produced(c)) return e.key === c.key
     if (e.shiftKey !== (c.shift === true)) return false
+    if (c.alt === true && Object.hasOwn(PLACES, c.key)) return e.code === PLACES[c.key]
     if (!letter(c.key)) return e.key === c.key
     const place = `Key${c.key.toUpperCase()}`
     // ⌥+letter by its place on the keyboard, whatever character the layout makes of it (ø, a dead key)
@@ -129,8 +132,8 @@ export function matchesChord(c: KeyChord, e: PressFacts, apple: boolean): boolea
 
 /** The scope an action's chord means something in (conventions §5): the shell everywhere; the table on a DataTable;
  * the editor in a table's open cell (its Enter, Tab and Esc keep, move and cancel); a page's own keys; a dialog's or a
- * popup's while it is open. */
-export type KeyScope = 'shell' | 'table' | 'editor' | 'page' | 'dialog'
+ * popup's while it is open; a tab list's on a focused tab (S2538). */
+export type KeyScope = 'shell' | 'table' | 'editor' | 'page' | 'dialog' | 'tablist'
 
 /** One shortcut (ADR-0075): its id (`activity.next_not_reviewed`), its words, its scope, the page or dialog it belongs
  * to (`app` for the shell, `table`, `editor`, `activity`, `review`), and its default chords. */
