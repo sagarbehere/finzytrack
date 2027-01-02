@@ -73,6 +73,10 @@ test.beforeEach(({ run }) => {
   mkdirSync(folder(run.workspace), { recursive: true })
   for (const f of FILES) writeFileSync(path.join(folder(run.workspace), `${f.id}.json`), JSON.stringify(f))
 })
+// the specs that set `ownRun` can share one run: what this one put there goes with its last test, no page open
+test.afterAll(({ run }) => {
+  rmSync(path.join(run.workspace, '.finzytrack/dashboards'), { recursive: true, force: true })
+})
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
 const entries = (page: Page) => page.getByRole('region', { name: 'Entries' })
