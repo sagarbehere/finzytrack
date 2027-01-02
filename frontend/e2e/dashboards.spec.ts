@@ -89,7 +89,7 @@ const hidden = (page: Page) =>
   page.evaluate(() => {
     const main = document.querySelector('main')
     const list = main?.querySelector('[role="tablist"]')
-    const shown = main?.querySelector('[role="tab"][aria-selected="true"]')
+    const shown = main?.querySelector('[role="tab"][aria-selected="true"]')?.closest('[data-slot="ft-tab"]')
     if (!main || !list || !shown) return ['nothing drawn']
     const out: string[] = []
     const within = (el: Element, box: Element, what: string, pad = 0) => {
@@ -271,7 +271,11 @@ test('[INV-33] a card’s own choice from its ⋯, and its chip’s ×, give foc
   await expect(dots).toBeFocused()
 })
 
-test('a file with a mistake keeps its tab and choices; an address of no dashboard says so', async ({ page, run }) => {
+test('a file with a mistake keeps its tab and choices; an address of no dashboard says so', async ({
+  page,
+  run,
+  problems,
+}) => {
   await open(page)
   const { mod } = await shortcutKeys(page)
   await page.getByRole('button', { name: /^Previous year/ }).click()
@@ -283,6 +287,15 @@ test('a file with a mistake keeps its tab and choices; an address of no dashboar
   await expect(page.getByText('This dashboard cannot be shown')).toBeVisible()
   await expect(page.getByRole('tab')).toHaveText(['Year Summary', 'Month Summary'])
   await checkA11y(page)
+  // ⌘R reads the list, the recipe and the run again together, and the server no longer knows the dashboard: it refuses
+  // the two, or the page ends them as the dashboard goes; nothing else is let go
+  const refused = [
+    /^HTTP 404: .*\/ops\/dashboards\.(get\?id=year-summary|run)$/,
+    /^console error: Failed to load resource: .*\b404\b/,
+    /^request failed: .*\/ops\/dashboards\.get\?id=year-summary (net::ERR_ABORTED|.*cancelled) /,
+  ]
+  expect(problems.filter((p) => !refused.some((r) => r.test(p)))).toEqual([])
+  problems.length = 0
   writeFileSync(file, JSON.stringify(FILES[0]))
   await page.keyboard.press(`${mod}+r`)
   await expect(entries(page)).toContainText('Ready.')

@@ -151,6 +151,7 @@ function onPointerdown(event: PointerEvent, from: number): void {
 }
 function press(event: MouseEvent, id: string): void {
   if (!drag.endedBy(event)) void ask(id)
+  void nextTick(keepInView) // the open tab pressed where only a part of it showed
 }
 
 const menuOpen = ref(false)
@@ -250,7 +251,9 @@ const TRIGGER =
               :value="tab.id"
               :class="[
                 TRIGGER,
-                rich ? '!border-transparent min-w-0 text-left whitespace-normal [overflow-wrap:anywhere]' : '',
+                rich
+                  ? '!border-transparent min-w-0 flex-initial text-left whitespace-normal [overflow-wrap:anywhere]'
+                  : '',
               ]"
               v-bind="keys(i, tab.id)"
               >{{ tab.label }}</TabsTrigger
