@@ -253,9 +253,8 @@ DRAFT = Op(
     transport="post",
     summary=(
         "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts"
-        " and pending lines counted), a typed amount as it would be written and its difference from that balance (no"
-        " verdict: Beancount's comes when the check is proposed), the previous check and the pending lines; and"
-        " whether a pad is offered. Writes nothing."
+        " and pending lines counted), a typed amount as written and its difference from that balance (no verdict:"
+        " Beancount's comes at the propose), the previous check, pending lines, and whether a pad is offered."
     ),
     input=CheckDraftInput,
     output=CheckDraft,

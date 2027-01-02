@@ -18497,7 +18497,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as it would be written and its difference from that balance (no verdict: Beancount's comes when the check is proposed), the previous check and the pending lines; and whether a pad is offered. Writes nothing.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+      "description": "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and its difference from that balance (no verdict: Beancount's comes at the propose), the previous check, pending lines, and whether a pad is offered.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
     },
     {
       "name": "reconcile.propose_check",
