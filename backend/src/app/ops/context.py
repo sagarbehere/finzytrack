@@ -23,8 +23,8 @@ operation answers `INTERNAL`).
 other operation the question itself is a fault (`LeftNotDeclared`), so a write cannot stop because nobody waits for its
 answer. What the edge says is that the connection has closed, never that the client is slow.
 
-**Whether the same caller has called again** (`replaced()`, S1537): only a read that declares it (`Op.newest_only`) may
-ask; for every other operation the question is a fault (`NewestNotDeclared`).
+**Whether the window has called again** (`replaced()`, S1537): only a read that declares it (`Op.newest_only`) may ask,
+and for an AI's call the answer is always no; for every other operation the question is a fault (`NewestNotDeclared`).
 
 **The app's ports** (`app`, S1038, BL-1036): an app operation's files and services (the AI apps' switch and keys, Claude
 Desktop's config; `app.ops.ports.AppPorts`), the dispatcher's host itself; a workspace operation has no use for them.
@@ -89,7 +89,7 @@ class LeftNotDeclared(RuntimeError):
 
 
 class NewestNotDeclared(RuntimeError):
-    """An operation that does not declare `newest_only` asked whether its caller called again: a bug (`INTERNAL`)."""
+    """An operation that does not declare `newest_only` asked whether the window called again: a bug (`INTERNAL`)."""
 
 
 @dataclass(slots=True, eq=False)
@@ -128,7 +128,7 @@ class OpContext:
         return self.client_left()
 
     def replaced(self) -> bool:
-        """Whether the server has taken in a newer call of this operation by the same caller (the module's docstring);
+        """Whether this is a window's call and the server has taken in a newer one since (the module's docstring);
         `NewestNotDeclared` for an operation that does not declare that it ends then."""
         if self.called_again is None:
             raise NewestNotDeclared

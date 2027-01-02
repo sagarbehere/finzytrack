@@ -11,8 +11,10 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+from ruamel.yaml.constructor import SafeConstructor
 
 from app.importing.rules.model import RuleInvalid, RuleRead
 from app.importing.rules.store import RuleFile, Unusable, read_rules
@@ -118,15 +120,49 @@ def test_a_not_yaml_reason_names_the_line_only(tmp_path: Path) -> None:
     assert unusable(tmp_path).message == "This rule file is not valid YAML (line 2)."
 
 
-def test_nested_aliases_are_not_expanded(tmp_path: Path) -> None:
-    """A "billion laughs" file: the safe loader shares each alias, so it costs its own size; the reader refuses the
-    nested lists by their key."""
-    lines = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
-    lines += [f"a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 10)}]" for i in range(1, 9)]
-    put(tmp_path, "laughs.yaml", "\n".join([*lines, "name: Laughs", "columns: {date: 1, amount: 2}", ""]))
-    f = one(tmp_path)
-    assert isinstance(f.read, RuleRead)  # the alias keys are unknown keys: warned, never walked
-    assert {w.key for w in f.read.warnings} == {f"a{i}" for i in range(9)}
+@pytest.mark.parametrize(
+    ("line", "at"),
+    [
+        ("a: &MARK 1", 3),
+        ("a: &MARK {k: 1}\nb: *MARK", 3),
+        ("a: *MARK", 3),  # one that names nothing
+        ("a: {<<: {MARK: 1}}", 3),
+        ("<<: {MARK: 1}", 3),
+        ("a: 1\nb: {c: [&MARK x]}", 4),
+    ],
+)
+def test_a_rule_that_reuses_values_is_unusable_and_says_so(tmp_path: Path, line: str, at: int) -> None:
+    put(tmp_path, "x.yaml", "name: A\ncolumns: {date: 1, amount: 2}\n" + line.replace("MARK", MARK) + "\n")
+    found = unusable(tmp_path)
+    assert (found.why, found.message) == (
+        "shares_values",
+        "This rule file reuses values with YAML's &name, *name or <<, which Finzytrack does not read: write each value "
+        f"out (line {at}).",
+    )
+
+
+def test_texts_that_only_look_like_it_are_texts(tmp_path: Path) -> None:
+    put(tmp_path, "x.yaml", "name: 'R&D *new* <<'\ncolumns: {date: 1, amount: 2}\n'<<': 1\n# &a *a\n")
+    assert isinstance(one(tmp_path).read, RuleRead)
+
+
+def test_nested_merges_are_refused_before_anything_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V-1: 682 bytes of merges of merges took 21 s. Must not pass: one mapping built from such a file."""
+    built: list[object] = []
+    real: Any = vars(SafeConstructor)["flatten_mapping"]
+
+    def counted(self: Any, node: Any) -> Any:
+        built.append(node)
+        return real(self, node)
+
+    monkeypatch.setattr(SafeConstructor, "flatten_mapping", counted)
+    merges = "".join(f"a{i}: &a{i} {{<<: [*a{i - 1}, *a{i - 1}]}}\n" for i in range(1, 5))
+    put(tmp_path, "x.yaml", "name: A\ncolumns: {date: 1, amount: 2}\na0: &a0 {k: 1}\n" + merges)
+    assert unusable(tmp_path).why == "shares_values"
+    assert built == []
+    put(tmp_path, "x.yaml", "name: A\ncolumns: {date: 1, amount: 2}\n")
+    assert isinstance(one(tmp_path).read, RuleRead)
+    assert built != []  # the count sees a file that is built
 
 
 def test_two_files_with_one_name_are_both_unusable(tmp_path: Path) -> None:

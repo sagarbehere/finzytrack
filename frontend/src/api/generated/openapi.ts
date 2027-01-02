@@ -826,7 +826,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. Only your newest try runs: wait for its answer before you start another. */
+        /** Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. */
         post: operations["import_rules_try"];
         delete?: never;
         options?: never;
@@ -10634,10 +10634,13 @@ export interface components {
             currency: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
-            /** File */
-            file: string & {
+            /**
+             * File
+             * @description Null for a rule given as a text, which is in no file.
+             */
+            file: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
             /**
              * Name
              * @description Null when the file gives no name.
@@ -12926,9 +12929,9 @@ export interface components {
                 readonly __ftBrand: 'CivilDate';
             };
             /** Memo */
-            memo: string & {
+            memo: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
             /** Narration */
             narration: string & {
                 readonly __ftBrand: 'UntrustedText';

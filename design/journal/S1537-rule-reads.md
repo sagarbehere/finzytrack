@@ -9,8 +9,8 @@
      | # | The guess | The stated fact acted on |
      |---|---|---|
      | R1 | The file or the rule is the same as on the last page, from its path or name | The sha256 of the file's bytes, the sha256 of the rule's bytes, and the currency the amounts are read in. Another one refuses the page |
-     | R2 | Which of two calls is the newer, from when their threads happen to start | The order the server took the calls in, noted on its one event loop before any thread starts |
-     | R3 | The caller no longer wants the older of its two tries | **Kept: it is the design's** (T7, owner-modified). True of the rule editor; an AI app may send two tries at once and want both. The older one is told so in plain words, never answered as if the file were at fault. A question for the owner, below |
+     | R2 | Which of two calls is the newer, from when their threads happen to start | The order the server took the window's calls in, noted on its one event loop before the call's thread starts. An AI app's calls are not compared (fix round 1) |
+     | R3 | The caller no longer wants the older of its two tries | True of the rule editor, which shows one result: kept for the window (T7). Not stated by an AI app, so its tries each answer (fix round 1) |
      | R4 | Which currency a rule without one means | Its account's one `open` currency, as `import.parse_file`; else none is stated, and the amounts' decimals are then not checked |
      | R5 | That a closed account makes the rule useless | Nothing: the rule is read, and the account's state is said beside it (T16) |
      | R6 | The number of columns a v0.3 rule means | Nothing: `COLUMNS_NOT_CONFIRMED` with the proposal, as `import.parse_file` (every v0.3 rule answers so until it has `column_count`) |
@@ -32,10 +32,10 @@
 - **Kind and weight:** product code; Light (B.7). One part is the kernel's: `Op.newest_only`.
 - **Write path:** none; no bytes written. **Dependencies added:** none. **Boards:** none.
 - **Acceptance tests:** `tests/importing/test_rule_operations.py`, `tests/ops/test_newest_only.py`.
-- **Neighbours,** each with a test: a caller that left stops its own try at its next row; a superseded try stops at its next row and another caller's goes on; the workspace closed during a try; `import.parse_file`, which shares the stop check, the buckets and the file's opening; the same rule file read by both; two files with one name.
+- **Neighbours,** each with a test: a caller that left stops its own try at its next row; the window's superseded try stops at its next row and an AI app's goes on; the workspace closed during a try; `import.parse_file`, which shares the stop check, the buckets and the file's opening; the same rule file read by both; two files with one name.
 - **Expected doc impact:** A-import B.2 and B.7; shared-layer §2.1 (`newest_only`); ARCHITECTURE's state table if it lists it; `capabilities.toml`; the backlog; the roadmap; contracts.
 - **Not here:** saving and deleting rules (BL-1134, I12, I13a), the best guess (I13c), email rules (EM2).
-- **Open questions:** R3, for the owner; nothing waits for it.
+- **Open questions:** none (R3 settled in fix round 1).
 
 ## Decisions
 All by the agent.
@@ -69,4 +69,27 @@ Built: `app.importing.rule_operations`, `app.content.rule_templates`, `app.works
 - **New regexes:** none.
 - **Stated limits:** each page reads the whole file again; a run of rejected rows shows the text of its first row only (P8 lists them all); a stop is not asked in the hash pass, nor in the one pass before a spreadsheet's first row; a rule's comments go to an AI app that reads the rule.
 - **Row filed:** BL-1588.
-- **For the owner (R3), nothing waits for it:** an AI app that sends two tries at once gets the first one refused. (A) Keep it, as T7 says: the refusal tells it to wait for each answer. Costs nothing. (B) Only the window's newer try ends its older one; an AI app's run side by side. About an hour; then each call an app sends reads a whole file. **Recommended: A.**
+- **For the owner (R3; settled by the orchestrator in fix round 1, as B):** an AI app that sends two tries at once gets the first one refused. (A) Keep it, as T7 says: the refusal tells it to wait for each answer. Costs nothing. (B) Only the window's newer try ends its older one; an AI app's run side by side. About an hour; then each call an app sends reads a whole file. **Recommended: A.**
+
+## Verifier
+- Round 1, head 6146e71d: PASS WITH FINDINGS (0 High, 1 Medium, 5 Low), as the orchestrator relayed it. Attacks seen in its tests: merges of merges, the order of calls over MCP, a try compared with an import over 120 random files, canaries in every cell, a file changed during a try, huge numbers.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | e | 682 bytes of nested YAML merges took 21 s and 281 MiB. Anchors, aliases and merge keys are refused before anything is built: `test_nested_merges_are_refused_before_anything_is_built`, `test_a_rule_that_reuses_values_is_unusable_and_says_so` |
+| V-2 | Low | a | An AI app's newer try was told apart by its threads. An AI's calls are no longer compared: `test_an_ai_apps_two_tries_both_answer` |
+| V-3 | Low | a | With Q-1 and Q-2: two chats of one app ended each other's tries, and the message was then false. Fixed with V-2; the window's order is held by `test_an_older_try_whose_thread_starts_last_is_the_one_refused` |
+| V-4 | Low | e | A 5,000-digit number answered `INTERNAL` and hid every other rule. A rule's whole numbers end at 1,000,000: `test_a_huge_number_spoils_its_own_rule_only` |
+| V-5 | Low | d | The "As built" text put right: who is asked about a newer try, files without a name, where a stop is not asked |
+| V-6 | Low | d | `memo` is null when empty, as a draft's; `rule.file` is null for a rule given as a text: `test_a_rule_given_as_a_text_is_in_no_file` |
+
+## Decisions, fix round 1
+- **`newest_only` holds for the window only** (the orchestrator, agent-level; T7 speaks of the editor). An AI app's tries each run and answer. What bounds them is `app.mcp.server.AGENT_CALLS`: 4 tool calls of all AI apps at once, a fifth is `BUSY`; a call whose client left keeps its slot until its run ends, which for a try is its next row. The built-in assistant does not exist yet and does not pass there: its slice brings its own bound.
+- **A newer window try with a bad path still ends the older one:** what the editor shows has changed. Held by `test_a_newer_try_that_is_refused_still_ends_the_older`.
+- **Anchors, aliases and merge keys are refused as a class** (EP-30), not counted or capped. Cost: a user's own rule file that uses them was read before and is now listed as unusable, with the line and what to do. The 15 rule and template files of v0.3 (`origin/main`) were read with the new reader: none uses them.
+- **One bound for every whole number of a rule:** 1,000,000, past any statement's columns, header lines or sheets. A huge number as a key nobody reads is a warning that does not write it.
+
+## Hand-off, fix round 1
+- **Mutants** on the changed checks: 4 tried, 4 killed (anchors, merges, the largest number, an AI app's calls compared).
+- **Inferences added:** none; one removed (R3 for AI apps).
+- **Rows filed:** none.

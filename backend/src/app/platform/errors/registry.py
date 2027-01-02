@@ -2047,14 +2047,14 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Fix the rule's key named in the details, then read the file again.",
             details=RuleInvalidDetails,
         ),
-        # S1537 (A-import T7): one caller's tries run one at a time, the newest
+        # S1537 (A-import T7): the window's tries run one at a time, the newest; never an AI app's answer
         ErrorSpec(
             ErrorCode.RULE_TRY_REPLACED,
             ErrorClass.CONFLICT,
             retryable=False,  # sent again at once it would end the newer one
             message="This try was stopped because you started a newer one.",
             data_safe=True,  # a read
-            next_step="Only your newest try runs. To try several files or rules, wait for each answer first.",
+            next_step="Look at the newer try's result, or try this one again.",
             details=None,
         ),
         # S1537: a page of a try is never joined to a page of another reading

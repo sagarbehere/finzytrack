@@ -16,7 +16,7 @@ does, `app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many age
 sixth, `declared_writes`, S1038 below; the seventh, `answer_book`, S1506: false for a window-only stage whose repeat
 keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone;
 `agent_heap_group`, S2520: the operations that share the slots of `agents_at_once`; and `newest_only`, S1537: a read
-of which a caller's newer call ends the older one):
+of which the window's newer call ends its older one):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -156,8 +156,9 @@ class Op[I: BaseModel, O: BaseModel]:
     """S2517 (B-core BC6b; shared-layer §2.1): a read that asks `OpContext.left()` and ends once its client has gone.
     Only a query declares it: a write that started runs to its end whether or not anybody waits for its answer."""
     newest_only: bool = False
-    """S1537 (A-import T7; shared-layer §2.1): a long read that asks `OpContext.replaced()` and ends once the same
-    caller has called it again; its answer then is a refusal of its own that says so. Only a workspace's query that
+    """S1537 (A-import T7; shared-layer §2.1): a long read that asks `OpContext.replaced()` and ends once the
+    window has called it again; its answer then is a refusal of its own that says so. An AI's call is never ended for
+    another one (`app.workspaces.newest_calls` says why). Only a workspace's query that
     also declares `stops_when_left` declares it."""
 
     @property

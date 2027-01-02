@@ -14,6 +14,7 @@ import asyncio
 import base64
 import json
 import sqlite3
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
@@ -203,7 +204,7 @@ def test_a_try_answers_every_row_in_a_bucket_and_the_lines(rig: SessionRig, tmp_
         "date": "2026-03-04",
         "payee": "BAKERY",
         "narration": "",
-        "memo": "",
+        "memo": None,
         "anchor": {"account": "Assets:Bank", "amount": "-12.50", "currency": "EUR"},
     }
     assert rig.files() == {}  # no import
@@ -270,6 +271,38 @@ def test_exactly_one_rule_is_given_and_a_text_has_a_bound(rig: SessionRig, tmp_p
     assert refused(rig, file=file, rule_text="#" * (MAX_RULE_BYTES + 1))[0] == "VALIDATION_FAILED"
     code, details = refused(rig, file=file, rule_text=BANK + "#" + "é" * (MAX_RULE_BYTES // 2))  # over it in bytes
     assert (code, details["key"]) == ("RULE_INVALID", "rule_text")
+
+
+def test_a_rule_given_as_a_text_is_in_no_file(rig: SessionRig, tmp_path: Path) -> None:
+    assert rig.ok("import.rules.try", {"file": write(tmp_path), "rule_text": BANK})["rule"]["file"] is None
+
+
+HUGE = "0x" + "f" * 5000  # more digits than Python writes
+
+
+@pytest.mark.parametrize(
+    ("rule", "key"),
+    [
+        (f"columns: {{date: 1, amount: 2}}\ncolumn_count: {HUGE}", "column_count"),
+        (f"columns: {{date: 1, amount: 2}}\nskip_lines_start: {HUGE}", "skip_lines_start"),
+        (f"columns: {{date: 1, amount: 2}}\nsheet_index: {HUGE}", "sheet_index"),
+        (f"columns: {{date: 1, amount: {HUGE}}}", "columns.amount"),
+        (f"columns:\n  date: 1\n  amount: 2\n  ? {HUGE}\n  : 3", None),  # a key that is not read: a warning
+        ("columns: {date: 1, amount: 2}\ncolumn_count: 1000001", "column_count"),
+        ("columns: {date: 1, amount: 2}\ncolumn_count: 1000000", None),
+    ],
+    ids=["cells", "header", "sheet", "column", "unread-key", "one-over", "the-most"],
+)
+def test_a_huge_number_spoils_its_own_rule_only(rig: SessionRig, tmp_path: Path, rule: str, key: str | None) -> None:
+    """V-4. Must not pass: every rule hidden, or an import refused, for one file's number."""
+    rig.rule("bank.yaml", BANK)
+    rig.rule("huge.yaml", f"name: Huge\n{rule}\n")
+    listed = {r["name"]: r["problem"] for r in rules(rig)}
+    assert listed["Bank"] is None
+    assert (listed["Huge"] and listed["Huge"]["key"]) == key
+    rig.ok("import.parse_file", {"request_id": uid(), "file": write(tmp_path), "rule": "Bank"})
+    if key is not None:
+        assert refused(rig, file=write(tmp_path), rule_text=f"name: Huge\n{rule}\n")[1]["key"] == key
 
 
 def test_an_ofx_file_has_no_rule_to_try(rig: SessionRig, tmp_path: Path) -> None:
@@ -416,7 +449,65 @@ def test_a_newer_try_of_the_same_caller_ends_the_older_at_its_next_row(
     assert newer[0]["buckets"]["lines"] == 3
 
 
-def test_another_callers_try_ends_nothing(rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_older_try_whose_thread_starts_last_is_the_one_refused(rig: SessionRig, tmp_path: Path) -> None:
+    """Must not pass: the order of the threads taken for the order of the calls."""
+    newer_ended = threading.Event()
+    threads = iter((newer_ended.wait, lambda: None))
+
+    async def offload(run: Callable[[], Any]) -> Any:
+        first = next(threads, lambda: None)
+
+        def late() -> Any:
+            first()
+            return run()
+
+        return await asyncio.to_thread(late)
+
+    dispatcher = Dispatcher(REGISTRY, rig.container, offload, strict=True)
+
+    async def both() -> tuple[Any, Any]:
+        asked = [{"file": write(tmp_path, CSV, name), "rule_text": BANK} for name in ("older.csv", "newer.csv")]
+        older = asyncio.ensure_future(dispatcher.call("import.rules.try", K, asked[0], WINDOW))
+        await asyncio.sleep(0)  # taken in; its thread waits
+        try:
+            newer = await dispatcher.call("import.rules.try", K, asked[1], WINDOW)
+        finally:
+            newer_ended.set()
+        return (await asyncio.gather(older, return_exceptions=True))[0], newer
+
+    older, newer = asyncio.run(both())
+    assert isinstance(older, DomainError)
+    assert older.code == "RULE_TRY_REPLACED"
+    assert newer.envelope.data.file == "newer.csv"
+
+
+def test_an_ai_apps_two_tries_both_answer(rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V-2, V-3. Must not pass: one of an app's calls ended for another, which may be another chat's."""
+    big, small = write(tmp_path, many(LINES)), write(tmp_path, CSV, "small.csv")
+    second: list[Any] = []
+
+    def ask(file: dict[str, str]) -> Any:
+        return data_of(rig.agent().call("import_rules_try", {"workspace": K, "file": file, "rule_text": BANK}))
+
+    Rows(monkeypatch, 10, lambda: second.append(ask(small)))
+    assert ask(big)["buckets"]["lines"] == LINES
+    assert second[0]["buckets"]["lines"] == 3
+
+
+def test_a_newer_try_that_is_refused_still_ends_the_older(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the editor shows has changed, whether or not it can be read."""
+    newer: list[Any] = []
+    gone = {"path": str(tmp_path / "gone.csv")}
+    Rows(monkeypatch, 10, lambda: newer.append(refused(rig, file=gone, rule_text=BANK)[0]))
+    assert refused(rig, file=write(tmp_path, many(LINES)), rule_text=BANK)[0] == "RULE_TRY_REPLACED"
+    assert newer == ["FILE_UNREADABLE"]
+
+
+def test_an_ai_apps_try_ends_none_of_the_windows(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     big, small = write(tmp_path, many(LINES)), write(tmp_path, CSV, "small.csv")
     other: list[Any] = []
 

@@ -157,8 +157,7 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app.workspaces.newest_calls",
         "NewestCalls",
         "WorkspaceContainer",  # S1537 (A-import T7): import.rules.try
-        "one weakly held mark per `newest_only` operation and caller with a call at work: bounded by the calls in "
-        "flight",
+        "one weakly held mark per `newest_only` operation with a window's call at work",
         "a mark goes when its call ends, and its entry with it; the whole goes with its WorkspaceContainer at the "
         "close",
     ),

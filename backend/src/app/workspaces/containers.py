@@ -303,7 +303,7 @@ class WorkspaceContainer:
     runs: RunPlaces = field(default_factory=RunPlaces)
     """The places of this open's dashboard runs (S2514, B-core B.7; `app.workspaces.run_places`)."""
     newest: NewestCalls = field(default_factory=NewestCalls)
-    """Which call is each caller's newest, for an operation that runs only that one (S1537;
+    """Which call is the window's newest, for an operation of which it runs only that one (S1537;
     `app.workspaces.newest_calls`)."""
     secret_store: SecretStore | None = None
     """The app's one secret store (S1506; A-email-import EM0), given to every open: `secrets()` is this open's scope."""

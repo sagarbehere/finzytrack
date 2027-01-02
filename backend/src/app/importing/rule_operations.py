@@ -19,8 +19,8 @@ place among the lines. One made for another reading is `RULE_TRY_CHANGED`, whate
 on from, since the two readings may not have a line in common.
 
 **A try ends at the next row it reads** (`statement_files.outcomes`) once the workspace has closed, its client has left
-(`OpContext.left`) or the same caller has started a newer one (`OpContext.replaced`, T7). The last is told to a caller
-that still waits: `RULE_TRY_REPLACED`.
+(`OpContext.left`) or the window has started a newer one (`OpContext.replaced`, T7: its editor shows one result). The
+last is told to a window that still waits: `RULE_TRY_REPLACED`. An AI app's tries never end each other.
 
 **Window only** (T15): a rejected entry's `raw_line`, its first row's text. Every other reason and message quotes
 nothing of the statement. A rule's text goes to an AI app marked untrusted (INV-09): it is the user's own setting.
@@ -130,7 +130,7 @@ class RuleProblem(BaseModel, frozen=True):
 class RuleInfo(BaseModel, frozen=True):
     """A rule file for CSV, XLS and XLSX statements."""
 
-    file: Untrusted
+    file: Untrusted | None = Field(description="Null for a rule given as a text, which is in no file.")
     name: Untrusted | None = Field(description="Null when the file gives no name.")
     problem: RuleProblem | None = Field(description="Null for a rule that can be used.")
     warnings: list[RuleWarning]
@@ -193,7 +193,7 @@ class TriedLine(BaseModel, frozen=True):
     date: CivilDate
     payee: Untrusted
     narration: Untrusted
-    memo: Untrusted
+    memo: Untrusted | None
     anchor: AnchorPosting = Field(description="The account's side: plus is money into the account.")
 
 
@@ -242,7 +242,7 @@ def _info(ctx: OpContext, file: RuleFile) -> RuleInfo:
     read = file.read
     rule = read.rule if isinstance(read, RuleRead) and not file.duplicate else None
     return RuleInfo(
-        file=shown(file.file),
+        file=shown(file.file) or None,  # a text that is not saved has none
         name=file.name,
         problem=_problem(file),
         warnings=[RuleWarning(key=w.key, message=w.message) for w in read.warnings]
@@ -353,7 +353,7 @@ def _line(line: Line, account: str | None, currency: str | None) -> TriedLine:
         date=line.date.isoformat(),
         payee=line.payee.text,
         narration=line.narration.text,
-        memo=line.memo.text,
+        memo=line.memo.text or None,  # as a draft's
         anchor=AnchorPosting(account=account, amount=plain(line.amount), currency=currency),
     )
 
@@ -417,8 +417,7 @@ TRY_RULE: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes "
-        "and every row it cannot read, a page at a time. Nothing is imported or saved. Only your newest try runs: wait "
-        "for its answer before you start another."
+        "and every row it cannot read, a page at a time. Nothing is imported or saved."
     ),
     input=TryRule,
     output=Tried,

@@ -1,4 +1,4 @@
-"""A caller's newest call of an operation ends its older one (`Op.newest_only`, `OpContext.replaced`,
+"""The window's newest call of an operation ends its older one (`Op.newest_only`, `OpContext.replaced`,
 `app.workspaces.newest_calls`; A-import B.4, T7; S1537). Which is the newer is the order the calls were taken in, never
 the order their threads run in."""
 
@@ -16,11 +16,11 @@ from app.platform.callers import WINDOW
 from app.workspaces.newest_calls import NewestCalls
 
 
-def test_a_call_is_replaced_by_the_same_callers_next_one_only() -> None:
+def test_a_call_is_replaced_by_the_same_operations_next_one_only() -> None:
     calls = NewestCalls()
-    first, other = calls.note(("op", "window")), calls.note(("op", "agent"))
+    first, other = calls.note("op"), calls.note("other")
     assert (first(), other()) == (False, False)
-    second = calls.note(("op", "window"))
+    second = calls.note("op")
     assert (first(), second(), other()) == (True, False, False)
     del second  # the newer one has ended: the older one stays replaced
     assert (first(), other()) == (True, False)
@@ -28,7 +28,7 @@ def test_a_call_is_replaced_by_the_same_callers_next_one_only() -> None:
 
 def test_a_call_that_ended_leaves_nothing_behind() -> None:
     calls = NewestCalls()
-    held = [calls.note(("op", str(n))) for n in range(50)]
+    held = [calls.note(f"op{n}") for n in range(50)]
     assert len(calls) == 50
     held.clear()
     assert len(calls) == 0

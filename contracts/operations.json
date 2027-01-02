@@ -14534,9 +14534,17 @@
             "description": "A rule file for CSV, XLS and XLSX statements.",
             "properties": {
               "file": {
-                "title": "File",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
               },
               "name": {
                 "anyOf": [
@@ -14767,9 +14775,17 @@
             "description": "A rule file for CSV, XLS and XLSX statements.",
             "properties": {
               "file": {
-                "title": "File",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
               },
               "name": {
                 "anyOf": [
@@ -15226,9 +15242,17 @@
             "description": "A rule file for CSV, XLS and XLSX statements.",
             "properties": {
               "file": {
-                "title": "File",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
               },
               "name": {
                 "anyOf": [
@@ -15423,9 +15447,16 @@
                 "x-ft-type": "UntrustedText"
               },
               "memo": {
-                "title": "Memo",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
               },
               "anchor": {
                 "$ref": "#/$defs/AnchorPosting",
@@ -15584,7 +15615,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. Only your newest try runs: wait for its answer before you start another.\nUse for: see what a parsing rule makes of a statement file, without importing it.\nNot for: read a bank or card statement file into an import, to see its lines and its balance check before saving (use import_parse_file)."
+      "description": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved.\nUse for: see what a parsing rule makes of a statement file, without importing it.\nNot for: read a bank or card statement file into an import, to see its lines and its balance check before saving (use import_parse_file)."
     },
     {
       "name": "import.sessions.discard",

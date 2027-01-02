@@ -24815,9 +24815,17 @@
             "title": "Currency"
           },
           "file": {
-            "title": "File",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule given as a text, which is in no file.",
+            "title": "File"
           },
           "name": {
             "anyOf": [
@@ -30872,9 +30880,16 @@
             "x-ft-type": "CivilDate"
           },
           "memo": {
-            "title": "Memo",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
           },
           "narration": {
             "title": "Narration",
@@ -35751,7 +35766,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. Only your newest try runs: wait for its answer before you start another.",
+        "summary": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
