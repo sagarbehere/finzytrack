@@ -4,7 +4,6 @@ by multiplication. The example's sums are bean-query's over the same entries (`M
 
 from __future__ import annotations
 
-import json
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -25,7 +24,6 @@ from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [pytest.mark.op("dashboards.run"), pytest.mark.cap("CAP-TX-RATIO"), pytest.mark.inv("INV-06")]
 
-SPEC = Path(__file__).resolve().parents[3] / "design/specs/verticals/B-dashboards-boards.md"
 BANK = "Assets:Bank"
 MARCH = Book(
     txns=(
@@ -84,10 +82,32 @@ def test_the_savings_rate_of_the_specs_example(books: Rig) -> None:
 
 
 def test_the_recipe_of_b3_by_its_period(books: Rig) -> None:
-    """The card as B-boards B.3 has it, word for word, with the year of its parameter."""
-    text = SPEC.read_text(encoding="utf-8")
-    start = text.index('{ "id": "savings-rate"')
-    written = json.loads(text[start : text.index('{ "id": "monthly-income-expenses"', start)].rstrip().rstrip(","))
+    """The card as B-boards B.3 has it, with the year of its parameter."""
+    dates = {"from": "{{period.from}}", "to": "{{period.to}}"}
+    income = {"measure": "flow", "accounts": {"kind": ["Income"]}, "sign": "negated", **dates}
+    savings = {**income, "accounts": {"kind": ["Income", "Expenses"]}, "zeros": "keep"}
+    written: dict[str, Any] = {
+        "id": "savings-rate",
+        "title": "Savings rate",
+        "area": "1 / 10 / 2 / 13",
+        "helpText": "Savings as a share of income, in each currency. Gains from sales count as income.",
+        "steps": [
+            {"id": "income", "kind": "ledger", "ledger": income},
+            {"id": "savings", "kind": "ledger", "ledger": savings},
+            {"id": "rate", "kind": "fn", "fn": "ratio", "inputs": ["savings", "income"], "args": ARGS},
+        ],
+        "visualization": {
+            "type": "kpi",
+            "icon": "%",
+            "multiCurrency": True,
+            "valueField": "rate",
+            "noteField": "note",
+            "noteTexts": {
+                "DIVISOR_ZERO": "No income in {{row.currency}} in {{params.year}}, so no rate.",
+                "DIVISOR_NEGATIVE": "Income in {{row.currency}} is below zero in {{params.year}}, so no rate.",
+            },
+        },
+    }
     params = [{"name": "year", "label": "Year", "type": "number", "default": 2026}]
     (got,) = books.run(board(written, params=params, period={"year": "year"}))["widgets"]
     assert (got["status"], got["issues"], rows(got)) == ("ok", [], RATES)

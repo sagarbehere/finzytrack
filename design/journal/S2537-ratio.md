@@ -90,7 +90,7 @@ These replace the Brief's rows 1, 3, 4, 6, 7 and 9, "When a missing row is zero"
 - **Still judged by the rows**: two divisor rows of one key. It refuses, and never gives a wrong figure.
 
 ## Hand-off, fix round 1
-- B.3's recipe runs as written, by its period tokens: R `test_the_recipe_of_b3_by_its_period`. Its words needed no change.
+- B.3's recipe runs as written, by its period tokens: R `test_the_recipe_of_b3_by_its_period` (a copy, compared with the spec by a script at this hand-off; a test that reads `design/` would need a place in the docs push's reviewed list). Its words needed no change.
 - Checks with their tests: those of the table; what may have lost rows → T `test_what_may_have_lost_rows_is_refused_on_both_sides`, R `test_a_step_that_leaves_closed_accounts_out_gives_no_whole_flow`, `test_a_cut_step_is_refused_on_both_sides`; what keeps the flow → T `test_what_keeps_every_flow_may_come_before`, `test_a_total_and_a_running_total_are_no_flow`; periods on one side → T `test_both_have_their_periods_or_neither`; the currency → T `test_the_currency_is_always_a_key`; days as asked, not as written → R `test_what_is_written_and_what_is_meant_are_the_same_days`.
 - Self-mutation on the changed lines (31 loosening mutants): 28 killed at first. The other three (a key column no row has beside a number, `every` in the mark, the name of its period column) each got a case and were then killed.
 - `test_functions.py` is as it was before the slice. Contracts: the catalog and its version. Row filed: BL-2554.
