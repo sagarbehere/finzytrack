@@ -11,6 +11,7 @@
 // key of one workspace and scope shares the prefix ['ws', ws, scope], which the event invalidation will use.
 import type { paths } from './generated/openapi'
 import { operations } from './generated/keys.gen'
+import type { PostReadBody, PostReadParams, PostReadPath } from './postReads'
 
 type Scope = 'app' | 'ledger' | 'config' | 'trail'
 type OperationTable = Readonly<Record<string, Readonly<Partial<Record<string, { scope: Scope }>>>>>
@@ -28,18 +29,30 @@ export type ReadParams<P extends ReadPath> = paths[P] extends { get: { parameter
 
 export type QueryKey = readonly unknown[]
 
-/** The key of a GET of `path` with `params`, by the scope `table` declares. Fails closed on an undeclared path. */
-export function keyFor(table: OperationTable, path: string, params: KeyParams): QueryKey {
-  const scope = Object.hasOwn(table, path) ? table[path]?.['get']?.scope : undefined
-  if (scope === undefined) throw new Error(`no declared scope for GET ${path}`)
-  const query = params.query ?? null
+/** The key of a read of `path` with `params`, by the scope `table` declares. Fails closed on an undeclared path. A
+ * `POST` read (S2538) has its body where a `GET` has its query: both are what the read asks. */
+export function keyFor(table: OperationTable, path: string, params: KeyParams, post?: { body: unknown }): QueryKey {
+  const method = post === undefined ? 'get' : 'post'
+  const scope = Object.hasOwn(table, path) ? table[path]?.[method]?.scope : undefined
+  if (scope === undefined) throw new Error(`no declared scope for ${method.toUpperCase()} ${path}`)
+  const query = post === undefined ? (params.query ?? null) : post.body
   if (scope === 'app') return ['app', path, params.path ?? {}, query]
   const { ws, ...rest } = params.path ?? {}
-  if (typeof ws !== 'string' || ws === '') throw new Error(`GET ${path} is workspace-scoped and needs its ws`)
+  if (typeof ws !== 'string' || ws === '')
+    throw new Error(`${method.toUpperCase()} ${path} is workspace-scoped and needs its ws`)
   return ['ws', ws, scope, path, rest, query]
 }
 
 /** The query key of a GET of the contract. */
 export function queryKey<P extends ReadPath>(path: P, params: ReadParams<P>): QueryKey {
   return keyFor(operations, path, params as KeyParams)
+}
+
+/** The query key of a `POST` read (`postReads.ts`): what it asks, its body, is in it. */
+export function postReadKey<P extends PostReadPath>(
+  path: P,
+  params: PostReadParams<P>,
+  body: PostReadBody<P>,
+): QueryKey {
+  return keyFor(operations, path, params, { body })
 }

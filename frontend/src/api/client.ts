@@ -15,6 +15,8 @@
 // (`versions.ts`, given in the options): a newer one invalidates the workspace's other ledger queries; an older one
 // (a late answer, pinned before the ledger changed) is asked once more, and the server's floor (publish.md §3) makes
 // the second answer at least as new as what was seen; a second late answer is returned as it is (never a loop).
+// S2538: a read that is served as `POST` (the closed list `postReads.ts`) is `postRead`: it takes the caller's signal and
+// feeds the version tracker as a `GET` does. `post` takes no signal and is sent once, whatever its path.
 import createClient from 'openapi-fetch'
 import { inject, type App, type InjectionKey } from 'vue'
 
@@ -22,7 +24,8 @@ import { decodeAnswer } from './decode'
 import { clientError, decodeError, decodeSuccess, failureOf, type Meta } from './errors'
 import { operations } from './generated/keys.gen'
 import type { paths } from './generated/openapi'
-import { queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
+import { postReadKey, queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
+import { isPostRead, type PostReadBody, type PostReadData, type PostReadParams, type PostReadPath } from './postReads'
 import type { VersionTracker } from './versions'
 
 export interface ApiOptions {
@@ -72,6 +75,14 @@ export interface Api {
     key?: QueryKey,
   ): Promise<Answer<ReadData<P>>>
   post<P extends WritePath>(path: P, params: WriteParams<P>, body: WriteBody<P>): Promise<Answer<WriteData<P>>>
+  /** A read served as `POST` (`postReads.ts`); it throws for any other path, before anything is sent. */
+  postRead<P extends PostReadPath>(
+    path: P,
+    params: PostReadParams<P>,
+    body: PostReadBody<P>,
+    signal?: AbortSignal,
+    key?: QueryKey,
+  ): Promise<Answer<PostReadData<P>>>
 }
 
 interface RawResult {
@@ -80,7 +91,7 @@ interface RawResult {
   response: Response
 }
 type RawGet = (path: string, init: { params: unknown; signal?: AbortSignal }) => Promise<RawResult>
-type RawPost = (path: string, init: { params: unknown; body?: unknown }) => Promise<RawResult>
+type RawPost = (path: string, init: { params: unknown; body?: unknown; signal?: AbortSignal }) => Promise<RawResult>
 
 const WORKSPACE_PREFIX = '/api/w/{ws}/'
 /** The sidecar admits only requests that carry the shell token in this header (S0194; `app.api.callers`). */
@@ -102,23 +113,41 @@ export function createApi(options: ApiOptions): Api {
   const rawGet = client.GET.bind(client) as unknown as RawGet
   const rawPost = client.POST.bind(client) as unknown as RawPost
 
-  /** The workspace a GET of a ledger- or change-log-scoped operation names, if it is one (only those carry a ledger
+  /** The workspace a read of a ledger- or change-log-scoped operation names, if it is one (only those carry a ledger
    * version: a read of the change log pins a ledger read too, S1057). */
-  function trackedWorkspace(path: string, params: unknown): string | null {
+  function trackedWorkspace(method: 'get' | 'post', path: string, params: unknown): string | null {
     const table: Readonly<Record<string, Readonly<Partial<Record<string, { scope: string }>>>>> = operations
-    const scope = Object.hasOwn(table, path) ? table[path]?.['get']?.scope : undefined
+    const scope = Object.hasOwn(table, path) ? table[path]?.[method]?.scope : undefined
     const ws = namedWorkspace(params)
     return (scope === 'ledger' || scope === 'trail') && typeof ws === 'string' ? ws : null
   }
 
-  async function get(path: string, params: unknown, signal?: AbortSignal, key?: QueryKey): Promise<Answer<unknown>> {
+  const get = (path: string, params: unknown, signal?: AbortSignal, key?: QueryKey): Promise<Answer<unknown>> =>
+    tracked(trackedWorkspace('get', path, params), key, () => getOnce(path, params, signal))
+
+  async function postRead(
+    path: string,
+    params: unknown,
+    body: unknown,
+    signal?: AbortSignal,
+    key?: QueryKey,
+  ): Promise<Answer<unknown>> {
+    if (!isPostRead(path)) throw new Error(`postRead: POST ${path} is not a read (api/postReads.ts)`)
+    return tracked(trackedWorkspace('post', path, params), key, () => postOnce(path, params, body, signal))
+  }
+
+  /** A read's answer, judged by the version tracker when the read has a workspace to track. */
+  async function tracked(
+    ws: string | null,
+    key: QueryKey | undefined,
+    once: () => Promise<Answer<unknown>>,
+  ): Promise<Answer<unknown>> {
     const versions = options.versions
-    const ws = trackedWorkspace(path, params)
     const ticket = versions === undefined || ws === null ? null : versions.begin(ws)
-    const answer = await getOnce(path, params, signal)
+    const answer = await once()
     if (ticket === null || versions === undefined) return answer
     if (versions.observe(ticket, answer.meta.ledger_version, key ?? null) !== 'older') return answer
-    const again = await getOnce(path, params, signal)
+    const again = await once()
     versions.observe(ticket, again.meta.ledger_version, key ?? null)
     return again
   }
@@ -133,12 +162,23 @@ export function createApi(options: ApiOptions): Api {
     return answerOf(path, 'get', params, result)
   }
 
-  async function post(path: string, params: unknown, body: unknown): Promise<Answer<unknown>> {
+  const post = (path: string, params: unknown, body: unknown): Promise<Answer<unknown>> => postOnce(path, params, body)
+
+  async function postOnce(
+    path: string,
+    params: unknown,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<Answer<unknown>> {
     let result: RawResult
     try {
-      result = await rawPost(path, { params, ...(body === undefined ? {} : { body }) })
+      result = await rawPost(path, {
+        params,
+        ...(body === undefined ? {} : { body }),
+        ...(signal === undefined ? {} : { signal }),
+      })
     } catch (thrown) {
-      throw failureOf(thrown, undefined)
+      throw failureOf(thrown, signal)
     }
     return answerOf(path, 'post', params, result)
   }
@@ -155,7 +195,7 @@ export function createApi(options: ApiOptions): Api {
     return answer
   }
 
-  return { get: get as Api['get'], post: post as Api['post'] }
+  return { get: get as Api['get'], post: post as Api['post'], postRead: postRead as Api['postRead'] }
 }
 
 /** A read as Vue Query options: its key and its request take the same parameters, and the request the signal. */
@@ -183,6 +223,21 @@ export function readAnswerQuery<P extends ReadPath>(
   return {
     queryKey: key,
     queryFn: ({ signal }) => api.get(path, params, signal, key),
+  }
+}
+
+/** A read served as `POST` as Vue Query options (S2538): its key is its operation's own, from what it asks, and its
+ * request takes the signal, so a read nobody wants any more closes its request. */
+export function postReadQuery<P extends PostReadPath>(
+  api: Api,
+  path: P,
+  params: PostReadParams<P>,
+  body: PostReadBody<P>,
+): { queryKey: QueryKey; queryFn: (context: { signal: AbortSignal }) => Promise<PostReadData<P>> } {
+  const key = postReadKey(path, params, body)
+  return {
+    queryKey: key,
+    queryFn: async ({ signal }) => (await api.postRead(path, params, body, signal, key)).data,
   }
 }
 
