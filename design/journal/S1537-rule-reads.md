@@ -93,3 +93,8 @@ Built: `app.importing.rule_operations`, `app.content.rule_templates`, `app.works
 - **Mutants** on the changed checks: 4 tried, 4 killed (anchors, merges, the largest number, an AI app's calls compared).
 - **Inferences added:** none; one removed (R3 for AI apps).
 - **Rows filed:** none.
+- **Gates** green at 178e13e6: invariants, capabilities, generated, retired terms, fix rounds, deferrals, ruff, import contracts, pyright on every platform, vue-tsc, the frontend's API tests, the meta-tests (1,489), and the backend's ops, mcp, architecture, rule, tabular and error-registry tests (2,498 passed, 1 skipped). The whole suites ran once, at 3d5f21e4: backend 21,358, frontend 4,323.
+
+## Retro
+- Build about 200 min, fix about 110 min (most of both waiting for a slot), 1 verifier rounds, findings 0H/1M/5L. Cheaper gate: the architecture and MCP population tests run before the first hand-off draft; they named in two minutes seven places a new operation must be listed. Process checks: privacy scan 0 catch / 1 false positive, meta-tests 1 catch / 0 false positive, async-edge review 2 catch / 0 false positive.
+- For the owner: a rule file that reuses values with YAML's `&`, `*` or `<<` is now listed as not usable, with the line; none that v0.3 shipped does.
