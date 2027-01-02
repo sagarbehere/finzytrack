@@ -1,9 +1,10 @@
 """A step's answer (B-core B.7 "Frames"; S2513, S2514, BC6a parts 2 and 3).
 
 Every frame is columns and rows: a `row` frame has at most one row, a `scalar` one row and its value in the first
-column. A cell is a text, a whole number, a decimal, a yes/no or nothing, never a float (INV-06); money is decimal text
-as the ledger or the query wrote it, and its currency is the cell of `currency_column` in the same row. A column whose
-type nobody stated has the type None.
+column. A cell is a text, a whole number, a decimal, a yes/no or nothing, never a float (INV-06), or a list of texts
+in a `text_list` column, which only a `ledger` step makes (S2539); money is decimal text as the ledger or the query
+wrote it, and its currency is the cell of `currency_column` in the same row. A column whose type nobody stated has the
+type None.
 
 **What may be added up** the step that made a column says (S2526; the owner, 2026-12-31: balances of different days,
 "Never add them"): `adds` is `yes` or why not, and an amount that is what is held on one day names the column with that
@@ -58,8 +59,8 @@ __all__ = [
     "typed",
 ]
 
-type Cell = str | int | Decimal | bool | None
-type ColumnType = Literal["money", "units", "number", "percent", "text", "date", "bool", "account"]
+type Cell = str | int | Decimal | bool | tuple[str, ...] | None
+type ColumnType = Literal["money", "units", "number", "percent", "text", "text_list", "date", "bool", "account"]
 type Adds = Literal["yes", "never", "totalled", "unstated", "repeated"]
 """Whether amounts of a column may be added: `never`, a sum of them means nothing (a year, a count of accounts);
 `totalled`, some are totals of others already; `repeated`, one posting counts in several rows (one for each of its

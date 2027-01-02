@@ -209,6 +209,7 @@ ALLOWED = (
     'import re\nURL = re.compile(r"https?://[a-z.]+")\n',
     'import json\nx = json.dumps({}, separators=(",", ":"))\n',
     'def bad(text):\n    return ":" in text\n',
+    "Q = \"SELECT 1 FROM t WHERE instr(meta, ?) AND kind = ':'\"\n",
     'def f(t):\n    return t.split(",")\n',
     # account names as content, a root name as text that is no comparison
     'OPEN = "2026-01-01 open Assets:Bank:Checking USD"\n',
@@ -462,6 +463,32 @@ class SidecarTolerance(unittest.TestCase):
             got = cc.check(root, concepts, {})
         self.assertTrue(any(p.startswith("backend/src/app/accounts/reconcile.py") for p in got), got)
         self.assertFalse(any(p.startswith("backend/src/app/domain/tolerance.py") for p in got), got)
+
+
+class AccountLabels(unittest.TestCase):
+    """S2539 (joint read M10): no reviewed site lets off a module that a card's label goes through. In each of them the
+    counter refuses the forms it knows, those of `SPLITS`: a method or `re.split` given `":"`, and SQL's `instr` of it.
+    Other ways to take a name apart (a slice at a counted length, a loop over its characters, a delimiter handed to
+    `csv`) it does not see, here or anywhere (EP-23's stated limit)."""
+
+    MODULES = ("domain/account_labels", "mirror/listing", "measures/ledger", "recipes/usecases/run", "recipes/core/drawn")
+    SPLITS = (
+        'name.split(":", 1)[1]',
+        'name.partition(":")[2]',
+        'name[name.index(":") + 1 :]',
+        're.split(":", name)',
+        """con.execute("SELECT substr(name, instr(name, ':') + 1) FROM m_accounts")""",
+        """con.execute(f"SELECT substr({name}, INSTR( {name} , ':' )+1) FROM m_accounts")""",
+    )
+
+    def test_the_known_forms_are_refused_where_a_label_goes_through(self) -> None:
+        for module in self.MODULES:
+            rel = f"backend/src/app/{module}.py"
+            self.assertTrue((cc.ROOT / rel).is_file(), rel)
+            for split in self.SPLITS:
+                with self.subTest(module=module, split=split):
+                    got = found(f"import re\ndef label(name):\n    return {split}\n", rel)
+                    self.assertTrue(any("EP-23: account-grammar:" in p for p in got), got)
 
 
 class RealTrees(unittest.TestCase):

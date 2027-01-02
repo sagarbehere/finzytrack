@@ -23,8 +23,8 @@ import pytest
 
 from app import main
 from app.content.demo import Size, anchor_from_iso, default_fragments, generate
-from tests.ops.operations_real_engine_support import LINEAGE
-from tests.recipes.ledger_support import board, card, step
+from tests.recipes.ledger_support import step
+from tests.recipes.real_ledger_support import answers, workspace
 from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [
@@ -39,37 +39,11 @@ VECTORS = Path(__file__).resolve().parents[3] / "corpora" / "vectors"
 HELD: dict[str, Any] = json.loads((VECTORS / "ledger_step/ledger_step.json").read_text(encoding="utf-8"))
 CASES: dict[str, Any] = HELD["cases"]
 LEDGERS = sorted({one["ledger"] for one in CASES.values()})
-AT_ONCE = 150
-"""The cards of one run: a dashboard holds at most 200."""
-
-
-def workspace(root: Path, files: dict[str, str]) -> Path:
-    folder = root / "Books"
-    for name, text in files.items():
-        (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(text, encoding="utf-8")
-    (folder / ".finzytrack").mkdir()
-    (folder / ".finzytrack" / "workspace.json").write_text(
-        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
-    )
-    return folder
 
 
 def corpus(ledger: str) -> dict[str, str]:
     folder = VECTORS / "balances" / ledger
     return {str(p.relative_to(folder)): p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()}
-
-
-def answers(user: main.UserContainer, steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """Each step's rows, by column."""
-    out: list[list[dict[str, Any]]] = []
-    for start in range(0, len(steps), AT_ONCE):
-        cards = [card(f"c{n}", one) for n, one in enumerate(steps[start : start + AT_ONCE])]
-        for got in call(user, "dashboards.run", {"document": board(*cards)}).data.widgets:
-            assert got.status in ("ok", "empty"), got.issues
-            names = [column.name for column in got.frame.columns]
-            out.append([dict(zip(names, row, strict=True)) for row in got.frame.rows])
-    return out
 
 
 @pytest.mark.parametrize("ledger", LEDGERS)

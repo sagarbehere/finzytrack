@@ -88,7 +88,7 @@ __all__ = [
 
 type Obj = Mapping[str, Any]
 type Given = Mapping[str, str | int | bool]
-type WireCell = str | bool | None
+type WireCell = str | bool | list[str] | None
 """A cell as the answer has it: every number as its decimal text, exact at any size (INV-06)."""
 type Failed = tuple[Issue, ...]
 
@@ -729,7 +729,7 @@ class _Steps:
         kept = len(frame.rows)
         left = room = self._left(place)
         for n, row in enumerate(frame.rows):
-            size = SLOT + sys.getsizeof(row) + (sum(map(sys.getsizeof, row)) if cells else 0)
+            size = SLOT + sys.getsizeof(row) + (sum(map(_held, row)) if cells else 0)
             size += 0 if frame.pivot is None else SLOT + sys.getsizeof(row)
             if size > left:
                 kept = n
@@ -927,7 +927,14 @@ def _param_size(one: Resolved) -> int:
     return _bytes({"name": one.name, "value": one.value, "options": 0, "generated": generated, "rejected": False})
 
 
+def _held(cell: Cell) -> int:
+    """The memory of a cell, a list's texts included."""
+    return sys.getsizeof(cell) + (sum(map(sys.getsizeof, cell)) if isinstance(cell, tuple) else 0)
+
+
 def _written(cell: Cell) -> WireCell:
+    if isinstance(cell, tuple):
+        return list(cell)
     return cell if cell is None or isinstance(cell, bool | str) else written(cell)
 
 

@@ -500,9 +500,17 @@ def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str], 
                 key_digest(port.Open, entry, keys),
                 key_digest(port.Close, close, keys),
                 None if close is None else values.meta_json(close.meta),
+                *below_root(entry.account),
             )
         )
     return out
+
+
+def below_root(name: str) -> tuple[Value, Value]:
+    """The path below the root and its segments as a JSON list, for an account or a parent (README "Account paths");
+    both null when nothing is below it."""
+    found = grammar.below_root(name)
+    return (None, None) if found is None else (found.path, json.dumps(found.segments, ensure_ascii=False))
 
 
 def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> list[Row]:
@@ -513,7 +521,7 @@ def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> 
     out: dict[str, None] = {}
     for name in declared:
         out.update(dict.fromkeys(p for p in grammar.account_parents(name) if p not in opened))
-    return [(name, kind_of.get(grammar.account_root(name))) for name in out]
+    return [(name, kind_of.get(grammar.account_root(name)), *below_root(name)) for name in out]
 
 
 def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port.Pad]:

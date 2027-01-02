@@ -16,6 +16,7 @@ real APFS in scratch folders. Written from the spec's lines:
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -38,6 +39,7 @@ from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.ledger.handles import DriveKind
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror import publish as pb
+from ledger_engine.mirror.core import schema
 from ledger_engine.mirror.store import SqliteStore
 from tests.fresh_engine import fresh_engine
 from tests.mirror.publish_support import BUILT_AT, ENGINE_BUILD, KEY, TODAY, current_in, fs_now, meta
@@ -224,6 +226,33 @@ def test_a_generation_that_is_not_fresh_is_rebuilt(w: World, change: str) -> Non
     assert a.outcome == "loaded"
     assert isinstance(a.published, pb.Published)
     assert a.published.gen.number == 2
+
+
+ADDED_BY_S2539 = ",\n  path_below_root TEXT,\n  path_segments_json TEXT"
+
+
+def test_a_mirror_of_the_ddl_before_the_account_paths_is_rebuilt(w: World) -> None:
+    """S2539: the ledger, the day and the engine build are the same; only the mirror's tables are the older ones."""
+    first = w.go()
+    assert isinstance(first.published, pb.Published)
+    file = w.mirror / first.published.gen.name
+    file.chmod(0o600)
+    con = sqlite3.connect(file)
+    for table in ("m_accounts", "m_account_parents"):
+        for column in ("path_below_root", "path_segments_json"):
+            con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    assert schema.ddl().count(ADDED_BY_S2539) == 2
+    before = hashlib.sha256(schema.ddl().replace(ADDED_BY_S2539, "").encode()).hexdigest()  # that build's version
+    con.execute("UPDATE m_meta SET value = ? WHERE key = 'export_version'", (before,))
+    con.commit()
+    con.close()
+    again = w.go()
+    assert again.outcome == "loaded"
+    assert isinstance(again.published, pb.Published)
+    assert again.published.gen.number == 2
+    con = sqlite3.connect(w.mirror / again.published.gen.name)
+    assert con.execute("SELECT count(path_below_root) FROM m_accounts").fetchone()[0] > 0
+    con.close()
 
 
 def test_the_generation_of_another_ledger_under_this_key_is_not_fresh(w: World, tmp_path: Path) -> None:

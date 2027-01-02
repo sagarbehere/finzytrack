@@ -14,6 +14,10 @@ from a kind: `negate` turns every amount of the step, because its author wrote s
   transaction's too, so the rows add up to the whole. `by` `account` gives a row to each account, or to its ancestor
   `level` steps below the root (1 is a root's child; an account above that stays itself). `account_meta` takes the
   accounts whose own `open` says so (`app.measures.facts`).
+- **Names.** A row by account has its label and the label's parts (`app.domain.account_labels`; S2539), None when the
+  ledger has no `open` that would say them. `<label> itself` names the row of an account with accounts below it in the
+  ledger when, of the accounts the step chose, the row takes in that account alone (`own_alone`). No posting, period or
+  other row decides it, so a series calls an account the same throughout, and so do its rows by payee, tag or key.
 - **Held on a day** (`HELD`): `value`, `cost` and `unrealized_gain` take accounts, days, closed accounts and metadata as
   a balance does, and a row's currency is the one they are in: a holding valued in EUR and paid in USD has a row in
   each. An empty cell is a figure not known, or none in that currency; it is never 0. `unpriced` names what has neither
@@ -52,6 +56,7 @@ from heapq import merge
 from itertools import batched, islice
 from typing import Final, Literal
 
+from app.domain.account_labels import AccountLabel, itself, label_of
 from app.domain.accounts import KINDS
 from app.domain.balances import HeldAt, PostingAmount, own_figures, per_commodity
 from app.domain.currency_order import currency_order
@@ -128,7 +133,7 @@ class Ask:
 @dataclass(frozen=True, slots=True)
 class MeasuredColumn:
     name: str
-    type: Literal["money", "text", "account", "date", "number", "percent", "bool"] | None
+    type: Literal["money", "text", "text_list", "account", "date", "number", "percent", "bool"] | None
     """None for a metadata key nobody stated and no row has."""
     currency_column: str | None = None
     day_column: str | None = None
@@ -179,7 +184,9 @@ type Group = tuple[str | None, str | None, tuple[Shown, ...], str]
 """`Head` and the row's commodity."""
 type Kinds = tuple[FactType | None, ...]
 """The type of each fact's column."""
-type Line = tuple[str | int | bool | Decimal | None, ...]
+type Labels = Mapping[str, AccountLabel]
+"""What each account with a row is called; one without an answer is absent."""
+type Line = tuple[str | int | bool | Decimal | tuple[str, ...] | None, ...]
 SORTED_AT_ONCE: Final = 20_000
 LOOK_EVERY: Final = 1_000
 """The most postings or rows worked on between two looks at the stop."""
@@ -212,7 +219,8 @@ def measured(
     periods = rows.periods()
     found, cut = rows.rows(periods, limit)
     scheduled, excluded = rows.after_today(periods)
-    lines = tuple((*_labels(ask, period, group), *figures) for period, group, figures in found)
+    labels = _names(accounts, {name: row for name, (row, _) in rows.shown.items()})
+    lines = tuple((*_heads(ask, period, group, labels), *figures) for period, group, figures in found)
     return MeasuredRows(
         _columns(ask, rows.kinds), lines, cut, scheduled, excluded, len(rows.closed_left_out),
         None if rows.unpriced is None else (rows.unpriced[0], tuple(sorted(rows.unpriced[1]))),
@@ -234,6 +242,27 @@ def _opens(ask: Ask, reader: Reader) -> Opens:
     if isinstance(found, MirrorUnavailable):
         raise NoReading(found)
     return dict(zip(keys, found, strict=True))
+
+
+def own_alone(rows: Mapping[str, str | None], parent: Mapping[str, str | None]) -> frozenset[str]:
+    """The accounts whose row holds their own postings alone though the ledger has accounts below them: `<label>
+    itself` (the module's docstring, "Names"). `rows` gives the row each account the step chose counts in."""
+    shared = {row for name, row in rows.items() if row != name}
+    parents = set(parent.values())
+    return frozenset(name for name, row in rows.items() if row == name and name in parents and name not in shared)
+
+
+def _names(accounts: MeasuredAccounts, rows: Mapping[str, str | None]) -> Labels:
+    """The label of each row's account; `rows` as `own_alone`'s."""
+    alone = own_alone(rows, accounts.parent)
+    out: dict[str, AccountLabel] = {}
+    for name in set(rows.values()):
+        if name is None:
+            continue
+        label = label_of(accounts.paths.get(name), accounts.display_names.get(name))
+        if label is not None:
+            out[name] = itself(label) if name in alone else label
+    return out
 
 
 def _last(ask: Ask) -> date:
@@ -694,17 +723,19 @@ def _facts(ask: Ask) -> tuple[Dimension, ...]:
     return tuple(one for one in ("payee", "tag") if one in ask.by)
 
 
-def _labels(ask: Ask, period: Period | None, group: Group) -> Line:
+def _heads(ask: Ask, period: Period | None, group: Group, labels: Labels) -> Line:
     """The row's cells before its figures."""
     account, kind, facts, code = group
-    out: list[str | int | bool | Decimal | None] = []
+    out: list[str | int | bool | Decimal | tuple[str, ...] | None] = []
     if period is not None:
         out += [period.key, period.first.isoformat(), period.last.isoformat(), period.year]
         if ask.every in ("month", "quarter"):
             out.append(period.month)
         if ask.every == "month" and period.month is not None:
             out.append(MONTHS[period.month - 1])
-    out += [account] if "account" in ask.by else []
+    if "account" in ask.by:
+        label = labels.get(account or "")
+        out += [account, None if label is None else label.text, None if label is None else label.parts]
     out += [kind] if "account_kind" in ask.by else []
     return (*out, *facts, code)
 
@@ -722,7 +753,9 @@ def _columns(ask: Ask, kinds: Kinds) -> tuple[MeasuredColumn, ...]:
             out.append(MeasuredColumn("period_month", "number", adds="never", period=True))
         if ask.every == "month":
             out.append(MeasuredColumn("period_month_name", "text", period=True))
-    out += [MeasuredColumn("account", "account")] if "account" in ask.by else []
+    if "account" in ask.by:
+        out += [MeasuredColumn("account", "account"), MeasuredColumn("account_label", "text")]
+        out.append(MeasuredColumn("label_parts", "text_list"))
     out += [MeasuredColumn("account_kind", "text")] if "account_kind" in ask.by else []
     names = (*_facts(ask), *(f"meta.{key}" for key in ask.keys))
     out += [

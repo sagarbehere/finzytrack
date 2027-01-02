@@ -4401,7 +4401,7 @@ export interface components {
          */
         Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT" | "NO_PRICE" | "VALUED_AT_COST" | "VALUED_ELSEWHERE" | "RUN_DEADLINE" | "INTERNAL" | "NOT_THERE" | "OWN_STEP_WINS" | "NOT_ADDITIVE" | "UNKNOWN_LEFT_OUT";
         /** @enum {string} */
-        ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
+        ColumnType: "money" | "units" | "number" | "percent" | "text" | "text_list" | "date" | "bool" | "account";
         /**
          * ColumnsNotConfirmedDetails
          * @description The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
@@ -6636,7 +6636,7 @@ export interface components {
             columns: components["schemas"]["FrameColumn"][];
             pivot: components["schemas"]["PivotOut"] | null;
             /** Rows */
-            rows: (string | boolean | null)[][];
+            rows: (string | boolean | string[] | null)[][];
             /**
              * Shape
              * @enum {string}

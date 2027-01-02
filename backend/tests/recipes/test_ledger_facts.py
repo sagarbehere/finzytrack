@@ -123,7 +123,8 @@ def test_the_columns_stand_in_one_order_whatever_the_step_writes(r: Rig) -> None
     by = ["meta.zone", "tag", "meta.city", "payee", "account"]
     got = r.card(step(measure="flow", by=by, **SPENT))
     names = [one["name"] for one in got["frame"]["columns"]]
-    assert names == ["account", "payee", "tag", "meta.zone", "meta.city", "currency", "flow"]
+    said = ["payee", "tag", "meta.zone", "meta.city"]
+    assert names == ["account", "account_label", "label_parts", *said, "currency", "flow"]
 
 
 def test_rows_sorted_in_parts_come_in_one_order(r: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -548,7 +549,8 @@ def test_an_account_with_no_row_does_not_settle_the_type(tmp_path: Path) -> None
     for measure in ("balance", "flow"):
         got = r.card(step(measure=measure, by=by, accounts=accounts))
         assert table(got, "account", "meta.interest-rate", measure) == [("Assets:A", "9", "1")]
-        assert (got["frame"]["columns"][1]["type"], codes(got)) == ("percent", ["CLOSED_LEFT_OUT"])
+        types = {one["name"]: one["type"] for one in got["frame"]["columns"]}
+        assert (types["meta.interest-rate"], codes(got)) == ("percent", ["CLOSED_LEFT_OUT"])
 
 
 def test_rows_that_read_the_same_are_one_row_of_both(tmp_path: Path) -> None:

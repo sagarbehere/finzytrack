@@ -440,7 +440,8 @@ def _step_kinds() -> tuple[Entry, ...]:
             "Balances, flows, values and budgets from the ledger, exact, each in the currency the ledger holds it in:"
             ' measures of the "measures" section by dimensions of the "dimensions" section.',
             model=LedgerSpec,
-            output="rows: period columns with every, the dimensions of by, currency, then the measures' columns",
+            output="rows: period columns with every, the dimensions of by (account with its label), currency, then the"
+            " measures' columns",
             reads_ledger=True,
             example={
                 "id": "main",
@@ -521,7 +522,15 @@ def _measures() -> tuple[Entry, ...]:
 def _dimensions() -> tuple[Entry, ...]:
     return _named(
         (
-            ("account", "Each account with its own postings, or its ancestor at `account_level`."),
+            (
+                "account",
+                "Each account with its own postings, or its ancestor at `account_level`. Three columns: `account`, the"
+                " full name; `account_label`, what to call it on a card: the `display-name` of its `open`, else its"
+                " name without the root (`Insurance:Health`), and `Car itself` for the own postings of an account with"
+                " others below it; `label_parts`, that label as a list, cut where it may break over two lines. Both are"
+                " empty for an account the ledger never opened: show `account`. Two accounts may have one label, so"
+                " group, sort and link by `account`.",
+            ),
             ("account_kind", "The kind of account (assets, income and so on), whatever name its root has."),
             ("currency", "The currency or commodity; always there."),
             ("period", "The periods `every` makes, with their dates."),

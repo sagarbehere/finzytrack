@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 22 tables, 156 columns: 121 from v0.2.2, 1 from v0.3.0, 34 from v0.4; 37 changed, 34 new, 85 same; 150 decided, 6 draft.
+Surface version 1. 22 tables, 160 columns: 121 from v0.2.2, 1 from v0.3.0, 38 from v0.4; 37 changed, 38 new, 85 same; 154 decided, 6 draft.
 
 ## Tables
 
@@ -99,6 +99,8 @@ Surface version 1. 22 tables, 156 columns: 121 from v0.2.2, 1 from v0.3.0, 34 fr
 | `open_key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the account's kept `open` (the earliest) as parsed (the write contract's entry key, ADR-0008); NULL for an `open` a plugin made, and for two parsed `open`s at one place. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 | `close_key_digest` | TEXT / hash | As `open_key_digest`, of the account's latest `close`; NULL while the account is open. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 | `close_metadata_json` | TEXT / json-meta | JSON object of the latest `close`'s metadata (for example its `reason`: `json_extract(close_metadata_json, '$.reason')`); NULL while the account is open. | Close meta, converted by README 'Metadata JSON'. | n/a | v0.4 | new | yes | decided |
+| `path_below_root` | TEXT / text | The account's name without its root, whatever the root is called: `Insurance:Health` for `Expenses:Insurance:Health`; NULL for a root alone and for a name with an empty part (only a plugin makes one). | The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README "Account paths". | n/a | v0.4 | new | no | decided |
+| `path_segments_json` | TEXT / json-list | The parts of `path_below_root`, in order, as a JSON list (`["Insurance", "Health"]`); NULL when it is. | The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README "Account paths". | n/a | v0.4 | new | no | decided |
 
 ## `account_parents`
 
@@ -111,6 +113,8 @@ Surface version 1. 22 tables, 156 columns: 121 from v0.2.2, 1 from v0.3.0, 34 fr
 |---|---|---|---|---|---|---|---|---|
 | `name` | TEXT / account | The parent's full name. | A prefix of a declared account's name, up to a `:`, that no `open` names. | n/a | v0.4 | new | no | decided |
 | `account_kind` | TEXT / text | The parent's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`). | As `accounts.account_kind`, from the parent's root. | n/a | v0.4 | new | no | decided |
+| `path_below_root` | TEXT / text | As `accounts.path_below_root`; NULL for a root. | The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README "Account paths". | n/a | v0.4 | new | no | decided |
+| `path_segments_json` | TEXT / json-list | As `accounts.path_segments_json`; NULL for a root. | The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README "Account paths". | n/a | v0.4 | new | no | decided |
 
 ## `running_balances`
 

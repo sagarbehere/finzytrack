@@ -182,7 +182,7 @@ def test_balances_of_different_days_stop_their_card_alone(books: Rig) -> None:
 def test_balances_of_the_one_day_of_a_step_add_up(books: Rig) -> None:
     held = step("held", measure="balance", by=["account"], accounts={"under": ["Assets"]}, as_of="2026-01-31")
     got = books.card(held, fn("f", "appendTotal", "held", field="balance"))
-    assert [row[:3] for row in table(got)][-1] == ["Total", "USD", "529.90"]
+    assert [row[:5] for row in table(got)][-1] == ["Total", None, None, "USD", "529.90"]
 
 
 def test_what_a_sum_leaves_out_is_told_on_the_cards_that_read_it(tmp_path: Path) -> None:

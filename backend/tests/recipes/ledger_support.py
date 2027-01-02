@@ -95,11 +95,13 @@ class Book:
             return self.kinds.get(name.split(":")[0])
 
         con.executemany(
-            "INSERT INTO m_accounts (name, account_kind, open_date, close_date, metadata_json)"
-            " VALUES (?, ?, '2020-01-01', ?, ?)",
-            [(n, kind(n), self.closed.get(n), written(self.opens.get(n, {}))) for n in names],
+            "INSERT INTO m_accounts (name, account_kind, open_date, close_date, metadata_json, path_below_root,"
+            " path_segments_json) VALUES (?, ?, '2020-01-01', ?, ?, ?, ?)",
+            [(n, kind(n), self.closed.get(n), written(self.opens.get(n, {})), *below(n)) for n in names],
         )
-        con.executemany("INSERT INTO m_account_parents VALUES (?, ?)", [(n, kind(n)) for n in sorted(ups)])
+        con.executemany(
+            "INSERT INTO m_account_parents VALUES (?, ?, ?, ?)", [(n, kind(n), *below(n)) for n in sorted(ups)]
+        )
         sums: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
         at = 0
         exact = Context(prec=MAX_PREC, traps=[Inexact])
@@ -146,6 +148,12 @@ class Book:
         )
         con.commit()
         con.close()
+
+
+def below(name: str) -> tuple[str | None, str | None]:
+    """The two columns of a name's path, as the engine's build writes them (README "Account paths")."""
+    parts = name.split(":")[1:]
+    return (":".join(parts), json.dumps(parts, ensure_ascii=False)) if parts else (None, None)
 
 
 def above(name: str) -> list[str]:
