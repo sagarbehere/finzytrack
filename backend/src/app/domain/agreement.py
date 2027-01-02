@@ -11,8 +11,9 @@ Used by `reconcile.check_draft`, the read behind Add balance check:
   `design/inbox/answered/20270101-agrees-comparison-home.md`), so a difference within the tolerance (0.004 against a
   check written `6855.00`) is not "what the ledger needs".
 
-And two rules of what the dialog offers: **`offered`**, the commodities a check of the account is offered in (its own
-`open`'s, then those it holds by the day, then any typed: MR3-4, S2009 I1), and **`pending_lines`**, the pending (`!`)
+And the rules of what the dialog offers: **`offered`** and **`outside_open`**, the commodities a check of the account
+is offered in (those its own `open` names, else those it holds by the day, then any typed: MR3-4, S2009 I1 as amended
+in fix round 1), and **`pending_lines`**, the pending (`!`)
 transactions the ledger's figure counts, each by its net on the account and the accounts under it (MR3-6: "Your
 ledger's 6,835.00 EUR counts City Gym -45.00 EUR (2026-11-29), still pending"); a transaction whose postings there
 cancel out (a transfer between two sub-accounts) changes no figure and is not listed.
@@ -28,7 +29,7 @@ from typing import Final
 from app.domain.check_scale import at_scale
 from app.domain.money import exact_context
 
-__all__ = ["MAX_PENDING", "Gap", "PendingLine", "PendingPosting", "gap", "offered", "pending_lines"]
+__all__ = ["MAX_PENDING", "Gap", "PendingLine", "PendingPosting", "gap", "offered", "outside_open", "pending_lines"]
 
 MAX_PENDING: Final = 20
 """The most pending transactions `pending_lines` lists (newest first); it counts them all."""
@@ -52,11 +53,22 @@ def gap(ledger: Decimal, number: str, scale: int) -> Gap:
     return Gap(written, difference if difference != 0 else difference.copy_abs())
 
 
-def offered(declared: Iterable[str], held: Iterable[str], typed: Iterable[str]) -> tuple[str, ...]:
-    """The commodities a check of the account is offered in, each once: its own `open`'s (`declared`, so a new
-    account is checked for its opening), those it or an account under it holds by the day's end (`held`, a zero
+def offered(declared: Sequence[str], held: Iterable[str], typed: Iterable[str]) -> tuple[str, ...]:
+    """The commodities a check of the account is offered in, each once. When its own `open` names commodities
+    (`declared`), those only: Beancount refuses a balance check in any other ("Invalid currency"), so a commodity held
+    only by an account under it is not offered (S2009 fix round 1, RTF-2; a typed one outside is `outside_open`'s).
+    When it names none (any commodity), those it or an account under it holds by the day's end (`held`, a zero
     holding included), then any the caller typed."""
-    return tuple(dict.fromkeys([*declared, *held, *typed]))
+    if declared:
+        return tuple(dict.fromkeys(declared))
+    return tuple(dict.fromkeys([*held, *typed]))
+
+
+def outside_open(declared: Sequence[str], typed: Sequence[str]) -> tuple[int, ...]:
+    """The places in `typed` of the commodities the account's own `open` does not allow (none when it allows any)."""
+    if not declared:
+        return ()
+    return tuple(i for i, code in enumerate(typed) if code not in declared)
 
 
 @dataclass(frozen=True, slots=True)

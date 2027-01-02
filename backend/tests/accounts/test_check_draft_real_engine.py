@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from app.domain.errors import DomainError
 from tests.ops.operations_real_engine_support import LINEAGE
 from tests.transactions.totals_oracle_support import call, running
 
@@ -149,3 +150,44 @@ def test_the_answers_pin_the_cases_figures(judged: list[tuple[tuple[str, str, st
     assert got[11] == ("291.58", "291.50")
     assert got[16] == ("3", "3.0")
     assert typed(judged[0][1], "EUR").pending_count == 1
+
+
+# ---- fix round 1, RTF-2: a commodity the account's own `open` does not allow (the finance red team's ledger3) ----
+
+LEDGER3 = """option "operating_currency" "EUR"
+2026-01-01 open Assets:P EUR
+2026-01-01 open Assets:P:Sub USD
+2026-01-01 open Assets:Solo EUR
+2026-01-01 open Equity:O
+2026-11-01 * "x"
+  Assets:P:Sub  10 USD
+  Equity:O
+2026-11-01 * "x"
+  Assets:Solo  10 EUR
+  Equity:O
+"""
+
+
+def test_a_commodity_beancount_refuses_on_the_account_is_never_offered(tmp_path: Path) -> None:
+    """Beancount refuses a balance of USD on Assets:P, whose `open` allows only EUR ("Invalid currency"), though a
+    sub-account holds 10 USD: the read offers EUR only and refuses a typed USD or GBP at its field."""
+    with running(workspace(tmp_path, LEDGER3), tmp_path) as user:
+        answer = call(user, "reconcile.check_draft", {"account": "Assets:P", "day_end": "2026-11-30"}).data
+        assert [(f.commodity, f.ledger) for f in answer.fields] == [("EUR", "0")]
+        for account, code in (("Assets:P", "USD"), ("Assets:Solo", "GBP")):
+            amounts = [{"number": "10", "commodity": code}]
+            with pytest.raises(DomainError) as refused:
+                call(user, "reconcile.check_draft", {"account": account, "day_end": "2026-11-30", "amounts": amounts})
+            assert refused.value.code == "VALIDATION_FAILED"
+            assert [(i.path, i.message) for i in refused.value.issues] == [
+                ("/amounts/0/commodity", "This account's open line allows only EUR.")
+            ]
+        # the oracle: Beancount's own answer to the check the read no longer offers
+        kept = call(
+            user,
+            "reconcile.propose_check",
+            {"account": "Assets:P", "day_end": "2026-11-30", "amounts": [{"number": "10", "commodity": "USD"}]},
+        ).data
+        assert [e.message for e in kept.new_errors if e.type == "BalanceError"] == [
+            "Invalid currency 'USD' for Balance directive: "
+        ]

@@ -39,7 +39,16 @@ from typing import Literal, Protocol
 
 from app.domain.cash_codes import CASH
 
-__all__ = ["PadFill", "PadRefusal", "holds_or_allows_security", "is_security", "pad_fills_beyond", "pad_refusal"]
+__all__ = [
+    "PadFill",
+    "PadRefusal",
+    "PadWithheld",
+    "holds_or_allows_security",
+    "is_security",
+    "pad_fills_beyond",
+    "pad_refusal",
+    "pad_withheld",
+]
 
 
 def is_security(code: str, marks: Mapping[str, bool], operating: Collection[str]) -> bool:
@@ -60,6 +69,7 @@ def holds_or_allows_security(
 
 
 type PadRefusal = Literal["holds_security", "checks_security"]
+type PadWithheld = Literal["has_accounts_under_it", "holds_security", "checks_security"]
 
 
 def pad_refusal(
@@ -77,6 +87,23 @@ def pad_refusal(
     if any(is_security(code, marks, operating) for code in checked):
         return "checks_security"
     return None
+
+
+def pad_withheld(
+    children: bool,
+    allowed: Iterable[str],
+    posted: Iterable[str],
+    checked: Iterable[str],
+    marks: Mapping[str, bool],
+    operating: Collection[str],
+) -> PadWithheld | None:
+    """Why Pad is not offered on a check, in the one order `reconcile.propose_check` refuses it and
+    `reconcile.check_draft` tells it (S2009 fix round 1, F4): `has_accounts_under_it` when a sub-account a pad could
+    reach lies under the account (`children`; owner, 2026-12-16: "No Pad on a parent (Recommended)"), then
+    `pad_refusal`'s reasons; None: offered."""
+    if children:
+        return "has_accounts_under_it"
+    return pad_refusal(allowed, posted, checked, marks, operating)
 
 
 class PadFill(Protocol):

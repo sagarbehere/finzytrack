@@ -18378,7 +18378,7 @@
             "type": "object"
           },
           "PreviousCheck": {
-            "description": "The account's newest check in the commodity before this one: the day whose end it states, its amount as\nwritten, Beancount's verdict, what the ledger needs to agree with it (null: the mirror holds no difference), and\nthe account a pad filled it from (null: not padded).",
+            "description": "The account's newest check in the commodity before this one: the day whose end it states, its amount as\nwritten, Beancount's verdict, Beancount's difference `off_by` (the ledger less the check, as `accounts.get` serves\nit; null: the mirror holds none), and the account a pad filled it from (null: not padded).",
             "properties": {
               "day_end": {
                 "title": "Day End",
@@ -18394,7 +18394,7 @@
                 "title": "Passes",
                 "type": "boolean"
               },
-              "needs": {
+              "off_by": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -18404,7 +18404,7 @@
                     "type": "null"
                   }
                 ],
-                "title": "Needs"
+                "title": "Off By"
               },
               "padded_from": {
                 "anyOf": [
@@ -18423,7 +18423,7 @@
               "day_end",
               "amount",
               "passes",
-              "needs",
+              "off_by",
               "padded_from"
             ],
             "title": "PreviousCheck",
@@ -18497,7 +18497,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and its difference from that balance (no verdict: Beancount's comes at the propose), the previous check, pending lines, and whether a pad is offered.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+      "description": "Per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and its difference from it, the previous check, pending lines; and whether a pad is offered. Writes nothing.\nUse for: before recording a balance check, see the ledger's balance at the end of a day and its difference from a statement's figure (no verdict: Beancount judges the check when it is proposed).\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
     },
     {
       "name": "reconcile.propose_check",

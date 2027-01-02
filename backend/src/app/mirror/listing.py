@@ -2564,6 +2564,7 @@ class DraftRows:
     """What `reconcile.check_draft` reads for a check of `account` at the end of a day, on one connection to one
     generation (S2009; A-accounts §2 "Add balance check…", MR3-4, MR3-6):
     - `declared`: the commodities the account's own `open` names (none: any, or no `open`);
+    - `opens`: the date of the account's own `open` (None: no `open`);
     - `held`: each commodity the account or an account under it holds at the end of the day (TS32's running sums
       after the last posting dated on or before it: `accounts.balances`' `units`, pending counted; a zero kept), with
       that figure;
@@ -2571,6 +2572,7 @@ class DraftRows:
     - `pending`: every posting of a pending (`!`) transaction dated on or before the day on the account or under it."""
 
     declared: tuple[str, ...]
+    opens: str | None
     held: tuple[tuple[str, str], ...]
     previous: dict[str, PreviousCheck]
     pending: tuple[PendingPosting, ...]
@@ -2598,8 +2600,9 @@ def draft_rows(con: sqlite3.Connection, account: str, day_end: str, check_date: 
     if past_end is not None and _int(past_end) <= cut:
         msg = "the running balances are not in date order: no day cut can be read"
         raise NotAMirrorError(msg)
-    opens = _run(con, "SELECT currencies_json FROM m_accounts WHERE name = ?", (account,))
-    declared = tuple(dict.fromkeys(c for (value,) in opens for c in _currencies(value) or ()))
+    opens = _run(con, "SELECT currencies_json, open_date FROM m_accounts WHERE name = ?", (account,))
+    declared = tuple(dict.fromkeys(c for (value, _) in opens for c in _currencies(value) or ()))
+    opened = min((_text(d) for (_, d) in opens if d is not None), default=None)
     held = tuple((h.commodity, h.end.units) for h in _held(con, account, cut, None))
     previous: dict[str, PreviousCheck] = {}
     for code, date, number, passed, diff, source in _run(con, _PREVIOUS, (account, check_date)):  # oldest first
@@ -2619,7 +2622,7 @@ def draft_rows(con: sqlite3.Connection, account: str, day_end: str, check_date: 
         PendingPosting(_int(o), _text(d), _opt_text(p), _opt_text(n), _text(c), _amount(a))
         for o, d, p, n, c, a in _run(con, sql, (day_end, account, account, account))
     )
-    return DraftRows(declared, held, previous, pending)
+    return DraftRows(declared, opened, held, previous, pending)
 
 
 # -- the dashboards' `ledger` step (S2522, BC12a): kept apart from the reads above --------------------------------

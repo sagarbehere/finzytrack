@@ -962,7 +962,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and its difference from that balance (no verdict: Beancount's comes at the propose), the previous check, pending lines, and whether a pad is offered. */
+        /** Per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and its difference from it, the previous check, pending lines; and whether a pad is offered. Writes nothing. */
         post: operations["reconcile_check_draft"];
         delete?: never;
         options?: never;
@@ -9593,8 +9593,8 @@ export interface components {
         /**
          * PreviousCheck
          * @description The account's newest check in the commodity before this one: the day whose end it states, its amount as
-         *     written, Beancount's verdict, what the ledger needs to agree with it (null: the mirror holds no difference), and
-         *     the account a pad filled it from (null: not padded).
+         *     written, Beancount's verdict, Beancount's difference `off_by` (the ledger less the check, as `accounts.get` serves
+         *     it; null: the mirror holds none), and the account a pad filled it from (null: not padded).
          */
         PreviousCheck: {
             /** Amount */
@@ -9605,8 +9605,8 @@ export interface components {
             day_end: string & {
                 readonly __ftBrand: 'CivilDate';
             };
-            /** Needs */
-            needs: (string & {
+            /** Off By */
+            off_by: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
             /** Padded From */

@@ -144,8 +144,8 @@ backend/src/app/
                  each account's own figure (`own_figures`), for the measures too,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
                  checked, impossible dates refused),
-                 agreement.py (S2009): a check not yet in the ledger as it is written and what the ledger
-                 needs to agree with it, the commodities a check is offered in, the pending lines a figure counts
+                 agreement.py (S2009): a check not yet in the ledger as it is written and its difference
+                 from the ledger (no verdict), the commodities a check is offered in, the pending lines a figure counts
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
                  Llm, SecretResolver, Locks, ProcessInfo, EnginePort), the registry base
                  (self-describing catalogs), observability (log context, @timed), the PlanStore,

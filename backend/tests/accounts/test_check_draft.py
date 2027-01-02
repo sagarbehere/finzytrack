@@ -12,6 +12,7 @@ beside the call that must pass (EP-29).
 from __future__ import annotations
 
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,7 @@ ACCOUNTS = [
     account("Assets:Fresh", "Assets", '["CHF"]'),  # a new CHF account, nothing posted
     account("Assets:Empty", "Assets"),  # any commodity, nothing posted
     account("Assets:Sold", "Assets"),  # VTI bought and sold: holds 0
+    account("Assets:Cash", "Assets"),  # any commodity: EUR, then USD from 2026-12-05
     account("Equity:Adjustments", "Equity"),
     account("Expenses:Gym", "Expenses"),
     account("Income:Salary", "Income"),
@@ -66,10 +68,12 @@ LEDGER = [
     T("2026-11-03", "Broker", "buy", (P("Assets:Sold", "5", "VTI"), P("Equity:Adjustments", "-5", "VTI"))),
     T("2026-11-04", "Broker", "sell", (P("Assets:Sold", "-5", "VTI"), P("Equity:Adjustments", "5", "VTI"))),
     T("2026-11-05", "Bank", "opening", (P("Assets:Fresh", "291.58", "CHF"), P("Equity:Adjustments", "-291.58", "CHF"))),
+    T("2026-11-06", "Me", "cash", (P("Assets:Cash", "50.00"), P("Income:Salary", "-50.00"))),
     T("2026-11-20", "Corner Shop", "snacks", (P("Assets:Bank", "-10.00"), P("Expenses:Gym", "10.00")), flag="!"),
     T("2026-11-29", "City Gym", "fees", (P("Assets:Bank", "-45.00"), P("Expenses:Gym", "45.00")), flag="!"),
     T("2026-12-01", "Employer", "bonus", (P("Assets:Bank", "100.00"), P("Income:Salary", "-100.00"))),
     T("2026-12-05", "Friend", "dollars", (P("Assets:Bank", "20.00", "USD"), P("Income:Salary", "-20.00", "USD"))),
+    T("2026-12-05", "Friend", "dollars", (P("Assets:Cash", "20.00", "USD"), P("Income:Salary", "-20.00", "USD"))),
 ]
 COMMODITIES = [
     {"code": "EUR", "is_currency": 1, "display_precision": 2},
@@ -146,11 +150,48 @@ def test_a_figure_of_the_day_itself_counts_its_lines_and_never_the_next_days(rig
 
 
 def test_a_commodity_is_offered_once_held_by_the_day_never_before(rig: DraftRig) -> None:
-    """MR3-4: USD arrives on 2026-12-05: no field for it at the end of 2026-11-30; one after."""
-    assert [f["commodity"] for f in rig.draft()["fields"]] == ["EUR"]
-    later = rig.draft(day_end="2026-12-31")
+    """MR3-4, on an account whose `open` allows any commodity: USD arrives on 2026-12-05: no field for it at the end
+    of 2026-11-30; one after."""
+    assert [f["commodity"] for f in rig.draft(account="Assets:Cash")["fields"]] == ["EUR"]
+    later = rig.draft(account="Assets:Cash", day_end="2026-12-31")
     assert [f["commodity"] for f in later["fields"]] == ["EUR", "USD"]
     assert field(later, "USD")["ledger"] == "20.00"
+
+
+def test_an_open_that_names_commodities_is_offered_only_those(rig: DraftRig) -> None:
+    """Fix round 1, RTF-2 (the open line is the stated fact): Assets:Bank's `open` allows only EUR, so the USD it
+    holds is not offered: Beancount refuses a balance of it there ("Invalid currency"). Must-not-pass: USD offered."""
+    assert [f["commodity"] for f in rig.draft(day_end="2026-12-31")["fields"]] == ["EUR"]
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_a_typed_commodity_the_open_does_not_allow_is_refused_at_its_field(rig: DraftRig) -> None:
+    """Fix round 1, RTF-2: refused in plain words at the amount's commodity, beside the one that passes."""
+    r = rig.post(
+        "reconcile.check_draft",
+        {
+            "account": "Assets:Bank",
+            "day_end": "2026-12-31",
+            "amounts": [{"number": "1", "commodity": "EUR"}, {"number": "20", "commodity": "USD"}],
+        },
+    )
+    assert refusal(r)[:2] == (422, "VALIDATION_FAILED")
+    assert [(i["path"], i["message"]) for i in body(r)["error"]["issues"]] == [
+        ("/amounts/1/commodity", "This account's open line allows only EUR.")
+    ]
+    assert rig.draft(day_end="2026-12-31", amounts=[{"number": "1", "commodity": "EUR"}])["fields"]
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_a_day_before_the_account_opens_is_refused(rig: DraftRig) -> None:
+    """Fix round 1, RTF-3: a check dated before the `open` is Beancount's "inactive account"; the end of 2025-12-31 is
+    dated 2026-01-01, the open's own day, and passes."""
+    r = rig.post("reconcile.check_draft", {"account": "Assets:Bank", "day_end": "2025-12-30"})
+    assert refusal(r)[:2] == (422, "VALIDATION_FAILED")
+    assert [(i["path"], i["message"]) for i in body(r)["error"]["issues"]] == [
+        ("/day_end", "This account opens on 2026-01-01.")
+    ]
+    assert rig.draft(day_end="2025-12-31")["fields"]
 
 
 def test_a_parent_is_checked_over_its_sub_accounts(rig: DraftRig) -> None:
@@ -195,7 +236,7 @@ def test_a_typed_number_that_differs_says_the_difference_signed_as_the_numbers(r
     assert eur["typed"] == {"written": "6905.00", "difference": "60.00"}
 
 
-def test_the_verdict_uses_the_scale_the_save_writes(rig: DraftRig) -> None:
+def test_the_typed_number_is_written_at_the_saves_scale(rig: DraftRig) -> None:
     """BL-2002's must-not-pass (S2000 RF2-5): on a ledger that writes CHF whole, `291.5` is written `291.50` (ISO's
     scale, never the ledger's habit or as typed), so the figure judged is the one the save writes."""
     chf = field(rig.draft(account="Assets:Fresh", amounts=[{"number": "291.5", "commodity": "CHF"}]), "CHF")
@@ -204,7 +245,7 @@ def test_the_verdict_uses_the_scale_the_save_writes(rig: DraftRig) -> None:
     assert chf["typed"] == {"written": "291.58", "difference": "0.00"}
 
 
-def test_units_are_judged_at_the_securitys_scale(rig: DraftRig) -> None:
+def test_units_are_written_at_the_securitys_scale(rig: DraftRig) -> None:
     vti = field(rig.draft(account="Assets:Broker:VTI", amounts=[{"number": "3", "commodity": "VTI"}]), "VTI")
     assert vti["typed"] == {"written": "3", "difference": "0"}
 
@@ -213,12 +254,13 @@ def test_units_are_judged_at_the_securitys_scale(rig: DraftRig) -> None:
 
 
 def test_the_previous_check_is_the_newest_before_the_days_end(rig: DraftRig) -> None:
-    """The check of the end of 2026-11-14 fails: the ledger had 100.00 more, so it needs -100.00."""
+    """The check of the end of 2026-11-14 fails: the ledger had 100.00 more (`off_by`, ledger less check, as
+    `accounts.get` serves it: fix round 1, F4)."""
     assert field(rig.draft(), "EUR")["previous"] == {
         "day_end": "2026-11-14",
         "amount": "6800.00",
         "passes": False,
-        "needs": "-100.00",
+        "off_by": "100.00",
         "padded_from": None,
     }
 
@@ -230,7 +272,7 @@ def test_a_check_of_the_same_day_is_not_the_previous_one(rig: DraftRig) -> None:
         "day_end": "2026-11-30",
         "amount": "6845.00",
         "passes": True,
-        "needs": None,
+        "off_by": None,
         "padded_from": "Equity:Adjustments",
     }
 
@@ -345,3 +387,49 @@ def test_a_mirror_whose_postings_are_not_in_date_order_is_never_cut_by_date(rig:
         con.close()
     r = rig.post("reconcile.check_draft", {"account": "Assets:Bank", "day_end": "2026-11-15"})
     assert refusal(r)[:2] == (503, "MIRROR_UNAVAILABLE")
+
+
+def test_the_previous_checks_difference_is_the_one_accounts_get_serves(rig: DraftRig) -> None:
+    """Fix round 1, F4: one fact, one sign: `previous.off_by` is `accounts.get`'s `off_by` of the same check, so the
+    dialog says it with the panel's words (`marker.needs`)."""
+    previous = field(rig.draft(), "EUR")["previous"]
+    got = rig.get("accounts.get", account="Assets:Bank")["data"]["checks"]["items"]
+    [same] = [c for c in got if c["day_end"] == previous["day_end"] and c["commodity"] == "EUR"]
+    keys = ("amount", "passes", "off_by")
+    assert [same[k] for k in keys] == [previous[k] for k in keys]
+
+
+def test_a_number_of_exactly_64_digits_at_its_scale_is_read(rig: DraftRig) -> None:
+    """The near miss of the 64-digit cap (verifier F3): 62 + 2 digits at EUR's scale pass; 63 + 2 are refused."""
+    eur = field(rig.draft(amounts=[{"number": "9" * 62 + ".5", "commodity": "EUR"}]), "EUR")
+    assert eur["typed"]["written"] == "9" * 62 + ".50"
+
+
+# ---- a parent with a sub-account of another currency (verifier F2) ---------------------------------------------------
+
+
+@pytest.fixture
+def parent_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DraftRig:
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "ACCOUNTS", [*ACCOUNTS, account("Assets:Bank:Savings", "Assets", '["GBP"]')])
+    extra = T(
+        "2026-11-25", "Bank", "pending below", (P("Assets:Bank:Savings", "-3.00"), P("Expenses:Gym", "3.00")), flag="!"
+    )
+    monkeypatch.setattr(module, "LEDGER", sorted([*LEDGER, extra], key=lambda t: t.date))
+    return DraftRig(tmp_path)
+
+
+def test_a_parent_lists_the_pending_lines_of_the_accounts_under_it(parent_rig: DraftRig) -> None:
+    """MR3-6, I6: a pending posting on the account or below it (verifier F2)."""
+    eur = field(parent_rig.draft(), "EUR")
+    assert [(p["date"], p["amount"]) for p in eur["pending"]] == [
+        ("2026-11-29", "-45.00"),
+        ("2026-11-25", "-3.00"),
+        ("2026-11-20", "-10.00"),
+    ]
+    assert eur["pending_count"] == 3
+
+
+def test_a_parent_is_not_offered_a_commodity_only_a_sub_accounts_open_names(parent_rig: DraftRig) -> None:
+    """I1: the account's own `open` (verifier F2): Savings' GBP is not offered on Assets:Bank."""
+    assert [f["commodity"] for f in parent_rig.draft()["fields"]] == ["EUR"]

@@ -77,8 +77,8 @@ JOBS: Final = (
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
     GuideJob(
         "reconcile.check_draft",
-        "see what a balance check would say before recording it: the ledger's balance at the end of a day and what it"
-        " needs to agree with a statement's figure",
+        "before recording a balance check, see the ledger's balance at the end of a day and its difference from a"
+        " statement's figure (no verdict: Beancount judges the check when it is proposed)",
     ),
     GuideJob("reconcile.check_edit", "change a balance check's day, amount or pad"),
     GuideJob("reconcile.check_delete", "delete a balance check, with or without its pad"),

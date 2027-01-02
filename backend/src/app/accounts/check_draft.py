@@ -11,10 +11,16 @@ A query: it keeps no plan, takes no AI preview slot and writes nothing (INV-13).
    refuses it: one cap per input, IMP-0146): the account; `day_end`, a real date with a next day; 0 to
    `MAX_AMOUNTS` typed amounts, each commodity once, each a number in plain notation that, written at its scale, has
    at most `MAX_AMOUNT_DIGITS` digits.
-2. **The account (INV-15)**: one the ledger declares (`listing.known_accounts`), else `ACCOUNT_UNKNOWN`.
-3. **The fields** (`app.domain.agreement.offered`, MR3-4, S2009 I1): the commodities of the account's own `open`, then
-   those it or an account under it holds at the end of the day (a zero holding included), then any typed; none is
-   guessed (an `open` allowing any commodity with nothing posted offers none until one is typed). Each field says
+2. **The account (INV-15)**: one the ledger declares (`listing.known_accounts`), else `ACCOUNT_UNKNOWN`. What
+   Beancount would refuse of the check is refused at its field (`VALIDATION_FAILED`; fix round 1, RTF-2, RTF-3): a
+   check dated before the account's `open` ("This account opens on 2026-01-01.", Beancount's inactive account), and a
+   typed commodity its own `open` does not allow ("This account's open line allows only EUR.", Beancount's invalid
+   currency). `reconcile.propose_check` still plans either as a Beancount error to acknowledge (ADR-0067): the read
+   tells it before anything is typed.
+3. **The fields** (`app.domain.agreement.offered`, MR3-4, S2009 I1 as amended in fix round 1): the commodities the
+   account's own `open` names, only those; when it names none (any commodity), those it or an account under it holds
+   at the end of the day (a zero holding included), then any typed; none is guessed (an `open` allowing any commodity
+   with nothing posted offers none until one is typed). Each field says
    whether its commodity is a security (`units`: "Units (VOO)", conventions §1's rule, `app.domain.securities`) and:
    - `ledger`: the account's balance with its sub-accounts at the end of the day, pending lines counted (TS32's
      running sums, as `accounts.balances`' `units`: Beancount's figure for a check dated the next day); `0` for a
@@ -23,14 +29,15 @@ A query: it keeps no plan, takes no AI preview slot and writes nothing (INV-13).
    - `typed`: for a typed amount, the check as the save writes it and its `difference` from the ledger, the check
      less the ledger, exact (`app.domain.agreement.gap`): a plain difference, never a verdict;
    - `previous`: the account's own newest check in that commodity dated before the new check's date (the end of an
-     earlier day), with Beancount's verdict, what the ledger needs to agree with it (the mirror's difference turned,
-     None when it holds none) and the account its padding came from: the advice "This would hide a difference…" and
-     "The check of … fails…" (MR3-5) are said from it;
+     earlier day), with Beancount's verdict, its difference `off_by` (ledger less check, as `accounts.get` serves it,
+     so the window says it with the panel's words; None when the mirror holds none) and the account its padding came
+     from: the advice "This would hide a difference…" and "The check of … fails…" (MR3-5) are said from it;
    - `pending`: the pending (`!`) transactions on or before the day with a non-zero net on the account, newest first,
      at most `MAX_PENDING`, and `pending_count` (MR3-6).
-4. **Pad** (JR2-J1, BL-0646): `reconcile.propose_check`'s own refusals on a check of the fields with a pad, in its
-   order, so the dialog never offers what the save refuses: `has_accounts_under_it` when a sub-account a pad could
-   reach lies under the account (`CheckFacts.children`), then `pad_refusal`'s `holds_security` or `checks_security`.
+4. **Pad** (JR2-J1, BL-0646): `app.domain.securities.pad_withheld`, the one rule `reconcile.propose_check` refuses
+   by, on a check of the fields, so the dialog never offers what the save refuses: `has_accounts_under_it` when a
+   sub-account a pad could reach lies under the account (`CheckFacts.children`), then `holds_security` or
+   `checks_security`. The cap at the written scale is `app.domain.check_scale.past_the_cap`, also the propose's.
 
 **No "agrees"** (owner, 2027-01-02: "1: No verdict before Save";
 `design/inbox/answered/20270101-agrees-comparison-home.md`): the read says no verdict on a typed check; Beancount's
@@ -52,11 +59,11 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.builders.balance import NO_NEXT_DAY, day_after, day_after_or_none, day_before
-from app.domain.agreement import gap, offered, pending_lines
-from app.domain.check_scale import check_scale
+from app.domain.agreement import gap, offered, outside_open, pending_lines
+from app.domain.check_scale import at_scale, check_scale, past_the_cap
 from app.domain.errors import Issue
-from app.domain.money import exact_context, negated, plain
-from app.domain.securities import is_security, pad_refusal
+from app.domain.money import exact_context, plain
+from app.domain.securities import is_security, pad_withheld
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import MAX_AMOUNT_DIGITS, CivilDate, CivilDateInput, Money, Untrusted
@@ -111,13 +118,13 @@ class TypedCheck(BaseModel, frozen=True):
 
 class PreviousCheck(BaseModel, frozen=True):
     """The account's newest check in the commodity before this one: the day whose end it states, its amount as
-    written, Beancount's verdict, what the ledger needs to agree with it (null: the mirror holds no difference), and
-    the account a pad filled it from (null: not padded)."""
+    written, Beancount's verdict, Beancount's difference `off_by` (the ledger less the check, as `accounts.get` serves
+    it; null: the mirror holds none), and the account a pad filled it from (null: not padded)."""
 
     day_end: CivilDate
     amount: Money
     passes: bool
-    needs: Money | None
+    off_by: Money | None
     padded_from: Untrusted | None
 
 
@@ -163,11 +170,6 @@ class CheckDraft(BaseModel, frozen=True):
     pad: PadOffer
 
 
-def _scaled_too_long(number: str, scale: int) -> bool:
-    written = gap(Decimal(0), number, scale).written
-    return sum(c.isdigit() for c in written) > MAX_AMOUNT_DIGITS
-
-
 def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
     reader = ctx.read().reader
     known = reader.known_accounts([inp.account])
@@ -179,6 +181,18 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
     rows = reader.draft_rows(inp.account, inp.day_end, check_date)
     if isinstance(rows, MirrorUnavailable):
         raise unavailable(rows)
+    if rows.opens is not None and check_date < rows.opens:  # Beancount's "inactive account" (fix round 1, RTF-3)
+        raise error(
+            ErrorCode.VALIDATION_FAILED,
+            issues=(Issue(path="/day_end", message=f"This account opens on {rows.opens}."),),
+        )
+    outside = outside_open(rows.declared, [a.commodity for a in inp.amounts])
+    if outside:  # Beancount's "Invalid currency" (fix round 1, RTF-2)
+        message = f"This account's open line allows only {', '.join(rows.declared)}."
+        raise error(
+            ErrorCode.VALIDATION_FAILED,
+            issues=tuple(Issue(path=f"/amounts/{i}/commodity", message=message) for i in outside),
+        )
     typed = {a.commodity: a.number for a in inp.amounts}
     codes = offered(rows.declared, (c for c, _ in rows.held), typed)
     facts = reader.check_facts(inp.account, codes, check_date)
@@ -191,7 +205,7 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
     def scale(code: str) -> int:
         return check_scale(code, facts.precision.get(code), money=not units(code))
 
-    long = [i for i, a in enumerate(inp.amounts) if _scaled_too_long(a.number, scale(a.commodity))]
+    long = [i for i, a in enumerate(inp.amounts) if past_the_cap(at_scale(a.number, scale(a.commodity)))]
     if long:
         message = f"written at its commodity's scale, the amount would have more than {MAX_AMOUNT_DIGITS} digits"
         raise error(
@@ -217,7 +231,7 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
                     day_end=day_before(before.date),
                     amount=before.amount,
                     passes=before.passed,
-                    needs=None if before.off_by is None else _turned(before.off_by),
+                    off_by=before.off_by,
                     padded_from=None if before.pad_source is None else before.pad_source.text,
                 ),
                 pending=[
@@ -227,17 +241,9 @@ def check_draft(ctx: OpContext, inp: CheckDraftInput) -> CheckDraft:
                 pending_count=count,
             )
         )
-    if facts.children:  # `propose_check`'s order: the parent's refusal first
-        pad = PadOffer(offered=False, why="has_accounts_under_it")
-    else:
-        refusal = pad_refusal(facts.allowed, facts.posted, codes, facts.is_currency, facts.operating)
-        pad = PadOffer(offered=refusal is None, why=refusal)
+    withheld = pad_withheld(facts.children, facts.allowed, facts.posted, codes, facts.is_currency, facts.operating)
+    pad = PadOffer(offered=withheld is None, why=withheld)
     return CheckDraft(account=inp.account, day_end=inp.day_end, check_date=check_date, fields=fields, pad=pad)
-
-
-def _turned(off_by: str) -> str:
-    """The change the ledger needs, from Beancount's difference (ledger minus check)."""
-    return plain(negated(Decimal(off_by)))  # exact: the mirror's plain decimal text
 
 
 def _typed(ledger: Decimal, number: str, digits: int) -> TypedCheck:
@@ -252,9 +258,9 @@ DRAFT = Op(
     scope="ledger",
     transport="post",
     summary=(
-        "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts"
-        " and pending lines counted), a typed amount as written and its difference from that balance (no verdict:"
-        " Beancount's comes at the propose), the previous check, pending lines, and whether a pad is offered."
+        "Per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed"
+        " amount as written and its difference from it, the previous check, pending lines; and whether a pad is"
+        " offered. Writes nothing."
     ),
     input=CheckDraftInput,
     output=CheckDraft,

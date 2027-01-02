@@ -21,8 +21,9 @@ from __future__ import annotations
 from typing import Final
 
 from app.domain.minor_units import minor_unit
+from app.domain.money import MAX_AMOUNT_DIGITS
 
-__all__ = ["DEFAULT_SCALE", "at_scale", "check_scale"]
+__all__ = ["DEFAULT_SCALE", "at_scale", "check_scale", "past_the_cap"]
 
 DEFAULT_SCALE: Final = 2
 """The scale of a commodity the ledger wrote no number in and ISO 4217 gives no minor unit."""
@@ -44,3 +45,9 @@ def at_scale(number: str, digits: int) -> str:
     if len(fraction) >= digits:  # scale 0 and no point included: nothing to add
         return number
     return f"{whole}.{fraction.ljust(digits, '0')}"
+
+
+def past_the_cap(written: str) -> bool:
+    """Whether a check's number as written (`at_scale`) has more digits than the engine takes (`MAX_AMOUNT_DIGITS`):
+    the one cap `reconcile.propose_check` and `reconcile.check_draft` refuse at the amount (S2009 fix round 1, F4)."""
+    return sum(c.isdigit() for c in written) > MAX_AMOUNT_DIGITS

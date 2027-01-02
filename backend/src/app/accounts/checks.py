@@ -74,9 +74,9 @@ from typing import Any, Final, Self
 from pydantic import BaseModel, Field, field_validator
 
 from app.builders.balance import NO_NEXT_DAY, add_request, day_after, day_after_or_none, day_before
-from app.domain.check_scale import at_scale, check_scale
+from app.domain.check_scale import at_scale, check_scale, past_the_cap
 from app.domain.errors import DomainError, Issue
-from app.domain.securities import is_security, pad_fills_beyond, pad_refusal
+from app.domain.securities import is_security, pad_fills_beyond, pad_withheld
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import CheckFacts
 from app.ops.context import OpContext, unavailable
@@ -194,7 +194,7 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
             return check_scale(code, facts.precision.get(code), money=money)
 
         scaled = [a.model_copy(update={"number": at_scale(a.number, digits(a.commodity))}) for a in self.amounts]
-        long = [i for i, a in enumerate(scaled) if sum(c.isdigit() for c in a.number) > MAX_AMOUNT_DIGITS]
+        long = [i for i, a in enumerate(scaled) if past_the_cap(a.number)]
         if long:
             message = f"written at its commodity's scale, the amount would have more than {MAX_AMOUNT_DIGITS} digits"
             raise error(
@@ -362,13 +362,15 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     facts = reader.check_facts(inp.account, checked, inp.check_date())
     if isinstance(facts, MirrorUnavailable):
         raise unavailable(facts)
-    if inp.pad_from is not None and facts.children:  # owner, 2026-12-16: "No Pad on a parent (Recommended)"
-        message = f"{inp.account} has accounts under it. Check and pad the sub-account the difference belongs to."
-        raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/pad_from", message=message),))
-    if inp.pad_from is not None:
-        refusal = pad_refusal(facts.allowed, facts.posted, checked, facts.is_currency, facts.operating)
-        if refusal is not None:
-            raise error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails(refusal))
+    if inp.pad_from is not None:  # the one order `check_draft` tells (`pad_withheld`)
+        withheld = pad_withheld(
+            facts.children, facts.allowed, facts.posted, checked, facts.is_currency, facts.operating
+        )
+        if withheld == "has_accounts_under_it":  # owner, 2026-12-16: "No Pad on a parent (Recommended)"
+            message = f"{inp.account} has accounts under it. Check and pad the sub-account the difference belongs to."
+            raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/pad_from", message=message),))
+        if withheld is not None:
+            raise error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails(withheld))
     scaled = inp.with_scales(facts)
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)

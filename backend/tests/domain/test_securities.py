@@ -14,7 +14,7 @@ import pytest
 
 from app.domain.cash_codes import CASH
 from app.domain.check_scale import at_scale, check_scale
-from app.domain.securities import holds_or_allows_security, is_security, pad_fills_beyond, pad_refusal
+from app.domain.securities import holds_or_allows_security, is_security, pad_fills_beyond, pad_refusal, pad_withheld
 
 pytestmark = [pytest.mark.cap("CAP-ACCT-ASSERTIONS")]
 
@@ -111,6 +111,16 @@ def test_pad_is_offered_on_a_new_eur_account_checked_in_eur() -> None:
     assert pad_refusal([], [], ["EUR", "BEF"], NO_ROWS, ("EUR",)) is None
     assert pad_refusal(["VTI"], [], ["EUR"], {"VTI": False}, ("EUR",)) == "holds_security"  # the subtree still counts
     assert pad_refusal([], ["VTI"], ["VTI"], {"VTI": False}, ()) == "holds_security"  # the subtree's reason first
+
+
+def test_pad_is_withheld_first_on_a_parent_then_for_a_security() -> None:
+    """One order for `propose_check` and `check_draft` (S2009 fix round 1, F4; owner 2026-12-16, "No Pad on a parent
+    (Recommended)"): an account with a sub-account a pad could reach, then `pad_refusal`'s reasons."""
+    vti = {"VTI": False}
+    assert pad_withheld(True, [], ["VTI"], ["VTI"], vti, ()) == "has_accounts_under_it"
+    assert pad_withheld(False, [], ["VTI"], ["VTI"], vti, ()) == "holds_security"
+    assert pad_withheld(False, [], [], ["VTI"], vti, ()) == "checks_security"
+    assert pad_withheld(False, ["EUR"], [], ["EUR"], NO_ROWS, ("EUR",)) is None
 
 
 @dataclass(frozen=True)
