@@ -7,13 +7,13 @@ from __future__ import annotations
 from typing import Any, cast
 
 import pytest
+from pydantic import BaseModel
 
 from app.ops.context import NewestNotDeclared, OpContext
 from app.ops.op import NoInput, Op
 from app.ops.registry import Registry, RegistryError
 from app.platform.callers import WINDOW
 from app.workspaces.newest_calls import NewestCalls
-from tests.ops.test_registry import Out
 
 
 def test_a_call_is_replaced_by_the_same_callers_next_one_only() -> None:
@@ -32,6 +32,10 @@ def test_a_call_that_ended_leaves_nothing_behind() -> None:
     assert len(calls) == 50
     held.clear()
     assert len(calls) == 0
+
+
+class Out(BaseModel, frozen=True):
+    n: int
 
 
 def _run(ctx: OpContext, inp: NoInput) -> Out:
