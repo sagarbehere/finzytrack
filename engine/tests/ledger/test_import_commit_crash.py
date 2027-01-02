@@ -88,11 +88,11 @@ def world() -> MemFS:
     return opened(fs)
 
 
-def previewed(fs: MemFS, r: ic.Request = IMPORT) -> pv.Answer:
+def previewed(fs: MemFS, r: pv.Request = IMPORT, mutator: str = ic.MUTATOR) -> pv.Answer:
     gen = pv.pb.read_published(fs, "/cache", "k1", FakeStore())
     assert gen is not None
     ports = memledger.preview_ports(fs, FakeStore(), lambda _: None)
-    return pv.run(ports, ROOT, gen.gen.number, ic.MUTATOR, r, WHERE, Job())
+    return pv.run(ports, ROOT, gen.gen.number, mutator, r, WHERE, Job())
 
 
 def planned(fs: MemFS) -> contract.Prepared:
@@ -200,3 +200,11 @@ def test_two_plans_of_one_import_are_saved_once() -> None:
     once = disk(fs)
     assert isinstance(save(fs, second, "two"), sv.Refused)
     assert disk(fs) == once
+
+
+def test_a_request_of_another_mutators_shape_is_refused() -> None:
+    fs = world()
+    for r, mutator in (({"drafts": []}, ic.MUTATOR), (IMPORT, "txn.add"), (IMPORT, "txn.batch")):
+        refused = previewed(fs, r, mutator).refused
+        assert refused is not None
+        assert (refused.step, refused.reason) == ("plan", "bad_request"), mutator

@@ -456,7 +456,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Metadata written:** import-key; txn-date; memo
 - **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of the anchor account ("Register anyway"); ValidationError on a draft dated outside the anchor account's `open` and `close`; ValidationError on a draft that does not balance
 - **Refused when:** identity: a draft whose line's own import-key element (`ofx`, `email`, `emailh`, `h`) is already in the ledger on its anchor account, or in an earlier draft of the request on that account, unless the user forced it (`~dup<n>`) (INV-14); a shared plain bank reference is no identity (ADR-0026, 2026-12-17); identity: a `~dup<n>` already taken on that account; user-choice: an open slot left empty (the draft is not complete)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale); FIX-L3-15 (legacy writes the `txn-date` date as text); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)
 - **Status:** decided
 - **Milestone:** M6
 - **ADRs:** ADR-0027; ADR-0026; ADR-0009

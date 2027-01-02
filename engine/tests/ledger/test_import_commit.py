@@ -213,6 +213,12 @@ def test_a_key_the_ledger_holds_among_others_is_refused(tmp_path: Path) -> None:
     refused(lg, "import_key_in_ledger", 0, draft(H1))
 
 
+def test_a_key_on_any_posting_of_an_entry_counts(tmp_path: Path) -> None:
+    """A hand edit may put the anchor posting last."""
+    old = f'2024-01-05 * "old"\n  {FOOD}  1.00 USD\n  {BANK}  -1.00 USD\n    import-key: "{H1}"\n'
+    refused(make(tmp_path, old), "import_key_in_ledger", 0, draft(H1))
+
+
 def test_a_key_forced_with_a_free_number_is_written_beside_the_plain_one(tmp_path: Path) -> None:
     lg = make(tmp_path, keyed(H1))
     assert f'import-key: "{H1}{DUP}"' in after(lg, draft(H1 + DUP))
@@ -315,9 +321,9 @@ def test_a_ledger_file_that_cannot_be_read_refuses(tmp_path: Path) -> None:
     """INV-22: it may hold any key, so it is never taken for holding none."""
     lg = make(tmp_path)
     lg.files[lg.path("latin.beancount")] = b'2024-01-05 * "caf\xe9"\n'
-    made = run(lg, draft())
-    assert isinstance(made, se.Refusal)
-    assert made.reason == "not_utf8"
+    for made in (ic.held(se.Snapshot(lg.files), {BANK}), run(lg, draft())):
+        assert isinstance(made, se.Refusal)
+        assert made.reason == "not_utf8"
 
 
 # ---- the draft itself -----------------------------------------------------------------------------------------------
@@ -565,7 +571,8 @@ def _corpus_case(case: str, tmp_path: Path) -> str:
     Beancount's own parse and loader."""
     case_dir = tmp_path / "case"
     shutil.copytree(CORPUS / case, case_dir, ignore=shutil.ignore_patterns("__pycache__"))
-    current = {str(p): p.read_bytes() for p in sorted(case_dir.rglob("*")) if p.is_file() and p.suffix in SUFFIXES}
+    suffixes = (*SUFFIXES, ".asc")
+    current = {str(p): p.read_bytes() for p in sorted(case_dir.rglob("*")) if p.is_file() and p.suffix in suffixes}
     root = str(case_dir / "main.beancount")
     current = {root: current.pop(root), **current}
     entries = [e for p, b in current.items() for e in parser.parse_string(b.decode(), p)[0]]
@@ -598,11 +605,12 @@ def _corpus_case(case: str, tmp_path: Path) -> str:
 
 
 def test_the_d1_corpus_takes_an_import_as_beancount_reads_it(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Every `load` case of the D1 write corpus; the outcomes are counted so a case cannot fall out unseen."""
+    """Every `load` case of the D1 write corpus; each is named, so none falls out unseen. `asc-plain` holds an
+    `.asc` file, which no producer reads (ADR-0059): every add to such a ledger is refused (`txn.add`'s too)."""
     outcomes: dict[str, str] = {}
     for case in LOAD_CASES:
         outcomes[case] = _corpus_case(case, tmp_path_factory.mktemp(case))
-    assert Counter(outcomes.values()) == {"added": len(LOAD_CASES)}, outcomes
+    assert outcomes == {**dict.fromkeys(LOAD_CASES, "added"), "asc-plain": "encrypted_file"}
 
 
 def test_the_request_is_a_value(tmp_path: Path) -> None:

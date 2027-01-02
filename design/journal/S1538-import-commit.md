@@ -60,3 +60,40 @@ The sidecar has no code for the three new reasons yet: until I8 adds them, they 
 - **Expected doc impact:** intent table (toml, generated md), capability notes, A-import B.3 and B.7, roadmap §1's lane row, the engine protocol schema, BL-0014's and BL-1173's notes, INV-14's "Enforced by".
 - **Neighbours:** every producer (the registry's property test); `data.undo` (undo, then commit again); `txn.batch` (still may not write `import-key`); the matcher's key forms (`app.domain.match`), whose frozen vectors the engine's reading of a legacy id must equal; the save and recovery with several files.
 - **Open questions:** none that block. One reading for the orchestrator: a shared plain bank reference is not refused (point 3 above), though the slice's text says "a draft whose import-key element is already in the ledger".
+
+## Decisions
+- **A shared plain bank reference is not refused** (agent, from ADR-0026's amendment of 2026-12-17, item 3, and ADR-0027's of that day; told to the orchestrator). Refusing it would block a reversal, which carries its payment's reference. No slice writes a reference yet, so nothing changes for a user today.
+- **The protocol number stays 7** (agent): see "The request". BL-1173's rest may still take 8.
+- **The core's value is written beside the wire's model** (agent): the engine's layer rule keeps pydantic out of the cores. `protocol.preview.import_request` carries each field over, and a test compares the two shapes.
+- **Keys are read from the snapshot's parses, not from the mirror** (agent): the plan is made from those bytes, they are parsed anyway for the `insert-entry` options, and the mirror would add a second state to compare.
+- **`txn_date` equal to `date`, and an empty `memo`, are refused, not dropped** (agent): ADR-0026 writes them only when they say something; dropping what the caller sent in silence would hide its mistake.
+- **`FIX-L3-15` added to the intent row's `oracle`** (agent): v0.3 writes the `txn-date` date as text. The class and its meaning exist; the run below shows it.
+- **v0.3 was run from the tag** (agent): this machine has no legacy worktree, so the tag `legacy-final` was unpacked into the session scratchpad with its own locked requirements (`FT_LEGACY_ROOT`), on generated copies only.
+- Privacy scan, 1 false positive: the SHA-256 vector of `F 1`, written as its whole element instead.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- **Base:** the producer and the wire's model do not exist on 01e36c91, so every new test fails there at import.
+- **Checks, each with its must-not-pass test** (`test_import_commit.py` unless named):
+
+| Check | Test |
+|---|---|
+| key on the account already, in any file, any posting, any place in the set | `test_a_line_the_ledger_holds_on_its_account_is_refused`, `test_a_key_on_any_posting_of_an_entry_counts`, `test_a_key_the_ledger_holds_among_others_is_refused` |
+| a v0.3 OFX id, only on its stated account | `test_a_line_v03_imported_is_refused_on_the_account_its_entry_states`; `test_a_v03_id_whose_line_is_not_stated_is_planned`, `test_a_v03_id_stated_for_an_account_the_entry_is_no_longer_on_is_planned` |
+| a taken `~dup<n>` | `test_a_number_already_taken_is_refused`, `test_a_taken_number_on_a_reference_is_refused` |
+| two drafts, one key, one account | `test_two_drafts_of_one_request_with_one_key_are_refused` |
+| not refused: another account, a shared reference, a plain key beside its numbered one | `test_the_same_key_on_another_account_is_planned`, `test_a_bank_reference_two_lines_share_is_planned`, `test_a_plain_key_is_not_its_numbered_one` |
+| a file that cannot be read | `test_a_ledger_file_that_cannot_be_read_refuses` |
+| an unfinished draft | `test_a_draft_that_is_not_complete_is_refused` |
+| the keys' shape | `test_keys_of_another_shape_are_refused` |
+| values Beancount reads otherwise | `test_a_value_beancount_would_read_otherwise_is_refused` |
+| the wire's shape, engine and schema alike | `test_import_commit_ops.py::test_a_request_of_another_shape_is_refused_by_the_engine_and_the_schema` |
+| the state read is the state saved | `test_import_commit_crash.py::test_an_edit_outside_that_adds_the_key_between_preview_and_apply_refuses_the_save`, `test_two_plans_of_one_import_are_saved_once` |
+| whole or nothing, never twice | `test_import_commit_crash.py::test_an_import_stopped_at_any_step_is_whole_or_not_there_and_never_twice` |
+| not promoted | `backend/tests/changes/test_import_commit_real_engine.py::test_on_a_real_ledger_an_import_is_refused_until_it_is_promoted` |
+
+- **Self-mutation:** 54 loosening mutants on the producer, the registry and the wire's reading. First run: 51 killed, 3 survived (an unreadable file skipped by `held`, only an entry's first posting read, a request of another mutator's shape). Each got a test; the three were run again and are killed.
+- **Every stop of a save:** two files; each step of the save ended by a crash and by an I/O error, and each state a power loss may leave after it: 655 states when written (12 with the import there, 643 without), every one whole or nothing after recovery, and the import then accepted exactly when it was not there.
+- **Population, the D1 write corpus:** its 17 `load` cases by name; 16 take an import, with Beancount's own loader agreeing on every new error; `asc-plain` is refused `encrypted_file`, as for every producer that adds.
+- **v0.3 oracle** (generated demo ledger; harness `import_append`): the harness's own 10 cases: 10 EXPECTED_DIVERGENCE. 20 cases whose entries are this producer's own text (`!`, `~dup2`, a reference, `txn-date`, `memo`, a tag, one or two drafts): 14 UNEXPLAINED, from two known v0.3 faults: `txn-date` written as text (FIX-L3-15, now in the row) and tags dropped (L4-06, which the harness has no class for: BL-1594, due before promotion). The same 20 without their tags: 20 EXPECTED_DIVERGENCE (I10, M28, FIX-L3-15), 0 UNEXPLAINED, the booked results equal.
+- **New regexes:** `_ELEMENT` and `_REF`, each one pass with no nested repeat.
+- **Stated limits:** transactions for one place stand by date, then text, not in the statement's order; an entry Beancount cannot read holds no key; a v0.3 id without its `source_account` is not seen by the engine; the sidecar answers the three new refusals with `WRITE_REFUSED_CHECK_FAILED {plan}` until I8.
