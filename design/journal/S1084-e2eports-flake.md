@@ -28,3 +28,13 @@
 - Self-mutation: not run (a test-only slice guarding no ledger data, finance result, real-data privacy or product security). The one mutant that matters, dropping `watch: null`, is the base run above.
 - Population: none claimed.
 - New regexes: `/^ft-ports watch: null$/m` over a server's output (anchored, no nesting; linear).
+
+## Verifier
+- Round 1, head 2a071665f: PASS, no findings (probes in the session scratchpad).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| none | - | - | - |
+
+## Retro
+- Build 45 min (most of it waiting for the load rule; load peaked at 84), fix 0 min, 1 verifier round, findings 0H/0M/0L. Cheaper gate: none; the must-not-pass case and the one-off repro together cost under a minute of machine time. Process checks: none fired.
