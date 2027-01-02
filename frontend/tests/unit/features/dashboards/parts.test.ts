@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DashboardRun } from '../../../../src/api/schemas'
 import {
+  MAX_VALUE,
   plainQuery,
   readChoices,
   sameQuery,
@@ -68,6 +69,15 @@ describe('[CAP-DASH-URL] the address', () => {
     expect(plainQuery({ tab: ['a', 'b'], year: null, x: '1' })).toEqual({ tab: 'a', x: '1' })
     expect(writeChoices(readChoices({ nope: '1', 'zz.b': '2', toString: '3' }, odd))).toEqual({})
   })
+})
+
+it('the longest value is the one a run takes', () => {
+  const file = fileURLToPath(new URL('../../../../../contracts/openapi.json', import.meta.url))
+  const { components } = JSON.parse(readFileSync(file, 'utf8')) as {
+    components: { schemas: { RunInput: { properties: { params: { additionalProperties: { anyOf: object[] } } } } } }
+  }
+  const [value] = components.schemas.RunInput.properties.params.additionalProperties.anyOf
+  expect(value).toMatchObject({ type: 'string', maxLength: MAX_VALUE })
 })
 
 describe('the recipe', () => {
@@ -146,11 +156,11 @@ describe('[CAP-DASH-PARAMS] the header', () => {
     expect(drawnParams(MONTHLY, new Map([['mode', 'b']]), told).map((p) => p.name)).toContain('only')
   })
 
-  it('a default no run has shown: today’s year and month from the run’s today; the currency without a code', () => {
+  it('a default no run has shown: today’s year and month from the run’s today; the currency not until it is said', () => {
     const first = (name: string) => choicesOf(param(MONTHLY, name), pinned, told)[0]
     expect(first('y')).toEqual({ value: null, label: 'Current year (2026)' })
     expect(first('m')).toEqual({ value: null, label: 'Current month (December)' })
-    expect(first('currency')).toEqual({ value: null, label: 'Default currency' })
+    expect(first('currency')).toBeUndefined()
   })
 
   it('a ledger with no default currency asks for one and offers no default', () => {
@@ -224,7 +234,7 @@ describe('[CAP-DASH-TABS] the kept tabs', () => {
     expect(ids(t)).toEqual(['b', 'c', 'a'])
     expect(ids(move(t, 'a', 0))).toEqual(['a', 'b', 'c'])
     expect(show(t, 'd', { x: '1' })).toMatchObject({ shown: 'd' })
-    expect(resumed(existing(t, (id) => id !== 'b'))?.id).toBe('c')
+    expect(resumed(existing(t, (tab) => tab.id !== 'b'))?.id).toBe('c')
   })
 })
 

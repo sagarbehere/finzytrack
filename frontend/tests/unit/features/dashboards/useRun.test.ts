@@ -13,10 +13,11 @@ import { createDashboardsServer, WS, YEAR_SUMMARY } from './server'
 it('the old answer is none at once when the question changes, and is back with its question', async () => {
   const server = createDashboardsServer([YEAR_SUMMARY])
   const year = ref('2026')
+  const day = ref('2026-12-14')
   let read: ReturnType<typeof useRun>['answer'] | null = null
   const host = {
     setup() {
-      read = useRun(WS, createLane(), () => ({ id: 'year-summary', params: { year: year.value } })).answer
+      read = useRun(WS, createLane(), day, () => ({ id: 'year-summary', params: { year: year.value } })).answer
       return () => null
     },
   }

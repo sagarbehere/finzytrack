@@ -65,7 +65,7 @@ const arrow = (name: string, action: KeyAction, by: 1 | -1) => ({
         v-if="drawn.length > 0 && today"
         role="group"
         aria-label="Choices for this dashboard"
-        class="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2"
+        class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-4 gap-y-2"
       >
         <template v-for="p in drawn" :key="p.name">
           <ParamControl

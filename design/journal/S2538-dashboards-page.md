@@ -11,13 +11,13 @@
 |---|---|---|
 | 1 | That a `POST` with `x-ft-writes: none` only reads (a stage and the quit's begin say `none` too) | A closed list of paths, held to `kind: "query"` in `contracts/operations.json` by a test |
 | 2 | Which run an answer belongs to, from what is on screen when it lands | The question it was asked with: each answer is kept under its own question's key, and only the shown question's is drawn (EP-33) |
-| 3 | The current year and month, from the browser's clock | The run's `today` and the value the run says its generator gave |
-| 4 | The default currency's code while another is chosen | Nothing: the list then says `Default currency` with no code, unless a run of this visit has said it (BL-2558) |
+| 3 | The current year and month, from the browser's clock | The run's `today` and the value the run says its generator gave. This computer's day only decides when to ask again (fix round 1) |
+| 4 | The default currency's code while another is chosen | A run asked without the choice says it (fix round 1); until then the list offers no default |
 | 5 | Which parameters are the period, and which is the Currency, from their names | The recipe's `period`, and `optionsFrom: "currencies"` |
 | 6 | Which card follows the header | The card's parameter says `inherits: true` and has the header parameter's name |
-| 7 | Which tab an address with no `tab` means | The tab last shown, kept with the tabs; else the first. An address that names a dashboard means that one |
+| 7 | Which tab an address with no `tab` means | The tab last shown, kept with the tabs; else the first. An address that names a dashboard means that one; where there is none of that name, a message says so and the first tab is shown |
 | 8 | What an address's other names mean | The recipe's declared parameters and cards; a name it does not declare is left out |
-| 9 | That a dashboard in the tabs still exists | `dashboards.list`, once it has answered |
+| 9 | That a dashboard in the tabs still exists | `dashboards.list`, once it has answered. A file without a readable id is a tab's by the file's name, which the list gave when the dashboard was last read (fix round 1) |
 
 - Goal: the person opens Dashboards, sees their dashboards as tabs, chooses a year, a month or a currency and steps them, by mouse or keyboard, and the address keeps every choice. One broken dashboard never takes the others down.
 - Vertical design: `B-dashboards-boards.md` Part A1 ("The dashboards page", Keyboard map), B.2, B.4, B.8 items 20, 21 and 23, B.9 BB1a; `B-dashboards-part2.md` A.0, which amends the Currency.
@@ -35,9 +35,9 @@
   - *EP-33, each wait on an answer*: the list (a tab is judged only once it answered); the recipe (the run waits for it); the run (one at a time for a tab; a new question ends the old one; an answer is drawn only for its own question); a rejected value (the address is corrected from the answer to that very address). No clock decides anything.
   - *Silent*: opening a dashboard writes nothing to the workspace.
 - **A workspace with no format 3 dashboard**: no dashboard ships yet (the seeds are BB4a and BB4b), so a new workspace lists none. The page then says `This workspace has no dashboards yet.` and offers Read again; no tab and no picker, since there is nothing to open. A 0.2 or 0.3 file in the folder is listed, opens as a tab and says why it cannot run, in the checker's words.
-- **Tabs in step across windows** (**[UX4-D19]**): the spec asks that a tab opened, closed or moved in one window shows in the other, through the `storage` event. Built: each window reads the tabs when the page opens and writes them at each change, and the last write stands. Following another window live needs a rule for the tab this window shows when the other closes it, and for two sets of parameters of one tab: that is reconciling two windows, which EP-34 refuses. Question to the owner, below.
+- **Tabs in step across windows** (**[UX4-D19]**): the spec asks that a tab opened, closed or moved in one window shows in the other, through the `storage` event. Built: each window reads the tabs when the page opens and writes them at each change, and the last write stands. Following another window live needs a rule for the tab this window shows when the other closes it, and for two sets of parameters of one tab: that is reconciling two windows, which EP-34 refuses. The owner agreed (2027-01-02, below).
 - Not here: the card, its grid, renderer, ⓘ and states (BB1b, BB2a and on): each card has its place, its title and one plain line. `All in <default currency> (converted)` (BC12b): not offered, BL-2557.
-- Open questions: **[UX4-D19]** (reported to the orchestrator).
+- Open questions: none (**[UX4-D19]** answered, below).
 
 ## Decisions
 - **One slice, three parts** (agent): the row held at its size, so part 1 did not land alone. Parts 2 and 3 are one commit after the shared parts': a page that runs dashboards without ending the old run was not worth a commit of its own.
@@ -53,7 +53,8 @@
 - **Part 2's order of the parameters** is taken from stated facts: a day, `years` and the period's first, `currencies` last.
 - **A press's error keeps the dashboard** (agent): the boundary takes what was thrown while drawing; an event handler's error goes to the app's own error path.
 
-## Question to the owner (reported to the orchestrator)
+## The owner's answer on the tabs
+- **"A"** (owner, 2027-01-02): each window has its own tabs. It replaces his pick of 2026-12-17. The question as asked:
 - **Tabs in step across windows** (**[UX4-D19]**, 2026-12-17: "Keep in sync (Recommended)"; EP-34, 2027-01-01, came after it). With two windows on one workspace, a tab opened in one does not show in the other until its Dashboards page opens again. Options, cheapest first: **A. Leave it out** (built; recommended): the app has one window, and nothing is lost but the order of some tabs. **B. The newest list replaces the other window's**, its shown tab and choices kept: about 20 lines, and a rule for a shown tab the other window closed. **C. Merge the two lists**: what EP-34 refuses.
 
 ## Golden changes
@@ -75,4 +76,36 @@
 - Self-mutation: 10 by hand in a copy, on the lane, the answer's key, the signal, a card's wait, the boundary, the cascade, the silent drop, the Year list's end, the rejected values and `postRead`'s guard. Two lived at first (the answer's key, a card's wait) and each got a test; none lives.
 - Population: the calls of the window that read through `POST`: one, `dashboards.run`. The other queries the contract serves as `POST` (`query.sql`, `dashboards.validate`, `transactions.of_targets`, `ai.provider.models`) keep `post`.
 - New regexes: `words.ts` (`{name}` in a template of the backend's own) and `FaultBoundary.vue` (Vue's own word): both without a nested repeat, on short texts that are not the user's.
-- Stated limits: the tabs across windows (above); `Default currency` without its code from a bookmark that names another (BL-2558); no converted value (BL-2557); a card's title shows its tokens as written, its own parameters that do not follow the header's have no control, and a card that throws takes its own dashboard's tab (all BB1b); while a dashboard's first run fails there are no choices to change, only Try again; a finger moves a tab from its menu, not by a drag.
+- Stated limits: no converted value (BL-2557); a card's title shows its tokens as written, its own parameters that do not follow the header's have no control, and a card that throws takes its own dashboard's tab (all BB1b); while a dashboard's first run fails there are no choices to change, only Try again; a finger moves a tab from its menu, not by a drag.
+
+## Verifier
+- Round 1 (Light), head 716a7cae: PASS WITH FINDINGS, 0 High, 5 Medium, 10 Low. Attacks: a walk of 400 random acts on held runs (never two in flight), faults in each of Vue's phases, both browsers by keyboard and at four widths, a bookmark of a dashboard that is not there, a garbled file, a day that ended, 15 mutants.
+
+`D` is `frontend/tests/unit/features/dashboards/`, `E` is `frontend/e2e/dashboards.spec.ts`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | An address of no dashboard was replaced with no word when the page opened with it, since the list had not answered. Said once the list judges it: `D/dashboardsPage.test.ts` "F1", `E`. |
+| F2 | Medium | e | Focus fell to the body after a card's own choice and after its chip's ×. Both give it to the card's ⋯ (`DialogShell` takes a `returnFocus`): the page test, `E` in both browsers. |
+| F3 | Medium | b | "Current year" came from any kept answer. A question now belongs to the day it is asked on (Decisions): "the calendar (F3)". |
+| F4 | Medium | e | A mistake in a file's JSON leaves it no id, so its tab went for good. The tab keeps the file's name and stays: "a file with a mistake in it (F4)", `E`. |
+| F5 | Medium | e | The names had 8 px at a 400 px window. They get a line of their own there, and the header's controls wrap: `E` measures the shown tab and every control at 400, 480, 600 and 700 px. |
+| F6 | Low | e | After a drag that sent no click, the next Enter on the tab was taken for it. A key's click never ends a drag: `pageTabsRich.test.ts`. |
+| F7 | Low | e | A fault stayed after Back to choices that draw well: "F7". |
+| F8 | Low | c | `pageTabs.test.ts` "plain tabs stay plain"; `D/faultBoundary.test.ts`, which asks Vue's shipped build for its words. |
+| F9 | Low | c | WebKit tells of a cancelled request before it tells of the new address. A cancelled `dashboards.run` is no failure, wherever; every other request and every other error text still is: `e2eHarness.test.ts`. |
+| F10 | Low | e | A value longer than the run takes refused the whole run. It leaves the address: "F10"; the length is held to the contract. |
+| F11 | Low | e | Shift+F10 inside a card opens its ⋯: the page test, `E`. |
+| F12 | Low | d | The spec's "first tab" for a dashboard that is not there, in the code and the Brief. |
+| F13 | Low | e | A default no run has said is asked for, or not offered: "F13". It closes BL-2558. |
+| F14 | Low | d | BB6's row brings `Each currency`, BB1b's the currency in a one-currency card's title. |
+| F15 | Low | d | `FaultBoundary`'s comment says where a press's error goes. The missing global handler has a row already, BL-1121, so none was filed. |
+
+## Decisions, fix round 1
+- **The day is part of the question** (agent; F3, EP-33). Each run's key holds the day it is asked on: this computer's, read when the page opens and again at each choice, each tab and each return to the window. On another day it is another question, so a kept answer cannot stand for today. What is *shown* comes from the answer's own `today`; where the run says another day than this computer, the question is asked once more as of the run's day. No timer: a page nobody touches over midnight goes on naming the year its figures are of.
+- **A missing default is asked for by the check of one card** (agent; F13): `check_only` runs the steps, so the whole dashboard's check would cost a second run of it. One run of one card, once a visit, and only when the address names another currency.
+- **A garbled file's words are the backend's** (agent; F4): the list says that it has no id it can read, not at which line the mistake is.
+
+## Hand-off, fix round 1
+- Checks and their tests: the table above.
+- No other mechanism was added. `DialogShell`'s `returnFocus`, `postReadQuery`'s `more` and `PageTabs`' narrow line are additive; every present test of theirs passes unchanged.

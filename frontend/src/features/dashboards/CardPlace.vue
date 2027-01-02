@@ -6,12 +6,14 @@
 // its own, for it alone, which starts once the dashboard's has answered and never ends it; what the dashboard's run
 // said of the card is then not shown.
 import { Ellipsis, X } from '@lucide/vue'
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
 
 import type { DashboardCard } from '../../api/schemas'
 import DialogShell from '../../components/app/DialogShell.vue'
 import { factsOf } from '../../components/app/errorFacts'
 import IconButton from '../../components/app/IconButton.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { pressIs } from '../../components/app/keyGroups'
 import RowMenu from '../../components/app/table/RowMenu.vue'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { useLoadingLook } from '../../components/app/useLoadingLook'
@@ -37,6 +39,8 @@ const props = defineProps<{
   own: ReadonlyMap<string, string>
   header: Told
 }>()
+/** The day the page asks its runs on. */
+const day = defineModel<string>('day', { required: true })
 const emit = defineEmits<{
   choose: [name: string, value: string | null]
   /** Own choices the card cannot take: they leave the address. */
@@ -44,7 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const overridden = computed(() => props.own.size > 0)
-const { query: run, answer } = useRun(props.ws, props.lane, () => {
+const { query: run, answer } = useRun(props.ws, props.lane, day, () => {
   if (!overridden.value || !props.answered || props.card.id === null) return null
   const plain = (values: ReadonlyMap<string, string>): Query => Object.fromEntries(values)
   return { id: props.dashboard, params: plain(props.given), card: { id: props.card.id, params: plain(props.own) } }
@@ -91,9 +95,21 @@ const { apple } = useTablePort()
 const id = useId()
 const menuOpen = ref(false)
 const menuAt = shallowRef<HTMLElement | null>(null)
+const dots = () => document.getElementById(`${id}-menu`)
 function openMenu(): void {
-  menuAt.value = document.getElementById(`${id}-menu`)
-  menuOpen.value = true
+  menuAt.value = dots()
+  menuOpen.value = menuAt.value !== null
+}
+/** Shift+F10 anywhere inside the card opens its ⋯ (conventions §5). */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || dots() === null || !pressIs(KEYS.tabs.menu, event, apple)) return
+  event.preventDefault()
+  openMenu()
+}
+/** The chip's ×: the chip goes, and focus to the card's ⋯, where the choice was made ([UX4-D12]). */
+function backToHeader(name: string): void {
+  emit('choose', name, null)
+  void nextTick(() => dots()?.focus())
 }
 const choosing = ref<string | null>(null)
 const items = computed(() =>
@@ -116,7 +132,12 @@ function pick(value: string): void {
 </script>
 
 <template>
-  <section :aria-labelledby="`${id}-title`" class="bg-card shadow-card flex flex-col gap-2 rounded-xl p-5">
+  <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: a key pressed on a control inside -->
+  <section
+    :aria-labelledby="`${id}-title`"
+    class="bg-card shadow-card flex flex-col gap-2 rounded-xl p-5"
+    @keydown="onKeydown"
+  >
     <div class="flex flex-wrap items-center gap-2">
       <h2 :id="`${id}-title`" class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ props.card.title }}</h2>
       <span
@@ -128,7 +149,7 @@ function pick(value: string): void {
           size="icon-sm"
           class="size-5 rounded-full"
           :label="`${c.param.label} ${c.text} on this card only: show the dashboard’s again`"
-          @click="emit('choose', c.param.name, null)"
+          @click="backToHeader(c.param.name)"
           ><X /></IconButton
       ></span>
       <IconButton
@@ -161,6 +182,7 @@ function pick(value: string): void {
     <DialogShell
       :open="chosen !== null"
       :title="`${chosen?.label ?? ''} for ${props.card.title}`"
+      :return-focus="dots"
       @update:open="choosing = null"
     >
       <ChoiceList

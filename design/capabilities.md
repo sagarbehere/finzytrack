@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 17, cut 32, deferred 26, partial 69, planned 228; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 18, cut 32, deferred 26, partial 68, planned 228; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -165,7 +165,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-DASH-TABS | Dashboard tabs: open, close, reorder (drag, Alt+←/→), persisted and synced across browser tabs… | change | partial | L-B | yes | none |
+| CAP-DASH-TABS | Dashboard tabs: open, close, reorder (drag, Alt+←/→), persisted and synced across browser tabs… | change | built | L-B | yes | none |
 | CAP-DASH-PICKER | Dashboard picker: add, "Added" badge, delete a user recipe (timestamped backup kept) | change | partial | L-B | yes | config |
 | CAP-DASH-URL | URL state `?tab=<id>&<param>=…` | change | partial | L-B | yes | none |
 | CAP-DASH-LOAD-ERRORS | Banners for recipe files that fail to load (invalid JSON, N validation errors) and for duplicate… | change | planned | L-B | yes | none |

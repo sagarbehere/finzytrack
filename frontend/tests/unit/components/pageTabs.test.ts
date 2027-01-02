@@ -353,3 +353,23 @@ describe('[L9.M-1] [CAP-UI-UNSAVED-GUARD] nested tabs', () => {
     expect(outer.value).toBe('b')
   })
 })
+
+describe('[S2538] plain tabs stay plain', () => {
+  it('take no Shift+F10 nor ⇧→, start no drag, and draw no ×, no ⋯ and no menu', async () => {
+    const { active, asked } = await mountTabs()
+    for (const k of ['F10', 'ArrowRight', 'ArrowLeft']) {
+      const e = new KeyboardEvent('keydown', { key: k, shiftKey: true, bubbles: true, cancelable: true })
+      tab('Prices').dispatchEvent(e)
+      expect(e.defaultPrevented, k).toBe(false)
+    }
+    const at = (clientX: number) => ({ clientX, pointerId: 1, button: 0, pointerType: 'mouse', bubbles: true })
+    tab('Prices').dispatchEvent(new PointerEvent('pointerdown', at(5)))
+    window.dispatchEvent(new PointerEvent('pointermove', at(500)))
+    await flushPromises()
+    expect(document.querySelector('[data-slot="ft-tab"].opacity-50')).toBeNull()
+    window.dispatchEvent(new PointerEvent('pointerup', at(500)))
+    await flushPromises()
+    expect(document.querySelectorAll('button:not([role="tab"]), [role="menu"]')).toHaveLength(0)
+    expect([active.value, asked]).toEqual(['prices', []])
+  })
+})

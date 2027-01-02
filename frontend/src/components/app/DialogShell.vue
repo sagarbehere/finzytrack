@@ -40,6 +40,9 @@ const props = defineProps<{
   startOnLast?: boolean
   /** Where focus starts (S0264), read when the dialog opens; null: the default (the first focusable element). */
   initialFocus?: () => HTMLElement | null
+  /** Where focus goes when it closes (S2538), for a dialog whose opener is gone by then (a menu's item); null: the
+   * opener. */
+  returnFocus?: () => HTMLElement | null
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
@@ -104,6 +107,13 @@ function openAutoFocus(event: Event): void {
   last.focus()
 }
 
+function closeAutoFocus(event: Event): void {
+  const to = props.returnFocus?.() ?? null
+  if (to === null) return
+  event.preventDefault()
+  to.focus()
+}
+
 function close(): void {
   void requestClose()
 }
@@ -123,6 +133,7 @@ function setOpen(value: boolean): void {
       v-bind="props.description ? {} : NO_DESCRIPTION"
       @interact-outside="keepOpenForToasts"
       @open-auto-focus="openAutoFocus"
+      @close-auto-focus="closeAutoFocus"
     >
       <PopupLayer>
         <DialogHeader>

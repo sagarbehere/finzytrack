@@ -15,7 +15,7 @@ import { useTablePort } from '../../components/app/table/tablePort'
 import { useQueryState } from '../../components/app/useQueryState'
 import { chooseForCard, chooseParams, readChoices, sameQuery, writeChoices, type Choices, type Query } from './address'
 import CardPlace from './CardPlace.vue'
-import { hear, NOTHING_TOLD, type Told } from './controls'
+import { defaultUnknown, hear, hearDefaults, NOTHING_TOLD, type Told } from './controls'
 import DashboardHeader from './DashboardHeader.vue'
 import { createLane } from './lane'
 import { titleOf, useRecipe, useRun, type OpenItem } from './reads'
@@ -23,6 +23,8 @@ import { readRecipe } from './recipe'
 import { firstError } from './words'
 
 const props = defineProps<{ ws: string; item: OpenItem; query: Query }>()
+/** The day the page asks its runs on. */
+const day = defineModel<string>('day', { required: true })
 const emit = defineEmits<{ choose: [query: Query, how: 'push' | 'replace'] }>()
 
 const file = useRecipe(props.ws, props.item.id)
@@ -34,7 +36,7 @@ const choices = computed((): Choices =>
 const given = computed(() => choices.value.params)
 
 const lane = createLane()
-const { query: run, answer } = useRun(props.ws, lane, () =>
+const { query: run, answer } = useRun(props.ws, lane, day, () =>
   recipe.value === null ? null : { id: props.item.id, params: Object.fromEntries(given.value) },
 )
 const runState = useQueryState(run)
@@ -46,6 +48,20 @@ watch(
   answer,
   (a) => {
     if (a !== null) told.value = hear(told.value, a, given.value)
+  },
+  { immediate: true },
+)
+// A default the address never let a run say (the Currency of a bookmark): asked for once, by the check of one card, so
+// the list offers it with its value, and not at all where the ledger has none.
+const { answer: defaults } = useRun(props.ws, lane, day, () => {
+  const one = recipe.value?.cards.find((c) => c.id !== null)?.id
+  const unknown = recipe.value?.params.some((p) => given.value.has(p.name) && defaultUnknown(p, told.value))
+  return answer.value !== null && unknown && one ? { id: props.item.id, params: {}, check: one } : null
+})
+watch(
+  defaults,
+  (a) => {
+    if (a !== null) told.value = hearDefaults(told.value, a)
   },
   { immediate: true },
 )
@@ -136,6 +152,7 @@ usePageKeys(
               <CardPlace
                 v-for="(c, i) in cards"
                 :key="`${c.card.id ?? ''}:${String(i)}`"
+                v-model:day="day"
                 :ws="props.ws"
                 :lane="lane"
                 :dashboard="props.item.id"

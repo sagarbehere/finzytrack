@@ -16,8 +16,8 @@ interface TabDrag {
   /** The tab being dragged and the place it would take, or null. */
   readonly dragging: Readonly<ShallowRef<{ readonly from: number; readonly to: number } | null>>
   start(event: PointerEvent, from: number): void
-  /** The click just sent ended a drag. */
-  endedByClick(): boolean
+  /** `click` ended a drag. One sent by a key or a screen reader (its `detail` is 0) never did. */
+  endedBy(click: MouseEvent): boolean
 }
 
 export function useTabDrag(tabs: () => readonly HTMLElement[], drop: (from: number, to: number) => void): TabDrag {
@@ -63,8 +63,8 @@ export function useTabDrag(tabs: () => readonly HTMLElement[], drop: (from: numb
   return {
     dragging,
     start,
-    endedByClick() {
-      const was = dragged
+    endedBy(click) {
+      const was = dragged && click.detail > 0
       dragged = false
       return was
     },

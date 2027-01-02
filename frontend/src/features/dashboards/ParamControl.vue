@@ -96,7 +96,7 @@ const numberBox = computed((): Record<string, unknown> => ({
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+  <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
     <template v-if="props.param.type === 'select'">
       <span :id="`${id}-label`" class="text-muted-foreground text-sm">{{ props.param.label }}</span>
       <PopoverRoot v-model:open="open">
@@ -106,7 +106,7 @@ const numberBox = computed((): Record<string, unknown> => ({
             variant="outline"
             aria-haspopup="dialog"
             :aria-labelledby="`${id}-label ${id}-text`"
-            class="h-auto min-h-9 max-w-full min-w-28 justify-between py-1 font-normal whitespace-normal"
+            class="h-auto min-h-9 max-w-full min-w-[min(7rem,100%)] justify-between py-1 font-normal whitespace-normal"
             v-bind="opens"
           >
             <span :id="`${id}-text`" class="min-w-0 text-left [overflow-wrap:anywhere]">{{ text }}</span>
@@ -144,7 +144,7 @@ const numberBox = computed((): Record<string, unknown> => ({
     />
     <template v-else-if="props.param.type === 'number'">
       <span :id="`${id}-label`" class="text-muted-foreground text-sm">{{ props.param.label }}</span>
-      <Input :id="id" :model-value="value ?? ''" class="bg-card w-28" v-bind="numberBox" />
+      <Input :id="id" :model-value="value ?? ''" class="bg-card w-28 max-w-full" v-bind="numberBox" />
     </template>
     <label v-else :for="id" class="flex items-center gap-2 text-sm">
       <Checkbox

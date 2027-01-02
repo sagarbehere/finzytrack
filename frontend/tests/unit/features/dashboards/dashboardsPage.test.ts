@@ -12,19 +12,24 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import { injectPageKeys } from '../../../../src/components/app/pageKeys'
+import { provideToday } from '../../../../src/components/app/filters/today'
 import { provideReadAgain } from '../../../../src/components/app/readAgain'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import type { CivilDate } from '../../../../src/domain/brands'
 import { DashboardsPage } from '../../../../src/features/dashboards'
 import { createDashboardsServer, MONTH_SUMMARY, TRAVEL, WS, YEAR_SUMMARY } from './server'
 
-/** The card whose drawing throws, by its title. */
-const fault = vi.hoisted(() => ({ title: '' }))
+/** This computer's day. */
+const clock = { day: '2026-12-14' }
+/** The card whose drawing throws, by its title; `in`: only for that year. */
+const fault = vi.hoisted(() => ({ title: '', in: null as string | null }))
 vi.mock('../../../../src/features/dashboards/CardPlace.vue', async (original) => {
   const actual = (await original<{ default: Component }>()).default
   return {
-    default: (attrs: { card: { title: string } }) => {
-      if (attrs.card.title === fault.title) throw new Error('drawing failed')
+    default: (attrs: { card: { title: string }; given: ReadonlyMap<string, string> }) => {
+      if (attrs.card.title === fault.title && (fault.in === null || attrs.given.get('year') === fault.in))
+        throw new Error('drawing failed')
       return h(actual, attrs)
     },
   }
@@ -37,6 +42,8 @@ afterEach(() => {
   localStorage.clear()
   document.body.innerHTML = ''
   fault.title = ''
+  fault.in = null
+  clock.day = '2026-12-14'
   vi.restoreAllMocks()
 })
 
@@ -76,6 +83,7 @@ async function page(server: Server, query = '', readAgain = vi.fn()) {
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
             installPlatform(app, { apple: false })
+            provideToday(app, () => clock.day as CivilDate)
           },
         },
         router,
@@ -138,7 +146,9 @@ const choose = async (name: string, value: string) => {
   await click(named(name))
   await click(option(value))
 }
-const asked = (s: Server) => s.runs.map((r) => ({ ...r.body.params, ...(r.body.widget_params ?? {}) }))
+/** What the figures were asked with (the check that only asks for the defaults is none of them). */
+const asked = (s: Server) =>
+  s.runs.filter((r) => !r.body.check_only).map((r) => ({ ...r.body.params, ...(r.body.widget_params ?? {}) }))
 const cardText = (title: string) => text(all('section').find((s) => text(s.querySelector('h2')) === title))
 
 describe('[CAP-DASH-TABS] the tabs', () => {
@@ -167,13 +177,23 @@ describe('[CAP-DASH-TABS] the tabs', () => {
     expect(p.query()).toEqual({ tab: 'month-summary', month: '3' })
   })
 
-  it('a link to a dashboard that is not open opens it; one that is not there says so and shows the tab it had', async () => {
+  it('a link to a dashboard that is not open opens it; one that is not there says so and shows the first tab', async () => {
     const p = await page(both(), '?tab=travel')
     expect(tabs().map(text)).toEqual(['Year Summary', 'Month Summary', 'Travel'])
     await p.router.push(`/w/${WS}/dashboards?tab=gone`)
     await settle()
     expect(toastEntries.value.map((t) => t.title)).toEqual(['There is no dashboard "gone" in this workspace.'])
-    expect([shownTab(), p.query()]).toEqual(['Travel', { tab: 'travel' }])
+    expect([shownTab(), p.query()]).toEqual(['Year Summary', { tab: 'year-summary' }])
+  })
+
+  it('F1: so does an address the page is opened with, and it shows the first tab', async () => {
+    await page(both(), '?tab=month-summary')
+    mounted.splice(0).forEach((w) => {
+      w.unmount()
+    })
+    const p = await page(both(), '?tab=gone')
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['There is no dashboard "gone" in this workspace.'])
+    expect(p.query()).toEqual({ tab: 'year-summary' })
   })
 
   it('a tab whose dashboard has gone is dropped with no message', async () => {
@@ -204,6 +224,88 @@ describe('[CAP-DASH-TABS] the tabs', () => {
     const p = await page(both())
     await click(named('Read again'))
     expect(p.readAgain).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a file with a mistake in it (F4)', () => {
+  it('keeps its tab and its choices, says why, and is the dashboard again once mended', async () => {
+    const server = both()
+    const p = await page(server, '?tab=year-summary&year=2025')
+    server.garble('year-summary')
+    await p.reread()
+    expect(tabs().map(text)).toEqual(['Year Summary', 'Month Summary'])
+    expect([h1(), p.query()]).toEqual(['Year Summary', { tab: 'year-summary', year: '2025' }])
+    expect(text(document.querySelector('[role="tabpanel"]'))).toContain(
+      'This file has no id Finzytrack can read, so it is not shown. Correct dashboards/year-summary.json',
+    )
+    expect(toastEntries.value).toEqual([])
+    // the window closed and opened again meanwhile
+    mounted.splice(0).forEach((w) => {
+      w.unmount()
+    })
+    const again = await page(server)
+    expect([shownTab(), again.query()]).toEqual(['Year Summary', { tab: 'year-summary', year: '2025' }])
+    server.garble('year-summary', false)
+    await again.reread()
+    expect(text(named('Year'))).toBe('2025')
+    expect(cardText('Total Income')).toContain('Ready.')
+  })
+
+  it('a dashboard whose file is gone loses its tab, whatever other file cannot be read', async () => {
+    const server = both()
+    const p = await page(server)
+    server.garble('travel')
+    server.setDocuments([MONTH_SUMMARY])
+    await p.reread()
+    expect(tabs().map(text)).toEqual(['Month Summary'])
+  })
+})
+
+describe('the calendar (F3)', () => {
+  const years = async () => {
+    await click(named('Year'))
+    const shown = options().map(text)[0]
+    await press(document.activeElement, 'Escape')
+    return shown
+  }
+
+  it.each(['focus', 'choice'])(
+    'a year that ended while the window stayed open: a %s asks again, and the run names the year',
+    async (act) => {
+      const server = both()
+      const p = await page(server)
+      clock.day = '2027-01-01'
+      server.setToday('2027-01-01')
+      await settle()
+      expect(text(named('Year'))).toBe('Current year (2026)') // nobody asked, and no clock does
+      if (act === 'focus') {
+        window.dispatchEvent(new Event('focus'))
+        await settle()
+      } else {
+        await choose('Year', '2025')
+        expect(await years()).toBe('Current year (2027)')
+        await choose('Year', 'Current year')
+      }
+      expect([text(named('Year')), p.query()]).toEqual(['Current year (2027)', { tab: 'year-summary' }])
+      expect(asked(server).filter((a) => !('year' in a))).toHaveLength(2)
+      await click(named('Previous year'))
+      expect(p.query()).toEqual({ tab: 'year-summary', year: '2026' })
+    },
+  )
+
+  it('the same day again asks nothing; where the run says another day than this computer, the run is right', async () => {
+    const server = both()
+    await page(server)
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    expect(server.runs).toHaveLength(1)
+    mounted.splice(0).forEach((w) => {
+      w.unmount()
+    })
+    clock.day = '2027-01-01'
+    await page(server)
+    expect(text(named('Year'))).toBe('Current year (2026)')
+    expect(server.runs).toHaveLength(3)
   })
 })
 
@@ -324,6 +426,26 @@ describe('[CAP-DASH-PARAMS] the parameters', () => {
     expect(text(named('Year'))).toBe('Current year (2026)')
   })
 
+  it('F10: a value longer than a run takes leaves the address, and the run is not refused', async () => {
+    const p = await page(both(), `?tab=year-summary&year=${'9'.repeat(1001)}`)
+    expect(p.query()).toEqual({ tab: 'year-summary' })
+    expect(asked(p.server)).toEqual([{}])
+  })
+
+  it('F13: a default no run has said is asked for: with its code, or not offered where the ledger has none', async () => {
+    const server = both()
+    await page(server, '?tab=year-summary&currency=INR')
+    await click(named('Currency'))
+    expect(options().map(text)).toEqual(['Default currency (USD)', 'USD', 'INR'])
+    mounted.splice(0).forEach((w) => {
+      w.unmount()
+    })
+    server.setCurrency(null)
+    await page(server, '?tab=year-summary&currency=INR')
+    await click(named('Currency'))
+    expect(options().map(text)).toEqual(['USD', 'INR'])
+  })
+
   it('BL-2557: offers no converted value', async () => {
     await page(both())
     await click(named('Currency'))
@@ -343,8 +465,13 @@ describe('[CAP-DASH-MULTICURRENCY] [UX4-D5] a card’s own currency', () => {
       widget_params: { pivot: { currency: 'INR' } },
     })
     expect(cardText('Pivot')).toContain('INR')
+    expect(document.activeElement).toBe(named('Menu for Pivot'))
     expect(cardText('Monthly bars')).not.toContain('INR')
     await click(named('Currency INR on this card only'))
+    expect(document.activeElement).toBe(named('Menu for Pivot'))
+    await press(named('Menu for Pivot'), 'F10', { shiftKey: true })
+    expect(all('[role="menuitem"]').map(text)).toEqual(['Currency…'])
+    await press(document.activeElement, 'Escape')
     expect(p.query()).toEqual({ tab: 'year-summary' })
     await p.router.push(`/w/${WS}/dashboards?tab=year-summary&pivot.currency=INR`)
     await settle()
@@ -478,6 +605,18 @@ describe('a dashboard that throws while it is drawn', () => {
     expect(cardText('Expense Treemap')).toContain('Ready.')
     await click(named('Open a dashboard'))
     expect(options().length).toBe(3)
+  })
+
+  it('F7: Back to choices that draw well draws them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.assign(fault, { title: 'Pivot', in: '2025' })
+    const p = await page(both())
+    await choose('Year', '2025')
+    expect(panel()).toContain(SAYS)
+    p.router.back()
+    await settle()
+    expect(panel()).not.toContain(SAYS)
+    expect(cardText('Pivot')).toContain('Ready.')
   })
 
   it('on a later change, its tabs still there; Try again draws it once it can be drawn', async () => {

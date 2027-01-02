@@ -227,14 +227,16 @@ export function readAnswerQuery<P extends ReadPath>(
 }
 
 /** A read served as `POST` as Vue Query options (S2538): its key is its operation's own, from what it asks, and its
- * request takes the signal, so a read nobody wants any more closes its request. */
+ * request takes the signal, so a read nobody wants any more closes its request. `more`: what else the page tells its
+ * questions apart by, at the key's end (the day a dashboard is asked on). */
 export function postReadQuery<P extends PostReadPath>(
   api: Api,
   path: P,
   params: PostReadParams<P>,
   body: PostReadBody<P>,
+  more: QueryKey = [],
 ): { queryKey: QueryKey; queryFn: (context: { signal: AbortSignal }) => Promise<PostReadData<P>> } {
-  const key = postReadKey(path, params, body)
+  const key = [...postReadKey(path, params, body), ...more]
   return {
     queryKey: key,
     queryFn: async ({ signal }) => (await api.postRead(path, params, body, signal, key)).data,

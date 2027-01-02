@@ -183,11 +183,12 @@ export const KEYS = {
     /** S2007 (A-accounts UI1c): the details panel, open or close; focus stays on the row (board 11's words). */
     details: act('accounts.details', 'Details panel', 'page', 'accounts', [alt('o')]),
   },
-  /** A tab list whose tabs move and have a menu (`PageTabs.vue`; S2538, B-boards B.8 item 20), on a focused tab. */
+  /** A tab list whose tabs move and have a menu (`PageTabs.vue`; S2538, B-boards B.8 item 20), on a focused tab; a
+   * dashboard's card opens its own menu with the same key (`features/dashboards/CardPlace.vue`). */
   tabs: {
     move_left: act('tabs.move_left', 'Move the tab left', 'tablist', 'tabs', [shift('ArrowLeft')]),
     move_right: act('tabs.move_right', 'Move the tab right', 'tablist', 'tabs', [shift('ArrowRight')]),
-    menu: act('tabs.menu', 'Open the tab’s menu', 'tablist', 'tabs', [shift('F10')]),
+    menu: act('tabs.menu', 'Open the tab’s or the card’s menu', 'tablist', 'tabs', [shift('F10')]),
   },
   /** The dashboards page (`features/dashboards/`; S2538, B-boards "Keyboard map"): a month, or a year where the
    * dashboard has no month. */

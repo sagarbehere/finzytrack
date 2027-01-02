@@ -8,9 +8,11 @@
 // - **Focus** ([UX4-D12]): a dashboard opened from the picker, its tab; a closed one, the tab shown now, else "Open a
 //   dashboard…"; a choice keeps focus on its control.
 import { Plus, RotateCw } from '@lucide/vue'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useToday } from '../../components/app/filters/today'
 import IconButton from '../../components/app/IconButton.vue'
 import { KEYS } from '../../components/app/keyActions'
 import { keysText } from '../../components/app/keyGroups'
@@ -20,6 +22,7 @@ import { useReadAgain } from '../../components/app/readAgain'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { useQueryState } from '../../components/app/useQueryState'
 import { Button } from '../../components/ui/button'
+import BrokenFile from './BrokenFile.vue'
 import DashboardPicker from './DashboardPicker.vue'
 import DashboardView from './DashboardView.vue'
 import FaultBoundary from './FaultBoundary.vue'
@@ -30,14 +33,31 @@ const ws = String(useRoute().params['ws'] ?? '')
 const list = useDashboards(() => ws)
 const state = useQueryState(list)
 const items = computed(() => (list.data.value === undefined ? undefined : openItems(list.data.value.dashboards)))
-const at = useTabs(ws, () => items.value)
+const at = useTabs(ws, () => list.data.value?.dashboards)
 const { tabs, shown } = at
 const labels = computed(() =>
   tabs.value.open.flatMap((t) => {
     const item = items.value?.find((i) => i.id === t.id)
-    return item === undefined ? [] : [{ id: t.id, label: titleOf(item) }]
+    return [{ id: t.id, label: item === undefined ? (t.file?.title ?? t.id) : titleOf(item) }]
   }),
 )
+/** The shown dashboard's file, when it cannot be shown now. */
+const broken = computed(() => (shown.value === null ? null : at.brokenFile(shown.value)))
+/** The day the page asks its runs on. It is read again at each choice, each tab and each return to the window, so a day
+ * that ended meanwhile is asked anew then (no timer: a page nobody touches keeps the day it names, EP-33). */
+const today = useToday()
+const day = shallowRef<string>(today())
+/** This computer's day when it was last read: a run that said another one is not asked to say it twice. */
+let followed = day.value
+function followToday(): void {
+  const now = today()
+  if (document.visibilityState === 'hidden' || now <= followed) return
+  followed = now
+  day.value = now
+}
+watch(shown, followToday)
+useEventListener(window, 'focus', followToday)
+useEventListener(document, 'visibilitychange', followToday)
 const shownItem = computed(() => items.value?.find((i) => i.id === shown.value?.id) ?? null)
 
 const readAgain = useReadAgain()
@@ -57,7 +77,7 @@ async function focusShown(): Promise<void> {
 // dashboard's.
 const root = useTemplateRef<HTMLElement>('root')
 const heading = useTemplateRef<HTMLElement>('heading')
-watch(shownItem, () => {
+watch(shown, () => {
   if (heading.value !== null && document.activeElement === heading.value)
     void nextTick(() => root.value?.querySelector<HTMLElement>('h1')?.focus())
 })
@@ -75,7 +95,7 @@ async function onClose(id: string): Promise<void> {
 <template>
   <div ref="root" class="flex min-h-0 flex-1 flex-col gap-4">
     <PageTabs
-      v-if="shown && shownItem"
+      v-if="shown && (shownItem || broken)"
       ref="tabList"
       label="Dashboards"
       closable
@@ -98,9 +118,10 @@ async function onClose(id: string): Promise<void> {
           ><RotateCw
         /></IconButton>
       </template>
-      <FaultBoundary :key="shown.id">
-        <DashboardView :ws="ws" :item="shownItem" :query="shown.query" @choose="at.choose" />
+      <FaultBoundary v-if="shownItem" :key="shown.id" :of="[shown.query, shownItem]">
+        <DashboardView v-model:day="day" :ws="ws" :item="shownItem" :query="shown.query" @choose="at.choose" />
       </FaultBoundary>
+      <BrokenFile v-else-if="broken" :title="shown.file?.title ?? shown.id" :file="broken" />
     </PageTabs>
     <template v-else>
       <h1 ref="heading" tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">

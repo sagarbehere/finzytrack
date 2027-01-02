@@ -111,7 +111,10 @@ function onKeydown(event: KeyboardEvent, from: number): void {
 
 // The type gate takes no keydown listener on a vendored component, so it is bound as an attribute object (Vue passes
 // it to the trigger's button).
-const keys = (i: number) => ({
+const keys = (i: number, id: string) => ({
+  onClick: (event: MouseEvent) => {
+    press(event, id)
+  },
   onKeydown: (event: KeyboardEvent) => {
     onKeydown(event, i)
   },
@@ -146,8 +149,8 @@ const dragging = drag.dragging
 function onPointerdown(event: PointerEvent, from: number): void {
   if (props.movable) drag.start(event, from)
 }
-function press(id: string): void {
-  if (!drag.endedByClick()) void ask(id)
+function press(event: MouseEvent, id: string): void {
+  if (!drag.endedBy(event)) void ask(id)
 }
 
 const menuOpen = ref(false)
@@ -204,7 +207,9 @@ defineExpose({
 const LIST = 'h-auto w-full justify-start gap-5 rounded-none border-b border-border bg-transparent p-0'
 /** A list that scrolls inside itself: the line is the row's around it, and the padding keeps the focus ring whole. */
 const SCROLLING =
-  '-mb-px h-auto w-auto min-w-0 justify-start gap-3 overflow-x-auto overflow-y-hidden rounded-none bg-transparent px-1 pt-1 pb-0'
+  '-mb-px h-auto w-auto min-w-0 justify-start gap-3 overflow-x-auto overflow-y-hidden rounded-none @max-3xs:basis-full bg-transparent px-1 pt-1 pb-0'
+/** Where the window leaves no room for the names beside "+", ↻ and ⋯, the names have a line of their own. */
+const ROW = 'border-border flex items-center gap-1 border-b @max-3xs:flex-wrap'
 /** A tab with a × has its line under both (board 1). */
 const RICH_TAB = 'gap-1 border-b-2 pr-0.5'
 const TRIGGER =
@@ -216,55 +221,63 @@ const TRIGGER =
 
 <template>
   <Tabs :model-value="active" activation-mode="manual" class="gap-4">
-    <div ref="row" :class="rich ? 'flex items-center gap-1 border-b border-border' : 'contents'">
-      <TabsList :id="listId" :class="rich ? SCROLLING : LIST" v-bind="props.label ? { 'aria-label': props.label } : {}">
-        <span
-          v-for="(tab, i) in props.tabs"
-          :key="tab.id"
-          role="presentation"
-          data-slot="ft-tab"
-          class="relative flex flex-none items-center"
-          :class="[
-            rich ? RICH_TAB : '-mb-px',
-            rich && tab.id === active ? 'border-primary' : 'border-transparent',
-            dragging?.from === i ? 'opacity-50' : '',
-            dragging !== null && dragging.to === i && dragging.from !== i
-              ? dragging.to < dragging.from
-                ? 'border-primary border-l-2'
-                : 'border-primary border-r-2'
-              : '',
-          ]"
-          @pointerdown="onPointerdown($event, i)"
+    <div :class="rich ? '@container' : 'contents'">
+      <div ref="row" :class="rich ? ROW : 'contents'">
+        <TabsList
+          :id="listId"
+          :class="rich ? SCROLLING : LIST"
+          v-bind="props.label ? { 'aria-label': props.label } : {}"
         >
-          <TabsTrigger
-            :value="tab.id"
-            :class="[TRIGGER, rich ? '!border-transparent' : '']"
-            v-bind="keys(i)"
-            @click="press(tab.id)"
-            >{{ tab.label }}</TabsTrigger
+          <span
+            v-for="(tab, i) in props.tabs"
+            :key="tab.id"
+            role="presentation"
+            data-slot="ft-tab"
+            class="relative flex max-w-full flex-none items-center"
+            :class="[
+              rich ? RICH_TAB : '-mb-px',
+              rich && tab.id === active ? 'border-primary' : 'border-transparent',
+              dragging?.from === i ? 'opacity-50' : '',
+              dragging !== null && dragging.to === i && dragging.from !== i
+                ? dragging.to < dragging.from
+                  ? 'border-primary border-l-2'
+                  : 'border-primary border-r-2'
+                : '',
+            ]"
+            @pointerdown="onPointerdown($event, i)"
           >
-          <button
-            v-if="props.closable"
-            type="button"
-            tabindex="-1"
-            aria-hidden="true"
-            class="text-muted-foreground hover:text-foreground hover:bg-muted rounded p-0.5"
-            @pointerdown.stop
-            @mousedown.prevent
-            @click="void close(tab.id)"
-          >
-            <X class="size-3.5" />
-          </button>
-        </span>
-      </TabsList>
-      <slot name="after" />
-      <template v-if="rich">
-        <span class="ml-auto" />
-        <slot name="actions" />
-        <IconButton :id="`${listId}-menu`" size="icon-sm" :label="`Menu for ${labelOf(active)}`" @click="pressDots">
-          <Ellipsis />
-        </IconButton>
-      </template>
+            <TabsTrigger
+              :value="tab.id"
+              :class="[
+                TRIGGER,
+                rich ? '!border-transparent min-w-0 text-left whitespace-normal [overflow-wrap:anywhere]' : '',
+              ]"
+              v-bind="keys(i, tab.id)"
+              >{{ tab.label }}</TabsTrigger
+            >
+            <button
+              v-if="props.closable"
+              type="button"
+              tabindex="-1"
+              aria-hidden="true"
+              class="text-muted-foreground hover:text-foreground hover:bg-muted rounded p-0.5"
+              @pointerdown.stop
+              @mousedown.prevent
+              @click="void close(tab.id)"
+            >
+              <X class="size-3.5" />
+            </button>
+          </span>
+        </TabsList>
+        <slot name="after" />
+        <template v-if="rich">
+          <span class="ml-auto" />
+          <slot name="actions" />
+          <IconButton :id="`${listId}-menu`" size="icon-sm" :label="`Menu for ${labelOf(active)}`" @click="pressDots">
+            <Ellipsis />
+          </IconButton>
+        </template>
+      </div>
     </div>
     <RowMenu
       v-if="rich"

@@ -9,6 +9,7 @@ import type { Recipe, RecipeParam } from './recipe'
 interface Default {
   readonly value: string | null
   readonly label: string | null
+  readonly generator: string | null
 }
 
 /** What the runs of this visit have said of the dashboard's parameters. */
@@ -27,9 +28,47 @@ export function hear(told: Told, answer: DashboardRun, given: ReadonlyMap<string
   const defaults = new Map(told.defaults)
   for (const p of answer.params)
     if (!given.has(p.name) || p.rejected)
-      defaults.set(p.name, { value: written(p.value), label: p.generated?.label ?? null })
+      defaults.set(p.name, {
+        value: written(p.value),
+        label: p.generated?.label ?? null,
+        generator: p.generated?.gen ?? null,
+      })
   return { last: answer, defaults }
 }
+
+/** `told` with the defaults of `answer`, to a question that gave no value at all; what is shown stays. */
+export const hearDefaults = (told: Told, answer: DashboardRun): Told => ({
+  last: told.last,
+  defaults: hear(told, answer, new Map()).defaults,
+})
+
+/** A day's year and month, as `2026` and `12`. */
+function partsOf(day: string): { readonly year: number; readonly month: number } {
+  return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) }
+}
+
+/** What today makes of a generator, by the newest answer's day; null for one that is no matter of the calendar. */
+function byToday(generator: string | null, told: Told): string | null {
+  if (told.last === null) return null
+  const today = partsOf(told.last.today)
+  if (generator === 'currentYear') return String(today.year)
+  return generator === 'currentMonth' ? String(today.month) : null
+}
+
+function defaultOf(name: string, told: Told): Default | undefined {
+  const known = told.defaults.get(name)
+  if (known === undefined) return undefined
+  const value = byToday(known.generator, told)
+  return value === null ? known : { ...known, value }
+}
+
+/** Whether `param`'s default has to be asked for: another value was chosen from the start, and today does not say. */
+export const defaultUnknown = (param: RecipeParam, told: Told): boolean =>
+  param.type === 'select' &&
+  param.generator !== null &&
+  told.last !== null &&
+  !told.defaults.has(param.name) &&
+  byToday(param.generator, told) === null
 
 export interface Choice {
   /** The value it writes in the address; null: none, so the default is followed again. */
@@ -42,7 +81,6 @@ export interface Choice {
 const WORDS: Readonly<Record<string, string>> = {
   currentYear: 'Current year',
   currentMonth: 'Current month',
-  defaultCurrency: 'Default currency',
 }
 export const GENERATOR_WORDS = WORDS
 const CHOOSE = 'Choose…'
@@ -61,30 +99,20 @@ export const listedFor = (run: DashboardRun | null, card: string | null, name: s
   listIn(run, run?.widgets.find((w) => w.id === card)?.params ?? [], name) ?? []
 
 export const valueOf = (name: string, given: ReadonlyMap<string, string>, told: Told): string | null =>
-  given.get(name) ?? told.defaults.get(name)?.value ?? null
+  given.get(name) ?? defaultOf(name, told)?.value ?? null
 
 const labelOf = (name: string, value: string, told: Told): string =>
   listed(name, told)?.find((c) => c.value === value)?.label ?? value
 
-/** A day's year and month, as `2026` and `12`. */
-function partsOf(day: string): { readonly year: number; readonly month: number } {
-  return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) }
-}
-
-/** The default's line in the list: `Current year (2026)`; null when the parameter has no generator, or the ledger
- * gives it no value. */
+/** The default's line in the list: `Current year (2026)`; null when the parameter has no generator, when the ledger
+ * gives it no value (no default currency), and while no run has said it. */
 function defaultChoice(param: RecipeParam, told: Told): Choice | null {
   if (param.generator === null) return null
-  const words = (Object.hasOwn(WORDS, param.generator) ? WORDS[param.generator] : undefined) ?? 'Default'
-  const known = told.defaults.get(param.name)
-  if (known !== undefined) {
-    if (known.value === null) return null
-    return { value: null, label: `${known.label ?? words} (${labelOf(param.name, known.value, told)})` }
-  }
-  if (told.last === null) return { value: null, label: words }
-  const today = partsOf(told.last.today)
-  const now = param.generator === 'currentYear' ? today.year : param.generator === 'currentMonth' ? today.month : null
-  return { value: null, label: now === null ? words : `${words} (${labelOf(param.name, String(now), told)})` }
+  const known = defaultOf(param.name, told)
+  const value = known === undefined ? byToday(param.generator, told) : known.value
+  if (value === null) return null
+  const words = Object.hasOwn(WORDS, param.generator) ? WORDS[param.generator] : undefined
+  return { value: null, label: `${known?.label ?? words ?? 'Default'} (${labelOf(param.name, value, told)})` }
 }
 
 /** What a choice's closed control says. */
@@ -93,7 +121,7 @@ export function shownText(param: RecipeParam, given: ReadonlyMap<string, string>
   if (chosen !== undefined) return labelOf(param.name, chosen, told)
   const fallback = defaultChoice(param, told)
   if (fallback !== null) return fallback.label
-  const value = told.defaults.get(param.name)?.value
+  const value = defaultOf(param.name, told)?.value
   if (value === undefined) return told.last === null ? '' : CHOOSE
   return value === null ? CHOOSE : labelOf(param.name, value, told)
 }

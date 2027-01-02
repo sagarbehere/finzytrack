@@ -263,7 +263,11 @@ describe('S0279: a read the app ended because its page was left', () => {
   it('S2538: nor is a dashboard’s run, a POST that only reads; any other POST is one', () => {
     const run = `${preview}/api/w/demo/ops/dashboards.run`
     expect(failureProblem({ ...base, method: 'POST', url: run }, ours)).toBeNull()
-    expect(failureProblem({ ...base, method: 'POST', url: run, pageAtFailure: start }, ours)).not.toBeNull()
+    // WebKit tells of the cancel before it tells of the new URL (fix round 1, F9)
+    expect(failureProblem({ ...base, method: 'POST', url: run, pageAtFailure: start }, ours)).toBeNull()
+    for (const errorText of ['net::ERR_FAILED', 'Load request failed', ''])
+      expect(failureProblem({ ...base, method: 'POST', url: run, errorText }, ours)).not.toBeNull()
+    expect(failureProblem({ ...base, method: 'PUT', url: run }, ours)).not.toBeNull()
     for (const op of ['changes.apply', 'transactions.drafts.stage', 'x.dashboards.run'])
       expect(failureProblem({ ...base, method: 'POST', url: `${preview}/api/w/demo/ops/${op}` }, ours)).not.toBeNull()
   })

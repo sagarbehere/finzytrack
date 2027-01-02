@@ -118,9 +118,21 @@ describe('closable, movable tabs', () => {
     await drag(290, 'pointerup', 'touch')
     expect(asked).toEqual([])
     await drag(290, 'pointerup')
-    tab('One').click() // the click a browser sends after the drag
+    // the click a browser sends after the drag is none; a key's press (no `detail`) is one, whichever comes first (F6)
+    await drag(10, 'pointerup')
+    tab('One').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
     await flushPromises()
-    expect([asked, active.value]).toEqual([[['move', 'one', 2]], 'two'])
+    expect([asked, active.value]).toEqual([
+      [
+        ['move', 'one', 2],
+        ['move', 'one', 0],
+      ],
+      'two',
+    ])
+    await drag(290, 'pointerup')
+    tab('One').click()
+    await flushPromises()
+    expect(active.value).toBe('one')
   })
 
   it('a dragged tab passes each tab whose middle the pointer passed', () => {

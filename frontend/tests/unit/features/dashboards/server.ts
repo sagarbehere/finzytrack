@@ -65,16 +65,20 @@ const LISTS = [
   { options: ['USD', 'INR'].map((c) => ({ value: c, label: c })), cut: false },
 ]
 const NAMES = ['year', 'month', 'currency']
-const DEFAULTS: Readonly<Record<string, { value: string | number; label: string }>> = {
-  year: { value: 2026, label: 'Current year' },
-  month: { value: 12, label: 'Current month' },
-  currency: { value: 'USD', label: 'Default currency' },
-}
+const defaultsOn = (
+  today: string,
+  currency: string | null,
+): Readonly<Record<string, { value: string | number; label: string }>> => ({
+  year: { value: Number(today.slice(0, 4)), label: 'Current year' },
+  month: { value: Number(today.slice(5, 7)), label: 'Current month' },
+  ...(currency === null ? {} : { currency: { value: currency, label: 'Default currency' } }),
+})
 
 interface RunBody {
   readonly id: string
   readonly params: Readonly<Record<string, string>>
   readonly widgets?: readonly string[]
+  readonly check_only?: boolean
   readonly widget_params?: Readonly<Record<string, Readonly<Record<string, string>>>>
 }
 interface SeenRun {
@@ -100,6 +104,10 @@ export function createDashboardsServer(documents: readonly Json[]) {
   let ignoresAbort = false
   let failures = 0
   let docs = documents
+  let today = '2026-12-14'
+  let currency: string | null = 'USD'
+  /** Files of the folder the list cannot show, as it gives them: by their names alone. */
+  const unread = new Set<string>()
 
   const item = (d: Json) => ({
     id: d['id'],
@@ -139,13 +147,16 @@ export function createDashboardsServer(documents: readonly Json[]) {
       const fits = (v: unknown) => LISTS[at]?.options.find((o) => String(o.value) === String(v))
       const own = given[name]
       const chosen = own === undefined ? undefined : fits(own)
-      const fallback = DEFAULTS[name]
+      const fallback = defaultsOn(today, currency)[name]
       const inherited = p['inherits'] === true ? above.get(name) : undefined
       return {
         name,
         value: chosen?.value ?? inherited ?? fallback?.value ?? null,
         options: at < 0 ? null : at,
-        generated: chosen === undefined && inherited === undefined ? { gen: 'g', label: fallback?.label ?? '' } : null,
+        generated:
+          chosen === undefined && inherited === undefined && fallback !== undefined
+            ? { gen: (p['default'] as { $gen: string }).$gen, label: fallback.label }
+            : null,
         rejected: own !== undefined && chosen === undefined,
       }
     })
@@ -156,7 +167,7 @@ export function createDashboardsServer(documents: readonly Json[]) {
     const above = new Map(params.map((p) => [p.name, p.value] as const))
     const widgets = (d['widgets'] as readonly Json[]).filter((w) => body.widgets?.includes(String(w['id'])) ?? true)
     return envelope({
-      today: '2026-12-14',
+      today,
       kinds: [],
       option_lists: LISTS,
       params,
@@ -197,7 +208,25 @@ export function createDashboardsServer(documents: readonly Json[]) {
   async function respond(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const op = url.pathname.split('/ops/')[1]
-    if (op === 'dashboards.list') return json(envelope({ dashboards: docs.map(item) }))
+    if (op === 'dashboards.list')
+      return json(
+        envelope({
+          dashboards: [
+            ...docs.filter((d) => !unread.has(String(d['id']))).map(item),
+            ...[...unread].map((id) => ({
+              ...item({ id: null, title: null, description: null }),
+              source: null,
+              path: `${id}.json`,
+              not_shown: {
+                code: 'NO_ID',
+                template: 'This file has no id Finzytrack can read, so it is not shown.',
+                next_step: 'Give it an id.',
+                args: {},
+              },
+            })),
+          ],
+        }),
+      )
     if (op === 'dashboards.get') {
       const d = docs.find((x) => x['id'] === url.searchParams.get('id')) ?? {}
       const bad = broken.has(String(d['id']))
@@ -240,6 +269,17 @@ export function createDashboardsServer(documents: readonly Json[]) {
     },
     failRuns(n: number) {
       failures = n
+    },
+    /** A mistake in the JSON of `id`'s file (or, `on` false, mended). */
+    garble(id: string, on = true) {
+      if (on) unread.add(id)
+      else unread.delete(id)
+    },
+    setToday(day: string) {
+      today = day
+    },
+    setCurrency(code: string | null) {
+      currency = code
     },
     breakFile(id: string) {
       broken.add(id)

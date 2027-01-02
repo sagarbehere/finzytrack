@@ -32,9 +32,9 @@ function isApi(url: string): boolean {
   }
 }
 
-/** A read: a GET, or a `POST` to one of the operations the app itself may abort. */
-function isRead(method: string, url: string): boolean {
-  if (method !== 'POST') return method === 'GET'
+/** A `POST` to one of the operations the app itself may abort: a dashboard's run, and nothing else. */
+function isRun(method: string, url: string): boolean {
+  if (method !== 'POST') return false
   const path = new URL(url).pathname
   return POST_READS.some((p) => path.startsWith('/api/w/') && path.endsWith(p.slice(p.indexOf('/ops/'))))
 }
@@ -45,8 +45,9 @@ function isRead(method: string, url: string): boolean {
  * A foreign origin's failure is not recorded here: the route guard refused it and recorded that (routeGuard.ts).
  * S0279: a read the app ended because its page was left is not a failure. The app passes Vue Query's signal to its
  * reads, so leaving a page cancels a read still running (S0257: the product is right; the next visit reads again). It
- * is accepted only when all hold: a GET (or, S2538, a `POST` that only reads: `src/api/postReads.ts`), to `/api/`, failed with the browser's cancel, and the page's URL changed
- * between its start and its failure (both known). Every other failure of ours is recorded, with the page's URL at
+ * is accepted only when all hold: a GET, to `/api/`, failed with the browser's cancel, and the page's URL changed
+ * between its start and its failure (both known). S2538: a cancelled `dashboards.run` is none either, whatever the URLs:
+ * the page ends a run it no longer wants, and WebKit tells of it before it tells of the new URL. Every other failure of ours is recorded, with the page's URL at
  * start and at failure, so a record says where it happened. Stated limits (each a false failure, recorded as before
  * S0279): a read cancelled while the page stays (a query invalidated during its fetch); a read that starts after the
  * URL changed and is cancelled on the same URL; a read started on A and cancelled after A -> B -> A (the URLs at start
@@ -56,12 +57,12 @@ function isRead(method: string, url: string): boolean {
 export function failureProblem(r: FailedRequest, ours: readonly string[]): string | null {
   if (!requestAllowed(r.url, ours)) return null
   const left =
+    r.method === 'GET' &&
     isApi(r.url) &&
-    isRead(r.method, r.url) &&
     isCancel(r.errorText) &&
     r.pageAtStart !== undefined &&
     r.pageAtFailure !== undefined &&
     r.pageAtStart !== r.pageAtFailure
-  if (left) return null
+  if (left || (isCancel(r.errorText) && isRun(r.method, r.url))) return null
   return `request failed: ${r.url} ${r.errorText} (page at start: ${r.pageAtStart ?? 'unknown'}, at failure: ${r.pageAtFailure ?? 'unknown'})`
 }

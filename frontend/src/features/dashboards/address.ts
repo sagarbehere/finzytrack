@@ -18,6 +18,8 @@ export interface Choices {
 }
 
 const TAB = 'tab'
+/** The longest value the run takes (`RunInput`; a test holds them equal): a longer one would refuse the whole run. */
+export const MAX_VALUE = 1000
 const first = (v: unknown): unknown => (Array.isArray(v) ? (v as readonly unknown[])[0] : v)
 
 /** The address's texts: of a name given twice, the first. */
@@ -38,14 +40,14 @@ export const withTab = (id: string, query: Query): Query => ({ ...query, [TAB]: 
 
 const nameOf = (param: string) => (param === TAB || param.includes('.') ? `.${param}` : param)
 
-/** The choices of `query` that the recipe declares; any other name is left out. */
+/** The choices of `query` that the recipe declares; any other name, and a value no run takes, is left out. */
 export function readChoices(query: Query, recipe: Recipe): Choices {
   const given = new Map(Object.entries(query))
   const values = (names: readonly string[], key: (name: string) => string) =>
     new Map(
       names.flatMap((name) => {
         const v = given.get(key(name))
-        return v === undefined ? [] : [[name, v] as const]
+        return v === undefined || Array.from(v).length > MAX_VALUE ? [] : [[name, v] as const]
       }),
     )
   const cards = recipe.cards.flatMap((card) => {

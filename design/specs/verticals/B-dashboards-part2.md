@@ -432,7 +432,7 @@ Where a new entry goes: the routed insert file, as every insert (B.3; Q1, orches
 | # | Slice | Kind / weight | Depends on | Estimate |
 |---|---|---|---|---|
 | BB5 | table and tree-table renderers (as planned) | frontend / Light, **verified alone** (T16: the DataTable family had fix rounds) | BB1b | 2 |
-| BB6 | Account Balances (+P8, D21) | content + tests / Light | BB5, BC12a, BC12d, BC13 | 1.25-1.75 |
+| BB6 | Account Balances (+P8, D21); the first dashboard whose header Currency lists `Each currency`, so it brings that word (the run's list says `All`) | content + tests / Light | BB5, BC12a, BC12d, BC13 | 1.25-1.75 |
 | BB7a, BB7b | the other chart types (horizontal ranked bars and stacked areas in BB7a) | frontend / Light | BB3a, BB3b | 3-4 |
 | BB8 | Financial Overview (+P1, P2 in place of C12, its use of the header Currency, A.0; the control itself is B-boards' BB1a, amended, the re-read's T12) | content + frontend / Light | BB5, BB7a, BC11, BC12b, BC13, M4 | 2.25-2.75 |
 | BB8b | P20: change since a day, per currency and converted (A.0's table) | backend + content / **Full** | BB8, M4 | 0.75-1 |
