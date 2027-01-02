@@ -98,6 +98,7 @@ The sidecar has no code for the three new reasons yet: until I8 adds them, they 
 - **New regexes:** `_ELEMENT` and `_REF`, each one pass with no nested repeat.
 - **Stated limits:** transactions for one place stand by date, then text, not in the statement's order; an entry Beancount cannot read holds no key; a v0.3 id without its `source_account` is not seen by the engine; the sidecar answers the three new refusals with `WRITE_REFUSED_CHECK_FAILED {plan}` until I8.
 - **The full run found four pins of the registry's contents** (`test_account_edit.py`, `test_txn_add.py`, `test_txn_batch.py`, `test_fills_asked.py`), each naming every shipped producer; `import.commit` added to each. A test-only change, so the rest of the suites was not run again (IMP-0159).
+- **`concept_counters.py`, 1 false positive:** the key's element pattern has colons and read as an account name; added to its reviewed sites.
 
 ## Golden changes
 - The three "shipped producers" pins and `test_fills_asked.py`'s walk of the registry: the registry holds one producer more. `test_fills_asked.py` then also checks that `import.commit` asks for no pad fills.

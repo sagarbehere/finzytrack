@@ -207,6 +207,9 @@ REVIEWED: dict[Site, str] = {
     Site("app.platform.engine_protocol", "<module>", "account-grammar", "a regex on account names"): (
         "`_WINDOWS_ABSOLUTE` is a Windows absolute path (`C:\\`, `\\\\server`; S0127), not an account name"
     ),
+    Site("ledger_engine.ledger.core.import_commit", "<module>", "account-grammar", "a regex on account names"): (
+        "`_ELEMENT` is an import key's element (`v1:<kind>:<ref>`, ADR-0026; S1538), not an account name"
+    ),
     Site(
         "ledger_engine.protocol.app_folder",
         "parse_identity",
