@@ -127,8 +127,8 @@ if [[ "$mode" != "mid-slice" ]]; then
   fi
   export FT_HEAVY_SLOT="$slot"
   # S1002 (BL-1002): the slot's worker count, in our variable and in each runner's own (pytest-xdist's `-n auto`,
-  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. The slots together then start
-  # at most the machine's cores in test workers.
+  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. S1080: the count is the cores
+  # the other holders and the work outside the gate leave, so the slots together start at most the machine's cores.
   if ! workers="$(python3 scripts/heavy_gate.py workers)"; then
     echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2
     exit 1

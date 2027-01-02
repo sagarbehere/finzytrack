@@ -956,6 +956,17 @@ class PartsSelection(DocsMode):
         self.change("backend/src/app.py")
         self.assertEqual(self.parts(), "backend frontend\n")
 
+    def test_a_rename_across_parts_reaches_both(self) -> None:  # @regression-guard (S1080 fix round 1, V1-6)
+        (self.clone / "frontend" / "src").mkdir(parents=True, exist_ok=True)
+        self.git("mv", "backend/src/app.py", "frontend/src/app.py")
+        self.git("commit", "-q", "-m", "S9: move")
+        self.assertEqual(self.parts(), "backend frontend\n")
+        self.git("reset", "-q", "--hard", self.green)
+        (self.clone / "shell").mkdir(exist_ok=True)
+        self.git("mv", "backend/src/app.py", "shell/app.py")
+        self.git("commit", "-q", "-m", "S9: move")
+        self.assertEqual(self.parts(), "backend frontend shell\n")
+
     def test_a_deleted_file_reaches_its_part(self) -> None:
         self.git("rm", "-q", "backend/src/app.py")
         self.git("commit", "-q", "-m", "S9: remove")
@@ -1577,29 +1588,44 @@ _CALL = re.compile(r"\b(?:join|resolve|Path|URL|joinpath)\(")
 _CODE = re.compile(r"\.(?:py|pyi|ts|mts|cts|tsx|js|mjs|cjs|vue|rs|json|toml)$")
 
 
-def _candidate(body: str, rel: str, joined: bool) -> str | None:
-    """The repository path a string names, or None: `./` and `../` resolved from the file's folder; after a `${...}/`
-    or a leading `/`, from the root; a bare top-level folder name only inside a path join (a `/` operator beside it, or
-    a `join(`, `resolve(`, `Path(`, `URL(` call on its line), read as that folder."""
+def _candidates(body: str, rel: str, joined: bool, imported: bool = False) -> list[str]:
+    """The repository paths a string may name: `./` and `../` resolved from the file's folder and from its package's
+    folder (the folder the package's runner starts in; S1080 fix round 1, V1-2); after a `${...}/` or a leading `/`,
+    from the root; a glob read as its folder up to the first wildcard (V1-2); a bare top-level folder name only inside
+    a path join (a `/` operator beside it, or a `join(`, `resolve(`, `Path(`, `URL(` call on its line), read as that
+    folder."""
     body = body.replace("\\", "/").strip()
+    if "}/" in body:
+        body = body.rsplit("}/", 1)[1]
+    cut = re.search(r"[*?\[{]", body)
+    if cut:
+        body = body[:cut.start()]
+        body = body[:body.rfind("/") + 1] if "/" in body else ""
+        if not body:
+            return []
     if body.startswith(("./", "../")):
-        path = posixpath.normpath(posixpath.join(posixpath.dirname(rel), body))
-        if path.startswith("..") or path == ".":
-            return None
-    elif "}/" in body:
-        path = body.rsplit("}/", 1)[1]
+        # an import specifier resolves from its file only; any other string may be read from the runner's folder
+        bases = [posixpath.dirname(rel)] + ([] if imported else [rel.split("/")[0]])
+        paths = [posixpath.normpath(posixpath.join(base, body)) + ("/" if body.endswith("/") else "")
+                 for base in bases]
+        paths = [p for p in paths if not p.startswith("..") and p not in (".", "./")]
     else:
-        path = body.lstrip("/")
-    top = path.split("/")[0].lower()
-    if top not in _TOPS or any(c in path for c in " *?{}<>|:;,'\"`"):
-        return None
-    if "/" not in path:
-        return path + "/" if joined else None
-    return path
+        paths = [body.lstrip("/")]
+    out = []
+    for path in paths:
+        top = path.split("/")[0].lower()
+        if top not in _TOPS or any(c in path for c in " <>|:;,'\"`"):
+            continue
+        if "/" not in path:
+            if joined:
+                out.append(path + "/")
+            continue
+        out.append(path)
+    return out
 
 
 def package_paths(rel: str, text: str) -> set[str]:
-    """Every repository path the file's strings name (`_candidate`); comments and Python docstrings skipped."""
+    """Every repository path the file's strings may name (`_candidates`); comments and Python docstrings skipped."""
     found: set[str] = set()
     if rel.endswith((".py", ".pyi")):
         try:
@@ -1617,8 +1643,7 @@ def package_paths(rel: str, text: str) -> set[str]:
                 near = [t.string for t in (tokens[i - 1] if i else None, tokens[i + 1] if i + 1 < len(tokens)
                                            else None) if t is not None]
                 joined = "/" in near or bool(_CALL.search(lines[tok.start[0] - 1]))
-                if (path := _candidate(body, rel, joined)) is not None:
-                    found.add(path)
+                found.update(_candidates(body, rel, joined))
             if tok.type not in (tokenize.NL, tokenize.COMMENT):
                 prev = tok.type
         return found
@@ -1627,9 +1652,22 @@ def package_paths(rel: str, text: str) -> set[str]:
             continue
         joined = bool(_CALL.search(line))
         for m in _JS_STRING.finditer(line):
-            if (path := _candidate(m.group(2), rel, joined)) is not None:
-                found.add(path)
+            before = line[:m.start()].rstrip()
+            imported = before.endswith(("from", "import", "import(", "require(")) or \
+                before.endswith(("vi.mock(", "vi.importActual(")) or rel.endswith(".vue") and "import" in before
+            found.update(_candidates(m.group(2), rel, joined, imported))
     return found
+
+
+class RecordFailsClosed(unittest.TestCase):  # S1080 fix round 1 (V1-3; the verifier's test)
+    def test_an_unreadable_selection_needs_every_parts_checks(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        with unittest.mock.patch.object(check_push, "selected_parts", side_effect=OSError("x")):
+            needs = set(check_push.record_needs("full", "0" * 40) or ())
+        for checks in check_push.PART_CHECKS.values():
+            self.assertLessEqual(set(checks), needs)
 
 
 class PartsReachInventory(unittest.TestCase):
@@ -1651,6 +1689,7 @@ class PartsReachInventory(unittest.TestCase):
         "backend/tests/recipes/test_themes.py": ("frontend/src/app/theme.css",),
         "frontend/vite.config.ts": ("shell/src-tauri/tauri.conf.json",),  # the CSP, also vitest's config
         "frontend/tests/unit/app/csp.test.ts": ("shell/src-tauri/tauri.conf.json",),
+        "frontend/tests/unit/app/perfBuild.test.ts": ("shell/src-tauri/tauri.conf.json",),  # fix round 1's scan
         "frontend/e2e/perf/transactions.spec.ts": ("shell/src-tauri/tauri.conf.json",),  # e2e: CI's, not the hook's
     }
     # file -> why its naming of another folder reads nothing a package suite depends on
@@ -1734,13 +1773,26 @@ class PartsReachInventory(unittest.TestCase):
                 ("a Rust include", "shell/src-tauri/src/a.rs", 'const X: &str = include_str!("../../../corpora/x");\n',
                  "corpora/x"),
                 ("a JSON path", "engine/pyrightconfig.json", '  "extraPaths": ["src", "../scripts/oracle"],\n',
-                 "scripts/oracle")):
+                 "scripts/oracle"),
+                # S1080 fix round 1 (V1-2): from the package folder, the runner's working folder
+                ("a read relative to the package folder", "backend/tests/recipes/t.py",
+                 'CSS = Path("../frontend/src/app/theme.css")\n', "frontend/src/app/theme.css"),
+                ("a TS read relative to the package folder", "frontend/tests/unit/a.test.ts",
+                 "const c = readFileSync('../shell/src-tauri/tauri.conf.json')\n", "shell/src-tauri/tauri.conf.json"),
+                # a glob, read as its folder up to the first wildcard
+                ("a glob from the root", "backend/tests/t.py", 'F = sorted(REPO.glob("frontend/src/**/*.vue"))\n',
+                 "frontend/src/"),
+                ("a relative glob", "frontend/tests/unit/a.test.ts",
+                 "const m = import.meta.glob('../../../shell/src-tauri/**/*.json')\n", "shell/src-tauri/")):
             with self.subTest(label):
                 self.assertIn(want, package_paths(rel, text))
         for label, rel, text in (("a docstring", "engine/t.py", '"""See `backend/src/a.py`."""\nX = 1\n'),
                                  ("a comment", "engine/t.py", "X = 1  # backend/src/a.py\n"),
                                  ("a bare word", "backend/t.py", 'Source = Literal["backend", "shell"]\n'),
-                                 ("inside the package", "frontend/src/a.ts", "import x from '../shell/pages'\n")):
+                                 ("inside the package", "frontend/src/a.ts", "import x from '../shell/pages'\n"),
+                ("a relative import, from its file only", "frontend/src/app/g/a.vue",
+                 "import X from '../shell/NoticeBand.vue'\n"),
+                ("a dynamic import", "frontend/src/app/g/a.ts", "const m = await import('../shell/pages')\n")):
             with self.subTest(label):
                 self.assertEqual({p for p in package_paths(rel, text) if not p.startswith(rel.split("/")[0] + "/")},
                                  set())

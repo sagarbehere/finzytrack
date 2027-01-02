@@ -37,16 +37,15 @@ every checkout and lane, so the number of agents stops mattering:
   lease shares that slot at once, without the load rule (which would count its own parent), and its release frees
   nothing; so a push run inside a gated command, or a gated tool inside the pre-push hook, never deadlocks.
 - **A worker count per slot** (S1002, BL-1002; S1080, BL-1183, IMP-0152): a holder's command gets
-  `FT_HEAVY_WORKERS=<n>`, decided when its slot is taken and written in its lease (`share`): the cores the other
-  holders' counts leave, never less than a third (`workers()`, a slot's floor), so a run that starts on an idle
-  machine gets every core. The cores are this process's affinity set on Linux (what a container or `taskset`
+  `FT_HEAVY_WORKERS=<n>`, decided when its slot is taken and written in its lease (`share`): the cores less the other
+  holders' counts less the whole cores of the 1-minute load beyond them (work outside the gate), so a run that starts
+  on an idle machine gets every core, and the counts together never pass the cores (owner, 2027-01-02: "Keep total
+  <= cores"). With fewer than MIN_WORKERS (2) left the run waits, like a wait for a slot. The cores are this process's affinity set on Linux (what a container or `taskset`
   allows), else the machine's count (`core_count`). The same number goes in each test runner's own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
   `VITEST_MAX_WORKERS` (vitest applies it over its command line and config). Playwright's config and
   `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`
-  (with the slot's token exported, `workers` prints that lease's count; outside a slot, a slot's floor). The floor lets
-  the counts add up to more than the cores (14, then 4 and 4 on 14); the load rule bounds that, since a later run
-  starts only while the load is below 0.85 per core, that is while the earlier ones leave cores idle. Without the
-  gate nothing is set and each runner keeps its own default (CI is not gated). A count written on a command line
+  (with the slot's token exported, `workers` prints that lease's count; outside a slot, a third of the cores,
+  `workers()`, which the privacy scan also uses there). Without the gate nothing is set and each runner keeps its own default (CI is not gated). A count written on a command line
   (`pytest -n 12`, `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
 - **Git's repository-locating variables** (`scripts/git_env.py`, S0229) are cleared at the start, as every gate
   runner clears them: the pre-push hook calls the gate outside its check timer, and a gated command started from a
@@ -123,6 +122,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -171,10 +171,17 @@ def workers(cpus: int | None) -> int:
     return max(1, (cpus or 1) // SLOTS)
 
 
-def share(cpus: int, others: list[int]) -> int:
-    """S1080 (BL-1183, IMP-0152): a new run's worker count, the cores the other holders' counts leave, never less than
-    a slot's floor (`workers`)."""
-    return max(workers(cpus), (cpus or 1) - sum(others))
+MIN_WORKERS = 2  # S1080 fix round 1: with fewer cores left than this, a run waits
+
+
+def share(cpus: int, others: list[int], load: float | None = None) -> int:
+    """S1080 (BL-1183, IMP-0152; fix round 1, owner 2027-01-02: "Keep total <= cores"): a new run's worker count, the
+    cores less the other holders' counts less the whole cores of the 1-minute load beyond them (work outside the gate);
+    0 when nothing is left. So the holders' counts never add up past the cores, and an idle machine (load under one
+    core) gives every core."""
+    held = sum(others)
+    ungated = math.floor(max(0.0, load - held)) if load is not None else 0
+    return max(0, max(1, cpus) - held - ungated)
 
 
 def busy_limit(cpus: int) -> float:
@@ -512,6 +519,7 @@ class Gate:
         # S1080 (BL-1183): the machine's cores (the busy limit and the share) and a test's fixed worker count
         self.cpus = cpus or core_count()
         self.fixed_workers = fixed_workers
+        self.last_load: float | None = None  # the load of the reading that allowed the claim (`share`)
         # S1033 fix rounds 1 and 2 (F6, V2-1): the watchdog's spans (a pause, the resume interval) on the machine-wide
         # clock (`machine_clock.py`: the kernel's uptime clock, the same in every process and interpreter; not
         # `time.monotonic()`, which Apple's Python 3.9 keeps per process); a wall clock moved back or ahead changes no
@@ -660,8 +668,13 @@ class Gate:
             idents = [[p, identity(p)] for p in pids]
             if any(i is None for _, i in idents):
                 raise SystemExit(f"heavy-gate: the holder process is not running: {pids}")
-            # S1080 (BL-1183, IMP-0152): the cores the other holders' counts leave, at least a slot's floor
-            count = self.fixed_workers or share(self.cpus, [lease_workers(d, self.cpus) for d in held.values()])
+            # S1080 (BL-1183, IMP-0152; fix round 1): the cores the other holders and the work outside the gate leave
+            count = self.fixed_workers or share(self.cpus, [lease_workers(d, self.cpus) for d in held.values()],
+                                                self.last_load)
+            need = min(MIN_WORKERS, self.cpus)
+            if count < need:
+                return None, (f"only {count} cores free ({self.cpus} cores, load {self.last_load or 0:.1f}; "
+                              f"{self._held_text(held) or 'no holder'}); a run needs {need}")
             lease = Lease(free[0], secrets.token_hex(8), label, idents, self.clock(), workers=count)
             # `watch`: a lease this gate's watchdog may pause (S1033); an older copy's lease has none and is never
             # paused, since its gate and check timer would not know a pause
@@ -687,6 +700,7 @@ class Gate:
             if steady >= STEADY:
                 if then is None:
                     return True, None
+                self.last_load = reading.load
                 lease, reason = then()
                 if lease is not None:
                     waited = self.clock() - started

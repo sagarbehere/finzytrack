@@ -53,11 +53,14 @@ class Rig(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.folder = self.base / "gate"
         self.readings = self.base / "readings"
-        self.readings.write_text("1.0 80\n")
+        self.readings.write_text("0.5 80\n")  # S1080 fix round 1: idle (under one core of ungated load)
         self.env = {**os.environ, "FT_HEAVY_GATE_DIR": str(self.folder), "FT_HEAVY_GATE_READINGS": str(self.readings),
                     "FT_HEAVY_GATE_INTERVAL_S": "0.05", "FT_HEAVY_GATE_SPACING_S": "0",
                     "FT_HEAVY_GATE_MONITOR": "0",  # S1033: the monitor only in the tests that are about it
-                    "FT_HEAVY_GATE_CPUS": "14"}  # S1080: a fake core count (the owner's Mac), never the machine's
+                    "FT_HEAVY_GATE_CPUS": "14",  # S1080: a fake core count (the owner's Mac), never the machine's
+                    # S1080 fix round 1: a fixed count, so the tests of slots and pauses fill all three; the share's
+                    # own tests take it out (`share_env`)
+                    "FT_HEAVY_GATE_WORKERS": "4"}
         self.env.pop("FT_HEAVY_SLOT", None)
         self.procs: list[subprocess.Popen[str]] = []
 
@@ -99,11 +102,17 @@ class Rig(unittest.TestCase):
     def leases(self) -> list[dict]:
         return [json.loads(f.read_text()) for f in sorted(self.folder.glob("slot-*.json"))]
 
-    def hold(self, label: str) -> tuple[subprocess.Popen[str], Path]:
+    def share_env(self) -> dict[str, str]:
+        """The rig's environment with no fixed worker count (the share decides) and none of the runners' variables."""
+        return {k: v for k, v in self.env.items() if k not in ("FT_HEAVY_GATE_WORKERS", "FT_HEAVY_WORKERS",
+                                                                  "PYTEST_XDIST_AUTO_NUM_WORKERS",
+                                                                  "VITEST_MAX_WORKERS")}
+
+    def hold(self, label: str, env: dict[str, str] | None = None) -> tuple[subprocess.Popen[str], Path]:
         """A run that holds a slot until its stop file appears."""
         stop = self.base / f"stop-{len(self.procs)}"
         code = f"import os,time\nwhile not os.path.exists({str(stop)!r}): time.sleep(0.05)"
-        p = self.start("run", "--label", label, "--", PY, "-c", code)
+        p = self.start("run", "--label", label, "--", PY, "-c", code, env=env)
         wait_until(lambda: any(lease["label"] == label and len(lease["pids"]) == 2 for lease in self.leases()),
                    f"{label} holds a slot")
         return p, stop
@@ -113,7 +122,9 @@ class Rig(unittest.TestCase):
         return [self.hold(label) for label in labels]
 
     # A gate with a fake clock and readings, in process.
-    def unit(self, readings, spacing=0.0, interval=30.0):
+    def unit(self, readings, spacing=0.0, interval=30.0, cpus=14, fixed_workers: int | None = 4):
+        """An in-process gate; a fixed count of 4 unless a test asks for the share itself (`fixed_workers=None`),
+        so the tests of slots, spacing and pauses claim as many times as they need (S1080 fix round 1)."""
         test = self
 
         class Fake(hg.Gate):
@@ -122,7 +133,8 @@ class Rig(unittest.TestCase):
                 self.reads = 0
                 self.buf = io.StringIO()
                 super().__init__(test.folder, read=self.read, sleep=self.sleep, clock=lambda: self.now,
-                                 interval=interval, spacing=spacing, out=self.buf, monotonic=lambda: self.now)
+                                 interval=interval, spacing=spacing, out=self.buf, monotonic=lambda: self.now,
+                                 cpus=cpus, fixed_workers=fixed_workers)
 
             def read(self) -> hg.Reading:
                 r = readings[min(self.reads, len(readings) - 1)]
@@ -206,6 +218,18 @@ class ThreeHoldersAtMost(Rig):
 
 
 class TheLoadRule(Rig):
+    def test_a_run_under_high_load_waits_on_the_fake_clock(self) -> None:  # S1080 fix round 1 (V1-5, EP-33)
+        """The bounds, decided by fake readings and a fake clock (the subprocess test below checks the command's
+        words; its constant readings can never start a run, so its --max-wait only ends the wait)."""
+        for load, free, starts in ((20, 80, False), (12, 80, False), (11.9, 80, False), (11.8, 30, True),
+                                   (1, 29, False), (1, 10, False)):
+            with self.subTest(load=load, free=free):
+                g = self.unit(readings=[(load, free)])
+                lease = g.acquire([os.getpid()], "h", max_wait=600)
+                self.assertEqual(lease is not None, starts, g.text())
+                if lease is not None:
+                    g.release(lease)
+
     def test_a_run_under_high_load_waits(self) -> None:
         marker = self.base / "ran"
         for reading, words in (("20 80", "load 20.0"), ("12 80", "load 12.0"), ("11.9 80", "load 11.9"),
@@ -237,21 +261,16 @@ class TheLoadRule(Rig):
                 self.assertEqual(reason is None, ok, reason)
                 if not ok:
                     self.assertIn(f"must be below {limit(cpus):.1f}", reason or "")
-        marker = self.base / "ran"
-        for cpus, reading, starts in (("4", "3.4 80", False), ("4", "3.3 80", True), ("32", "20 80", True)):
-            with self.subTest(gate_cpus=cpus, reading=reading):
-                marker.unlink(missing_ok=True)
-                self.readings.write_text(reading + "\n")
-                env = {**self.env, "FT_HEAVY_GATE_CPUS": cpus}
-                r = self.gate("run", "--label", "h", "--max-wait", "0.3", "--", "touch", str(marker), env=env)
-                self.assertEqual(r.returncode, 0 if starts else hg.EXIT_STILL_WAITING, r.stderr)
-                self.assertEqual(marker.exists(), starts)
-        self.readings.write_text("3.3 80\n")  # the `load` command reads the same limit
-        r = self.gate("load", "--max-wait", "0.3", env={**self.env, "FT_HEAVY_GATE_CPUS": "4"})
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.readings.write_text("3.4 80\n")
-        r = self.gate("load", "--max-wait", "0.3", env={**self.env, "FT_HEAVY_GATE_CPUS": "4"})
-        self.assertEqual(r.returncode, hg.EXIT_STILL_WAITING, r.stderr)
+        # the gate itself (S1080 fix round 1, V1-5, EP-33): fake readings and a fake clock decide, never wall time
+        for cpus, load, starts in ((4, 3.4, False), (4, 3.3, True), (32, 20.0, True), (14, 11.9, False)):
+            with self.subTest(gate_cpus=cpus, load=load):
+                g = self.unit(readings=[(load, 80)], cpus=cpus)
+                lease = g.acquire([os.getpid()], "h", max_wait=600)
+                self.assertEqual(lease is not None, starts, g.text())
+                if lease is not None:
+                    g.release(lease)
+                else:
+                    self.assertIn(f"must be below {limit(cpus):.1f}", g.text())
 
     def test_one_quiet_reading_is_not_enough(self) -> None:
         """Two steady readings: a quiet reading between two loud ones does not start the run."""
@@ -625,7 +644,7 @@ class WorkerCount(Rig):
     def test_without_an_override_a_run_on_an_idle_machine_gets_every_core(self) -> None:
         """S1080 (BL-1183): the cores the other runs leave, all 14 of the rig's when no other run holds a slot; the
         `workers` command outside a slot still prints a slot's floor, a third (what the privacy scan uses there)."""
-        env = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        env = self.share_env()
         self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)),
                          dict.fromkeys(VARIABLES, "14"))
         r = self.gate("workers", env=env)
@@ -709,33 +728,74 @@ class MachineShare(Rig):
         (self.folder / f"slot-{slot}.json").write_text(json.dumps(data))
 
     def run_count(self) -> str:
-        env = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        env = self.share_env()
         return self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env))
 
-    def test_the_share_is_what_the_others_leave_at_least_a_third(self) -> None:
-        share = getattr(hg, "share", lambda _cpus, _others: None)
-        for cpus, others, count in ((14, [], 14), (14, [5], 9), (14, [5, 6], 4), (14, [14], 4), (14, [4, 4], 6),
-                                    (16, [], 16), (16, [16], 5), (4, [], 4), (4, [4], 1), (1, [], 1), (0, [], 1)):
-            self.assertEqual(share(cpus, others), count, (cpus, others))
+    def test_the_share_is_what_the_others_and_ungated_work_leave(self) -> None:
+        """S1080 fix round 1 (V1-1; owner, 2027-01-02: "Keep total <= cores (Recommended)"): the cores less the other
+        holders' counts less the whole cores of load beyond them (work outside the gate); no floor."""
+        share = hg.share
+        for cpus, others, load, count in ((14, [], 0.0, 14), (14, [], 0.9, 14), (14, [], 11.5, 3), (14, [5], 0.5, 9),
+                                          (14, [5], 9.5, 5), (14, [5, 6], 0.5, 3), (14, [14], 0.5, 0),
+                                          (14, [4, 4], 12.0, 2), (14, [], 14.0, 0), (4, [], 0.5, 4), (1, [], 0.0, 1),
+                                          (0, [], 0.0, 1), (14, [], None, 14)):
+            self.assertEqual(share(cpus, others, load), count, (cpus, others, load))
+
+    def test_the_counts_never_add_up_past_the_cores(self) -> None:  # must-not-pass (V1-1): the old rule's total
+        import random
+
+        rnd = random.Random(1080)
+        for _ in range(500):
+            cpus = rnd.randint(1, 32)
+            held: list[int] = []
+            for _ in range(hg.SLOTS):
+                load = rnd.uniform(0, cpus * 1.2)
+                count = hg.share(cpus, held, load)
+                if count >= hg.MIN_WORKERS:
+                    held.append(count)
+            self.assertLessEqual(sum(held), cpus, (cpus, held))
+
+    def test_load_from_ungated_work_shrinks_the_count(self) -> None:  # V1-1's repro: load 11.5 on 14 cores
+        g = self.unit(readings=[(11.5, 60)], fixed_workers=None)
+        first = g.acquire([os.getpid()], "first", max_wait=600)
+        assert first is not None
+        self.assertEqual(first.workers, 3)
+        second, _ = g.claim([os.getpid()], "second")  # the same reading: 3 held, 8 more cores of other work
+        assert second is not None
+        self.assertEqual(second.workers, 3)
+        self.assertLessEqual(sum(d["workers"] for d in self.leases()), 14)
+        g.release(first)
+        g.release(second)
+
+    def test_fewer_than_two_left_waits(self) -> None:  # must-not-pass: no run starts on a machine that is full
+        self.other(1, 13)
+        g = self.unit(readings=[(0.5, 80)], fixed_workers=None)
+        self.assertIsNone(g.acquire([os.getpid()], "late", max_wait=600))
+        self.assertIn("cores free", g.text())
+        self.assertEqual(len(self.leases()), 1)
 
     def test_a_run_reads_the_other_holders_counts(self) -> None:
-        for label, others, count in (("one other holds 5", {1: 5}, "9"), ("two hold 11", {1: 5, 2: 6}, "4"),
-                                     ("one holds every core", {1: 14}, "4"),
-                                     ("an older copy's lease, no count: a third", {1: None}, "10"),
-                                     ("a count in the wrong shape: a third", {1: "x"}, "10"),
-                                     ("a count of zero or less: a third", {1: 0}, "10")):
+        for label, others, count in (("one other holds 5", {1: 5}, 9), ("two hold 11", {1: 5, 2: 6}, 3),
+                                     ("an older copy's lease, no count: a third", {1: None}, 10),
+                                     ("a count in the wrong shape: a third", {1: "x"}, 10),
+                                     ("a count of zero or less: a third", {1: 0}, 10)):
             with self.subTest(label):
                 for f in self.folder.glob("slot-*.json"):
                     f.unlink()
                 for slot, workers in others.items():
                     self.other(slot, workers)
-                self.assertEqual(self.run_count(), count)
+                g = self.unit(readings=[(0.5, 80)], fixed_workers=None)
+                lease = g.acquire([os.getpid()], "w", max_wait=600)
+                assert lease is not None
+                self.assertEqual(lease.workers, count)
+                g.release(lease)
 
     def test_the_count_is_in_the_lease_and_the_next_claim_reads_it(self) -> None:
-        p, stop = self.hold("first")
+        p, stop = self.hold("first", env=self.share_env())
         try:
             self.assertEqual([lease.get("workers") for lease in self.leases()], [14])
-            self.assertEqual(self.run_count(), "4")  # the first holds every core: the floor
+            g = self.unit(readings=[(0.5, 80)], fixed_workers=None)
+            self.assertIsNone(g.acquire([os.getpid()], "second", max_wait=600))  # the first holds every core
         finally:
             stop.touch()
             p.wait(timeout=BACKSTOP_S)
@@ -744,7 +804,7 @@ class MachineShare(Rig):
     def test_the_workers_command_and_a_sharing_child_get_the_leases_count(self) -> None:
         """The pre-push hook acquires, exports the token, then asks `workers` (S1002): the lease's count."""
         self.other(1, 5)
-        env = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        env = self.share_env()
         script = (f"tok=$({PY} {GATE} acquire --pid $$ --label hook) || exit 9; export FT_HEAVY_SLOT=\"$tok\"; "
                   f"{PY} {GATE} workers; {PY} {GATE} run --label inner -- {PY} -c {shlex.quote(self.SHOW)}; "
                   f"{PY} {GATE} release --pid $$")
@@ -760,7 +820,7 @@ class MachineShare(Rig):
         self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)), "2")
 
     def test_status_shows_each_holders_count(self) -> None:
-        p, stop = self.hold("suite")
+        p, stop = self.hold("suite", env=self.share_env())
         try:
             r = self.gate("status")
             self.assertIn("14 workers", r.stdout)
