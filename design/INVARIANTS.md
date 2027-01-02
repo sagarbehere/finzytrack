@@ -95,7 +95,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-14: Import never silently drops or guesses
 - **Rule:** Import never silently drops, guesses or defaults. Every row lands in a bucket. Ambiguity goes to the user. Re-import is idempotent.
 - **Why:** Silent drops and duplicate commits corrupt the books without anyone noticing (review:12).
-- **Enforced by:** built: the engine's `import.commit` refuses a line whose own key its account already holds, two such lines in one request, and a save over a file that changed since its preview, so one import is never committed twice (S1538: `engine/tests/ledger/test_import_commit.py`, `test_import_commit_crash.py`, `backend/tests/changes/test_import_commit_real_engine.py`). Planned: an import corpus with bucket counts; the whole path through `import.propose_commit`.
+- **Enforced by:** built: the engine's `import.commit` refuses a line whose own key its account already holds, two such lines in one request, and a save over a file that changed since its preview, so a line is never committed twice while its key stands on the same account and Beancount reads it (not in an absent file, an entry it cannot read, or a second `import-key` line; nor when another program adds the key to a file the save does not write in the moment between the save's last check of it and its end) (S1538: `engine/tests/ledger/test_import_commit.py`, `test_import_commit_crash.py`, `backend/tests/changes/test_import_commit_real_engine.py`). Planned: an import corpus with bucket counts; the whole path through `import.propose_commit`.
 - **Status:** pending (BL-0014, by L-A)
 
 ### INV-15: No account the user has not approved

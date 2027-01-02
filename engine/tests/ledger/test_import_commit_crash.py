@@ -47,11 +47,11 @@ IMPORT: Final = request(draft(H1), draft(H2, account=CARD))
 
 
 class Job:
+    def __init__(self, at_gate: Callable[[], None] = lambda: None) -> None:
+        self.gate = at_gate  # called once the save has compared the disk with the plan, before its first write
+
     def progress(self, phase: str) -> None:
         del phase
-
-    def gate(self) -> None:
-        pass
 
     def committed(self) -> None:
         pass
@@ -95,19 +95,19 @@ def previewed(fs: MemFS, r: pv.Request = IMPORT, mutator: str = ic.MUTATOR) -> p
     return pv.run(ports, ROOT, gen.gen.number, mutator, r, WHERE, Job())
 
 
-def planned(fs: MemFS) -> contract.Prepared:
-    ans = previewed(fs)
+def planned(fs: MemFS, r: ic.Request = IMPORT) -> contract.Prepared:
+    ans = previewed(fs, r)
     assert ans.prepared is not None, ans
     return ans.prepared
 
 
-def save(fs: MemFS, plan: contract.Prepared, job: str) -> Any:
+def save(fs: MemFS, plan: contract.Prepared, name: str, job: Job | None = None) -> Any:
     changes = tuple(Change(f.path, f.pre, f.text.encode()) for f in plan.files)
     identity = fs.resolve("/w").identity
     assert identity is not None
-    sp = sv.SavePlan("s1", job, "k1", "lin1", "b", ROOT, changes, plan.fingerprint, "/cache", "/w", identity)
+    sp = sv.SavePlan("s1", name, "k1", "lin1", "b", ROOT, changes, plan.fingerprint, "/cache", "/w", identity)
     ports = sv.Ports(fs, lambda fp: memledger.observe(fs, fp.ledger_set), FakeStore())
-    return sv.run(sp, ports, Job())
+    return sv.run(sp, ports, job or Job())
 
 
 def stop_at(fs: MemFS, k: int, stop: Callable[[], BaseException]) -> list[int]:
@@ -191,6 +191,26 @@ def test_an_edit_outside_that_adds_the_key_between_preview_and_apply_refuses_the
     again = previewed(fs)
     assert again.refused is not None
     assert again.refused.reason == "import_key_in_ledger"
+
+
+def test_stated_limit_a_key_added_after_the_gate_to_a_file_the_save_does_not_write_is_not_seen() -> None:
+    """DS-F3: after its gate the save checks only the files it writes. The same edit to a file it does write is refused;
+    every byte of the other program's edit stays in both."""
+    for path, saved in ((CARDS, True), (ROOT, False)):
+        fs = world()
+        plan = planned(fs, request(draft(H1)))
+        assert [f.path for f in plan.files] == [ROOT]
+        edited = (
+            BEFORE[path] + f'2024-02-03 * "by hand"\n  {BANK}  -4.50 USD\n    import-key: "{H1}"\n  {FOOD}\n'.encode()
+        )
+
+        def edit(fs: MemFS = fs, path: str = path, edited: bytes = edited) -> None:
+            fs.outside_write(path, edited)
+
+        assert isinstance(save(fs, plan, "first", Job(edit)), sv.Saved) == saved
+        assert fs.file(path) == edited
+        held = b"".join(data or b"" for data in disk(fs).values()).count(H1.encode())
+        assert held == (2 if saved else 1)
 
 
 def test_two_plans_of_one_import_are_saved_once() -> None:

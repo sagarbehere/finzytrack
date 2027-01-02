@@ -41,19 +41,32 @@ account its own `source_account` names, when one of its postings is on it.
 element on another account; a plain bank reference held already (a payment and its reversal carry one); a legacy id
 with no such `source_account`; an `import-key` on the transaction itself; the same date, amount and payee.
 
-**The state read is the state saved:** `held` reads the snapshot the plan is made from, whose hashes are in the plan's
-fingerprint, and the save's gate compares that with the disk. A key added outside after the preview refuses the save
-(BL-0014: no double commit), and the next preview refuses the draft.
+**What is not seen** (a stated limit; the owner, 2027-01-02, chose to warn before the save, not to refuse: the
+warning is I8's, BL-1595). A key counts only while Beancount reads it on its account, so
+the same line can be committed again when
+- the file that holds it is absent: an `include` of a file that is not there, or a pattern that matches nothing;
+- it stands in an entry or a line Beancount does not read (a syntax error, a date that is none);
+- it is the second `import-key` line of one posting, or the second `ofx_id` line of one entry: Beancount
+  keeps the first;
+- the posting was moved to another account since.
+Beancount lists an error for the first three.
 
-Accounting is not checked (ADR-0067): an account not open on the date, a draft that does not balance, a `balance` it
-breaks are planned, and the contract lists Beancount's errors. Whether an account is one the ledger declares (INV-15)
-and the anchor's kind are the operation's checks.
+**The state read is the state saved, up to the save's gate:** `held` reads the snapshot the plan is made from, whose
+hashes are in the plan's fingerprint, and the gate compares every ledger file with it. A key added outside between the
+preview and the gate refuses the save (BL-0014), and the next preview refuses the draft. Between the gate and the last
+swap only the files the save writes are checked again: a key another program adds in that moment to a file the save does
+not write is not seen, and both stand in the ledger.
+
+Accounting is not checked (ADR-0067): an account not open on the date, a draft that does not balance, a `balance` of any
+account it breaks, a pad or a lot of an older entry it changes are planned, and the contract lists the errors Beancount
+then has. Beancount has none for a draft that is off within its tolerance. Whether an account is one the
+ledger declares (INV-15) and the anchor's kind are the operation's checks.
 
 **Where it goes:** each transaction where Fava's `insert-entry` options route it, else at the root's end, all in one
-plan. **Cost:** each ledger file parsed once (the snapshot keeps it), then one draft's own work per draft.
+plan; a place inside a `pushtag` or `pushmeta` region is refused (`insert_in_push_region`). **Cost:** each ledger file
+parsed once (the snapshot keeps it), then one draft's own work per draft.
 **Stated limits:** transactions that go to one place stand by date, then text (`source_edit` rule 5), not in the
-statement's order; an entry Beancount does not read (a syntax error in it) holds no key; the builder's own (an account
-under a renamed root is refused, BL-0402).
+statement's order; the builder's own (an account under a renamed root is refused, BL-0402).
 """
 
 from __future__ import annotations
@@ -148,7 +161,9 @@ def _legacy(meta: Mapping[str, object]) -> set[str]:
 
 
 def held(snapshot: se.Snapshot, accounts: Collection[str]) -> dict[str, set[str]] | se.Refusal:
-    """Each of `accounts` -> the elements the ledger's text states on it (the module's docstring)."""
+    """Each of `accounts` -> the elements the ledger's text states on it, as far as Beancount reads that text: not a key
+    in an absent file, in an entry or line it does not read, or on a second line of its name (the module's docstring,
+    "What is not seen")."""
     out: dict[str, set[str]] = {a: set() for a in accounts}
     for path in snapshot.files:
         parsed = snapshot.parsed(path)

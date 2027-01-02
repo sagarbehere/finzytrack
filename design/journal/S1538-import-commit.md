@@ -9,7 +9,7 @@
      - **A legacy id (`ofx_id`, `external_id`) stands on the transaction, not on a posting.** It counts for an account only when the transaction's own `source_account` names that account and one of its postings is on it. Without that, nothing states whose id it is: not refused; I8's matcher shows it as a candidate.
      - **A bank reference (`upi`, `imps`, `neft`, `rrn`) two lines share.** A payment and its reversal carry one reference (ADR-0026, amendment of 2026-12-17, item 3; ADR-0027 of that day: "A reversal ... is therefore never a duplicate"). So a shared plain reference is not "already in the ledger" and is not refused. Only the element that is unique to its line counts: `ofx`, `email`, `emailh`, `h`.
      - **An `import-key` on the transaction itself** (ADR-0026: "never on the transaction"): names no account. Not refused.
-     - **An entry Beancount does not read** (a syntax error in it): its key is not read. Stated limit.
+     - **A key Beancount does not read** is not taken for "not there" by any guess: it is simply not seen. Stated limit (fix round 1): a key in an absent file (an `include` of a missing file, a pattern that matches nothing), in an entry or line Beancount cannot read, or on a second `import-key` (or `ofx_id`) line of one posting (or entry). The owner chose a warning before the save (I8's, BL-1595), not a refusal.
      - **An amount left empty** is never taken as "the rest" (BL-1570, owner 2026-12-31: "A"): refused.
   4. *Supported setups:* one GUI window per workspace (EP-34); a local sidecar that answers or stops; another program may edit the ledger files at any time.
   5. *One mechanism:* yes. Estimate 3 to 4 days by the plan's row; no split.
@@ -39,6 +39,7 @@ One pydantic model, `ImportCommitRequest` in `protocol/messages.py` (BL-1173: "b
 | A draft not complete (no other posting, or one without account, amount or currency) | `draft_incomplete` | `DRAFTS_INCOMPLETE {draft_ids}` |
 | Malformed keys, `txn-date` equal to the date, an empty memo, text or amounts Beancount reads otherwise | `bad_request` | never sends them |
 | A line that only looks like another (amount, date, payee, a shared reference, a legacy id with no `source_account`, a key on another account) | **not checked** | the matcher flags it; the user decides |
+| A line whose key is in the ledger's text but not read by Beancount: an absent file, an entry or line with a syntax error, a second key line | **not seen, not refused** (stated limit; the owner, 2027-01-02) | the review reason `ledger_unreadable` and the warning before Save (BL-1595) |
 | An undecided line, an unread row, a stale session | **not checked** | I8 |
 | An account the ledger does not declare or that is closed; the anchor's kind and currency | **not refused**: Beancount's error is listed | the anchor check, `ACCOUNT_UNKNOWN` |
 | `memo` left out though the payee was edited | **cannot tell** (it does not know the raw text) | sends it |
@@ -48,7 +49,7 @@ The sidecar has no code for the three new reasons yet: until I8 adds them, they 
 
 ### Points settled
 1. **"Already in the ledger"** is read from the written postings of every ledger file in the preview's snapshot, by exact account name.
-2. **The state read and the state saved are one.** The producer reads the same snapshot the plan is made from; its fingerprint is in the plan, and the save's gate compares it with the disk. So an outside edit, or another save, that adds the key between preview and apply refuses the save, and the next preview refuses the draft. No second check is built.
+2. **The state read and the state saved are one.** The producer reads the same snapshot the plan is made from; its fingerprint is in the plan, and the save's gate compares it with the disk. So an outside edit, or another save, that adds the key between the preview and the gate refuses the save, and the next preview refuses the draft. No second check is built. After the gate the save checks only the files it writes: a key another program adds in that moment to another file is not seen, and both stand in the ledger (stated limit, fix round 1).
 3. **Where transactions go:** `route_insert` (Fava's `insert-entry` options, else the root's end), one plan over all files. All or nothing and recovery are the save's own. Transactions that go to one place are ordered by date, then text (rule 5), not in statement order: a stated limit.
 4. **Accounting is listed, never refused** (ADR-0067).
 5. **Size:** no count limit. Each ledger file is parsed once; the rest is per draft. Shown by counted calls, loop turns and parsed bytes.
@@ -96,9 +97,36 @@ The sidecar has no code for the three new reasons yet: until I8 adds them, they 
 - **Population, the D1 write corpus:** its 17 `load` cases by name; 16 take an import, with Beancount's own loader agreeing on every new error; `asc-plain` is refused `encrypted_file`, as for every producer that adds.
 - **v0.3 oracle** (generated demo ledger; harness `import_append`): the harness's own 10 cases: 10 EXPECTED_DIVERGENCE. 20 cases whose entries are this producer's own text (`!`, `~dup2`, a reference, `txn-date`, `memo`, a tag, one or two drafts): 14 UNEXPLAINED, from two known v0.3 faults: `txn-date` written as text (FIX-L3-15, now in the row) and tags dropped (L4-06, which the harness has no class for: BL-1594, due before promotion). The same 20 without their tags: 20 EXPECTED_DIVERGENCE (I10, M28, FIX-L3-15), 0 UNEXPLAINED, the booked results equal.
 - **New regexes:** `_ELEMENT` and `_REF`, each one pass with no nested repeat.
-- **Stated limits:** transactions for one place stand by date, then text, not in the statement's order; an entry Beancount cannot read holds no key; a v0.3 id without its `source_account` is not seen by the engine; the sidecar answers the three new refusals with `WRITE_REFUSED_CHECK_FAILED {plan}` until I8.
+- **Stated limits:** transactions for one place stand by date, then text, not in the statement's order; a key Beancount does not read is not seen (fix round 1); a v0.3 id without its `source_account` is not seen by the engine; the sidecar answers the three new refusals with `WRITE_REFUSED_CHECK_FAILED {plan}` until I8.
 - **The full runs found five pins of the registry's contents** (the engine's `test_account_edit.py`, `test_txn_add.py`, `test_txn_batch.py`, `test_fills_asked.py`; the backend's `test_writes_end_to_end.py`), each naming every shipped producer; `import.commit` added to each. A test-only change, so the rest of the suites was not run again (IMP-0159).
 - **`concept_counters.py`, 1 false positive:** the key's element pattern has colons and read as an account name; added to its reviewed sites.
+
+## Verifier
+- Round 1, head 2e7d689c: the verifier PASS WITH FINDINGS (3 Low), the finance red team PASS WITH FINDINGS (5 Low), the data-safety red team FAIL (1 High, 1 Medium, 2 Low). The orchestrator confirmed the two choices: a shared plain bank reference is not refused, the protocol number stays 7.
+- All three reviewers printed this whole journal by mistake, the Hand-off section included, so none of the three reads was blind to it.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-F1 | High | a | A line already in the ledger is saved again while its file is absent (a missing `include`, a pattern that matches nothing). The owner chose a warning, not a refusal: stated as a limit, pinned by `test_stated_limit_a_key_in_an_absent_file_is_not_seen`; the warning is BL-1595 (I8) |
+| DS-F2 | Medium | a | The same for a key in text Beancount cannot read. The same answer; `test_stated_limit_a_key_in_text_beancount_does_not_read_is_not_seen`, BL-1595 |
+| DS-F3 | Low | a | A key added from outside between the save's gate and its last swap, in a file the save does not write, is not seen. Stated in true words; `test_stated_limit_a_key_added_after_the_gate_to_a_file_the_save_does_not_write_is_not_seen` |
+| DS-F4 | Low | a | One file included under two names: the preview shows one transaction, Beancount loads two. Older, in the routing every add shares: BL-1596 |
+| V-1 | Low | a | A second `import-key` line of one posting is not read. Stated; `test_stated_limit_a_second_key_line_is_not_seen` |
+| V-2 | Low | d | INV-14's "never committed twice" was too wide. Now: never while its key stands on the same account and Beancount reads it; `test_stated_limit_a_key_whose_posting_was_moved_is_not_seen` |
+| V-3 | Low | c | Mutants on the v0.3 ids survived. The non-ASCII and the empty id, an entry with both keys, a sub-account and keys apart by a tab now have tests |
+| Finance F1 | Low | b | An imported line can change how an older entry's lots are booked. The repro and "decide before `import.commit` is promoted" are in BL-0276 |
+| Finance F2, F3 | Low | b | A `pad` can hide the anchor's change, and a split off within tolerance has no error: both in I8's row |
+| Finance F4, F5 | Low | d | Two texts to correct. Their words did not reach the implementer, so every text the finance probes show to be wrong was corrected: see the decisions below |
+
+## Decisions, fix round 1
+- **A part of the ledger Beancount cannot read does not stop an import** (owner, 2027-01-02). Asked whether an import should stop until that part is repaired (B, recommended) or warn and let him save anyway (A), he answered, verbatim: "A. Would reconciliation engine later point out that potentially duplicate transactions are causing the differences in the balance ?" So no new refusal here. His question about Reconcile is the orchestrator's to answer; nothing here answers it.
+- **What the mirror can tell by type** (agent, checked on Beancount 3.2.3): `ParserSyntaxError` and `LexerError` always mean unread text, with file and line. A missing include is a `LoadError` with no file or line, as a failed plugin is; only the generation's stamp states it. A second key line is a `ParserError`, as a wrong option is. All in BL-1595.
+- **The texts corrected for finance F4 and F5** (agent): the intent row's `ack` named only the anchor account's checks and only three kinds of error; the probes show checks of any account, a currency an account does not allow, an unused `pad` and an older entry's lots. "A draft that does not balance" is listed only beyond Beancount's tolerance. The producer's docstring said the same, and did not name the refusal inside a `pushtag` or `pushmeta` region.
+
+## Hand-off, fix round 1
+- **Product code:** none changed; `import_commit.py` changed in its docstring and one function's.
+- **Mutants again:** the six that survived the verifier's run, each now killed: the legacy id hashed as Latin-1, `ofx_id` ignored beside an `external_id`, an empty id counted, `source_account` matched as a prefix, the keys split at single spaces, a request of another mutator's shape let through.
+- **Runs:** the whole engine suite once at the fix round's commit; no other package changed.
 
 ## Golden changes
 - `test_writes_end_to_end.py`: the list of shipped producers, and the exact text of the registry's two lines in `preview.py`, whose type is now `AnyProducer`; the scan itself is unchanged. `import.commit` joins `test_writes.py`'s mutators that stay refused on a real workspace.

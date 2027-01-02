@@ -28,6 +28,7 @@ from ledger_engine.ledger.core import import_commit as ic
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
+from ledger_engine.mirror.core import rows
 from tests.ledger.contract_support import (
     CORPUS,
     LOAD_CASES,
@@ -213,6 +214,11 @@ def test_a_key_the_ledger_holds_among_others_is_refused(tmp_path: Path) -> None:
     refused(lg, "import_key_in_ledger", 0, draft(H1))
 
 
+@pytest.mark.parametrize("gap", ["\t", "\n", "  \t "])
+def test_a_key_after_any_white_space_counts(tmp_path: Path, gap: str) -> None:
+    refused(make(tmp_path, keyed(f"{H2}{gap}{H1}")), "import_key_in_ledger", 0, draft(H1))
+
+
 def test_a_key_on_any_posting_of_an_entry_counts(tmp_path: Path) -> None:
     """A hand edit may put the anchor posting last."""
     old = f'2024-01-05 * "old"\n  {FOOD}  1.00 USD\n  {BANK}  -1.00 USD\n    import-key: "{H1}"\n'
@@ -235,6 +241,76 @@ def test_a_plain_key_is_not_its_numbered_one(tmp_path: Path) -> None:
     """ADR-0026: elements are compared with their suffix. The first line of a repeated bank id left out, the second
     kept: the plain one can still be imported."""
     assert isinstance(run(make(tmp_path, keyed(H1 + DUP)), draft(H1)), sd.Produced)
+
+
+# Stated limits (the owner, 2027-01-02: warn before the save, never refuse; the warning is I8's, BL-1595). Each test
+# holds what happens today and the error Beancount lists for it, so a change of either is seen.
+
+
+def _listed(lg: Ledger) -> list[tuple[str, str | None, int | None]]:
+    """The errors of the ledger as it is, as the mirror stores them: the type, the file's name and the line."""
+    loaded = overlay.load(lg.root, {}, DESKTOP)
+    assert isinstance(loaded, overlay.Loaded), loaded
+    rows_ = rows.error_rows(loaded.reported).errors
+    return [
+        (str(kind), Path(str(path)).name, line if isinstance(line, int) else None)
+        for _, path, line, _, kind, _ in rows_
+    ]
+
+
+@pytest.mark.parametrize("pattern", ["old.beancount", "years/*.beancount"])
+def test_stated_limit_a_key_in_an_absent_file_is_not_seen(tmp_path: Path, pattern: str) -> None:
+    """DS-F1: the `include` names a file that is not there, or a pattern that matches nothing. Beancount's error has no
+    file and no line, and its type is a failed plugin's too; the load's stamp states the pattern."""
+    lg = make(tmp_path, f'include "{pattern}"\n')
+    assert isinstance(run(lg, draft(H1)), sd.Produced)
+    assert _listed(lg) == [("LoadError", "<load>", 0)]
+    loaded = overlay.load(lg.root, {}, DESKTOP)
+    assert isinstance(loaded, overlay.Loaded)
+    assert loaded.fingerprint.globs == ((str(lg.folder / pattern), ()),)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind", "at"),
+    [
+        ("-1.00 USD", "-1.00 USD USD", "ParserSyntaxError", "-1.00 USD USD"),  # the whole entry is not read
+        ("2024-01-05", "2024-02-31", "LexerError", "2024-02-31"),
+        ("    import-key", "foo\n    import-key", "LexerError", "foo"),
+        ("    import-key", "\n    import-key", "ParserSyntaxError", "    import-key"),  # a blank line ends the entry
+    ],
+)
+def test_stated_limit_a_key_in_text_beancount_does_not_read_is_not_seen(
+    tmp_path: Path, old: str, new: str, kind: str, at: str
+) -> None:
+    """DS-F2: Beancount's error names the file and the line, by a type no accounting error has."""
+    text = keyed(H1)
+    assert old in text
+    lg = make(tmp_path, text.replace(old, new))
+    assert isinstance(run(lg, draft(H1)), sd.Produced)
+    line = lg.files[lg.root].decode().split(at)[0].count("\n") + 1
+    assert (kind, "main.beancount", line) in _listed(lg)
+
+
+def test_stated_limit_a_second_key_line_is_not_seen(tmp_path: Path) -> None:
+    """V-1: Beancount keeps a posting's first `import-key` line, and an entry's first `ofx_id` line."""
+    two = keyed(H2).replace(f'    import-key: "{H2}"\n', f'    import-key: "{H2}"\n    import-key: "{H1}"\n')
+    lg = make(tmp_path, two)
+    refused(lg, "import_key_in_ledger", 0, draft(H2))
+    assert isinstance(run(lg, draft(H1)), sd.Produced)
+    assert [kind for kind, *_ in _listed(lg)] == ["ParserError"]
+    lg.files[lg.root] = (HEAD + entry('  ofx_id: "F-1"', '  ofx_id: "F-2"', f'  source_account: "{BANK}"')).encode()
+    refused(lg, "import_key_in_ledger", 0, draft("v1:ofx:F-1"))
+    assert isinstance(run(lg, draft("v1:ofx:F-2")), sd.Produced)
+
+
+def test_stated_limit_a_key_whose_posting_was_moved_is_not_seen(tmp_path: Path) -> None:
+    """V-2: an import saved, its anchor posting then moved to another account by hand."""
+    lg = make(tmp_path)
+    saved = after(lg, draft(H1))
+    lg.files[lg.root] = saved.encode()
+    refused(lg, "import_key_in_ledger", 0, draft(H1))
+    lg.files[lg.root] = saved.replace(f"  {BANK}  -4.50", f"  {BANK}:Joint  -4.50").encode()
+    assert isinstance(run(lg, draft(H1)), sd.Produced)
 
 
 def test_the_same_key_on_another_account_is_planned(tmp_path: Path) -> None:
@@ -278,6 +354,8 @@ def test_a_key_on_the_transaction_itself_names_no_account(tmp_path: Path) -> Non
 
 # The v0.3 ids (INV-21). The hashed vector: printf '%s' 'F 1' | sha256sum | cut -c1-32
 HASHED = "v1:ofx:89f125c95a00512d422fda9039b246c8"
+UMLAUT = "v1:ofx:a190b074c70ec22834325042041dd9d7"  # of "Ä/1" in UTF-8, as `test_match_keys.py` freezes it
+EMPTY = "v1:ofx:e3b0c44298fc1c149afbf4c8996fb924"  # of no bytes: what a line with an empty id is keyed by
 
 
 @pytest.mark.parametrize(
@@ -287,6 +365,7 @@ HASHED = "v1:ofx:89f125c95a00512d422fda9039b246c8"
         (['  external_id: "F-1"', '  external_id_type: "OFX"'], "v1:ofx:F-1"),
         (['  external_id: "F-1"', '  external_id_type: " ofx "'], "v1:ofx:F-1"),
         (['  ofx_id: "F 1"'], HASHED),
+        (['  ofx_id: "Ä/1"'], UMLAUT),
     ],
 )
 def test_a_line_v03_imported_is_refused_on_the_account_its_entry_states(
@@ -315,6 +394,23 @@ def test_a_v03_id_stated_for_an_account_the_entry_is_no_longer_on_is_planned(tmp
     """`source_account` is never rewritten when a posting is moved: then nothing says whose line it is."""
     lg = make(tmp_path, entry('  ofx_id: "F-1"', f'  source_account: "{BANK}"', account=CARD))
     assert isinstance(run(lg, draft("v1:ofx:F-1")), sd.Produced)
+
+
+def test_an_entry_with_both_v03_ids_holds_both(tmp_path: Path) -> None:
+    both = ['  ofx_id: "F-1"', '  external_id: "F-2"', '  external_id_type: "OFX"', f'  source_account: "{BANK}"']
+    lg = make(tmp_path, entry(*both))
+    for key in ("v1:ofx:F-1", "v1:ofx:F-2"):
+        refused(lg, "import_key_in_ledger", 0, draft(key))
+
+
+def test_a_v03_id_stated_for_an_account_whose_child_the_entry_is_on_is_planned(tmp_path: Path) -> None:
+    lg = make(tmp_path, entry('  ofx_id: "F-1"', f'  source_account: "{BANK}"', account=f"{BANK}:Joint"))
+    assert isinstance(run(lg, draft("v1:ofx:F-1")), sd.Produced)
+
+
+def test_an_empty_v03_id_is_no_id(tmp_path: Path) -> None:
+    lg = make(tmp_path, entry('  ofx_id: ""', f'  source_account: "{BANK}"'))
+    assert isinstance(run(lg, draft(EMPTY)), sd.Produced)
 
 
 def test_a_ledger_file_that_cannot_be_read_refuses(tmp_path: Path) -> None:
