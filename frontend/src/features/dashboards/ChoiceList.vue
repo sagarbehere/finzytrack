@@ -79,11 +79,14 @@ onMounted(() => void nextTick(() => root.value?.highlightSelected()))
           v-for="l in g.lines"
           :key="l.key"
           :value="l.key"
-          class="data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm outline-none select-none"
+          class="group data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm outline-none select-none"
           @select.prevent="pick(l.key)"
         >
-          <span class="[overflow-wrap:anywhere]">{{ l.label }}</span>
-          <span v-if="l.detail || l.mark" class="ml-auto text-right text-xs [overflow-wrap:anywhere]">
+          <span class="max-w-2/3 flex-none [overflow-wrap:anywhere]">{{ l.label }}</span>
+          <span
+            v-if="l.detail || l.mark"
+            class="text-muted-foreground group-data-[highlighted]:text-accent-foreground ml-auto text-right text-xs [overflow-wrap:anywhere]"
+          >
             {{ l.detail }}<template v-if="l.detail && l.mark"> · </template><strong v-if="l.mark">{{ l.mark }}</strong>
           </span>
           <Check v-if="l.key === props.chosen" aria-hidden="true" class="ml-auto size-3.5 shrink-0 self-center" />

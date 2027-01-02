@@ -53,7 +53,25 @@
 - **Part 2's order of the parameters** is taken from stated facts: a day, `years` and the period's first, `currencies` last.
 - **A press's error keeps the dashboard** (agent): the boundary takes what was thrown while drawing; an event handler's error goes to the app's own error path.
 
+## Question to the owner (reported to the orchestrator)
+- **Tabs in step across windows** (**[UX4-D19]**, 2026-12-17: "Keep in sync (Recommended)"; EP-34, 2027-01-01, came after it). With two windows on one workspace, a tab opened in one does not show in the other until its Dashboards page opens again. Options, cheapest first: **A. Leave it out** (built; recommended): the app has one window, and nothing is lost but the order of some tabs. **B. The newest list replaces the other window's**, its shown tab and choices kept: about 20 lines, and a rule for a shown tab the other window closed. **C. Merge the two lists**: what EP-34 refuses.
+
 ## Golden changes
 - `parts.test.ts`, `routes.test.ts`, `workspaceRoutes.test.ts` (unit and e2e), `shell.spec.ts`: the address `/dashboards`.
 - `keyActions.test.ts`: the scope `tablist`.
 - `e2e/harness/requestFailures.ts`: a dashboard's run ended because the address changed is no failure, as a `GET`'s is not; every other `POST` still is.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+`D` is `frontend/tests/unit/features/dashboards/`.
+- Checks, each with its must-not-pass test:
+  - only a listed path is a `POST` read, each listed path is a query of the contract, and `post` takes no signal and is sent once → `tests/unit/api/postReads.test.ts`;
+  - each way a run is dropped aborts it: a parameter, the Currency, leaving the page, showing another tab or closing it, a card's own choice → `D/dashboardsPage.test.ts` "the runs"; in both browsers, the request itself ends → `e2e/dashboards.spec.ts`;
+  - one run in flight for a tab; a card's run after the dashboard's answer, never sent when that failed, never ending it → the same block; the lane by itself → `D/parts.test.ts`;
+  - an old answer is never drawn for new choices, with a fetch that cannot be aborted → the same block; nor for the moment before anything is drawn again → `D/useRun.test.ts`;
+  - a dashboard that throws at first and on a later change → "a dashboard that throws while it is drawn": its own tab says so, the fault is in the log, another tab and the picker work, Try again draws it;
+  - a value or a name the address cannot keep → "[T4-T21]"; a name read two ways → `D/parts.test.ts`.
+- Board check (boards 1, 2 and 6, and part 2's 1 and 5; pictures of the built page at 1440 and 640 px): tabs with ×, "+", ↻ and ⋯; the title with its description, the parameters at the right, the lists with their default first, ‹ › with the end dimmed; the picker's groups, descriptions and "Open"; the tab's menu with Part 1's items; a card's chip. Different on purpose: a card is its title and one line (BB1b), and the top bar's search names pages and dashboards only (BL-0332).
+- Self-mutation: 10 by hand in a copy, on the lane, the answer's key, the signal, a card's wait, the boundary, the cascade, the silent drop, the Year list's end, the rejected values and `postRead`'s guard. Two lived at first (the answer's key, a card's wait) and each got a test; none lives.
+- Population: the calls of the window that read through `POST`: one, `dashboards.run`. The other queries the contract serves as `POST` (`query.sql`, `dashboards.validate`, `transactions.of_targets`, `ai.provider.models`) keep `post`.
+- New regexes: `words.ts` (`{name}` in a template of the backend's own) and `FaultBoundary.vue` (Vue's own word): both without a nested repeat, on short texts that are not the user's.
+- Stated limits: the tabs across windows (above); `Default currency` without its code from a bookmark that names another (BL-2558); no converted value (BL-2557); a card's title shows its tokens as written, its own parameters that do not follow the header's have no control, and a card that throws takes its own dashboard's tab (all BB1b); while a dashboard's first run fails there are no choices to change, only Try again; a finger moves a tab from its menu, not by a drag.

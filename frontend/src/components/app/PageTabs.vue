@@ -189,7 +189,7 @@ function menuClosed(): void {
 const labelOf = (id: string) => props.tabs.find((t) => t.id === id)?.label ?? ''
 
 function keepInView(): void {
-  if (rich.value) triggerOf(active.value)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  if (rich.value) triggerOf(active.value)?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 watch(active, () => void nextTick(keepInView))
 // the window, or the row around the list, got narrower (and the first time it is drawn)
@@ -205,6 +205,8 @@ const LIST = 'h-auto w-full justify-start gap-5 rounded-none border-b border-bor
 /** A list that scrolls inside itself: the line is the row's around it, and the padding keeps the focus ring whole. */
 const SCROLLING =
   '-mb-px h-auto w-auto min-w-0 justify-start gap-3 overflow-x-auto overflow-y-hidden rounded-none bg-transparent px-1 pt-1 pb-0'
+/** A tab with a × has its line under both (board 1). */
+const RICH_TAB = 'gap-1 border-b-2 pr-0.5'
 const TRIGGER =
   'h-auto flex-none rounded-none border-0 border-b-2 border-transparent px-0.5 pt-1 pb-2 text-muted-foreground ' +
   'dark:text-muted-foreground hover:text-foreground data-[state=active]:border-primary ' +
@@ -223,7 +225,8 @@ const TRIGGER =
           data-slot="ft-tab"
           class="relative flex flex-none items-center"
           :class="[
-            rich ? '' : '-mb-px',
+            rich ? RICH_TAB : '-mb-px',
+            rich && tab.id === active ? 'border-primary' : 'border-transparent',
             dragging?.from === i ? 'opacity-50' : '',
             dragging !== null && dragging.to === i && dragging.from !== i
               ? dragging.to < dragging.from
@@ -233,15 +236,19 @@ const TRIGGER =
           ]"
           @pointerdown="onPointerdown($event, i)"
         >
-          <TabsTrigger :value="tab.id" :class="TRIGGER" v-bind="keys(i)" @click="press(tab.id)">{{
-            tab.label
-          }}</TabsTrigger>
+          <TabsTrigger
+            :value="tab.id"
+            :class="[TRIGGER, rich ? '!border-transparent' : '']"
+            v-bind="keys(i)"
+            @click="press(tab.id)"
+            >{{ tab.label }}</TabsTrigger
+          >
           <button
             v-if="props.closable"
             type="button"
             tabindex="-1"
             aria-hidden="true"
-            class="text-muted-foreground hover:text-foreground hover:bg-muted ml-1 rounded p-0.5"
+            class="text-muted-foreground hover:text-foreground hover:bg-muted rounded p-0.5"
             @pointerdown.stop
             @mousedown.prevent
             @click="void close(tab.id)"
