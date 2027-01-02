@@ -32,6 +32,7 @@ from ledger_engine.ledger.core import (
     balance_edit,
     effect,
     entry_keys,
+    import_commit,
     postings,
     txn_add,
     txn_batch,
@@ -641,6 +642,7 @@ def test_the_shipped_producers_are_exactly_the_built_mutators() -> None:
         "balance.add": balance_add.produce,
         "balance.edit": balance_edit.produce_edit,  # S2006
         "balance.delete": balance_edit.produce_delete,
+        "import.commit": preview.Typed(import_commit.produce),  # S1538
     } == preview.PRODUCERS
 
 

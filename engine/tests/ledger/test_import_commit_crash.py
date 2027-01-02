@@ -204,7 +204,8 @@ def test_two_plans_of_one_import_are_saved_once() -> None:
 
 def test_a_request_of_another_mutators_shape_is_refused() -> None:
     fs = world()
-    for r, mutator in (({"drafts": []}, ic.MUTATOR), (IMPORT, "txn.add"), (IMPORT, "txn.batch")):
+    asked: list[tuple[pv.Request, str]] = [({"drafts": []}, ic.MUTATOR), (IMPORT, "txn.add"), (IMPORT, "txn.batch")]
+    for r, mutator in asked:
         refused = previewed(fs, r, mutator).refused
         assert refused is not None
         assert (refused.step, refused.reason) == ("plan", "bad_request"), mutator

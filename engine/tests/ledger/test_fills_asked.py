@@ -160,7 +160,7 @@ def test_only_the_balance_checks_producers_ask_for_fills() -> None:
     `watch`. A new producer that asks, or one that stops, fails here until `ASKING` says so."""
     asking = set[str]()
     for mutator, made in preview.PRODUCERS.items():
-        module = inspect.getmodule(made.produce if isinstance(made, preview.Resolving) else made)
+        module = inspect.getmodule(made.produce if isinstance(made, preview.Resolving | preview.Typed) else made)
         assert module is not None, mutator
         if _asks(module):
             asking.add(mutator)
