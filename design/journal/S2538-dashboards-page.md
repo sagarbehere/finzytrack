@@ -109,3 +109,9 @@
 ## Hand-off, fix round 1
 - Checks and their tests: the table above.
 - No other mechanism was added. `DialogShell`'s `returnFocus`, `postReadQuery`'s `more` and `PageTabs`' narrow line are additive; every present test of theirs passes unchanged.
+- The browsers, before the hand-off: a shown tab cut off by 5 px at 400 px (its name would not wrap), and by 24 px after a press on the part of it in view. Both mended.
+- Ten mutants of the first round and 17 of this one: none lives.
+
+## Retro
+- Build 110 min, fix 100 min, 1 verifier rounds, findings 0H/5M/10L. Cheaper gate: for each answer the page keeps, ask in the brief "what if it is from yesterday, or its file is garbled": F3 and F4, two of the five Mediums, were both a kept fact outliving what it was read from. Process checks: keysRule 1 catch / 0 false positive; knip 0 catch / 0 false positive
+- For the owner's batch: `toBeInViewport` passes on a corner; a test of "in view" measures the whole box (F5).
