@@ -116,6 +116,11 @@ class Reason(StrEnum):
     )
     NOTHING_TO_CHANGE = "nothing_to_change"  # the entries already are as asked
     TARGETS_UNREAD = "targets_unread"  # the published generation's rows that locate the targets could not be read
+    # S1079 (BL-1195): a posting shape Beancount would not read as asked, told before the read-back
+    # (`postings.shape_refusal`); each was a `bad_request` before, and is refused exactly as before
+    NEGATIVE_PRICE = "negative_price"  # a price below zero (Beancount's parser error)
+    UNITS_LEFT_OUT = "units_left_out"  # units left out under a total price `@@` or a cost
+    ZERO_UNDER_TOTAL = "zero_under_total"  # zero units under a total price `@@` or a cost with a total
 
 
 @dataclass(frozen=True, slots=True)

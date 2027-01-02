@@ -1094,6 +1094,73 @@ def test_an_ai_callers_search_takes_the_ai_slot_for_each_check(rig: ProposeRig) 
     assert not any(rig.previews.check_ai)
 
 
+# -- S1079 (BL-1195): the engine states why for the common posting shapes, and the named transaction keeps its own
+# reason's words (one issue at the request); the generic refusal keeps none (the registry's message says it).
+
+NEGATIVE_WORDS = "A price cannot be negative."
+RENAMED = {"kind": "set", "field": "narration", "value": "unreadable"}
+
+
+def _stated_engine(whole: str | None = None) -> Any:
+    """The fake engine: a transaction left with a negative price on posting 0 is refused with its stated words, one
+    renamed "unreadable" with the generic read-back text; asked for more than one transaction, it answers `whole`'s
+    words when given (the whole request's reason may be another transaction's), else the first edit's."""
+
+    def one(edit: Any) -> str | None:
+        if _final_negative_price(edit):
+            return NEGATIVE_WORDS
+        return READ_BACK if edit.get("narration") == "unreadable" else None
+
+    def engine(request: Any) -> Any:
+        said = [w for w in map(one, request.get("edits", ())) if w is not None]
+        if not said:
+            return None
+        words = whole if whole is not None and len(request.get("edits", ())) > 1 else said[0]
+        return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=words),))
+
+    return engine
+
+
+@pytest.mark.inv("INV-22")
+@pytest.mark.error_code("TRANSACTION_NOT_READ")
+def test_must_not_pass_the_named_transaction_loses_the_engines_stated_reason(rig: ProposeRig) -> None:
+    from app.platform.engine_jobs.preview import STATED_TEXTS
+
+    assert NEGATIVE_WORDS in STATED_TEXTS
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=NEGATIVE_WORDS),))
+    rig.previews.refuses = _stated_engine()
+    e = _refusal(rig, {"steps": [step({"kind": "set", "field": "narration", "value": "fine"}, 1), step(BAD_PRICE, 2)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(2))
+    assert e["issues"] == [{"path": "", "message": NEGATIVE_WORDS}]
+
+
+def test_must_not_pass_the_named_transaction_takes_another_transactions_reason(rig: ProposeRig) -> None:
+    """The whole request's refusal says a negative price (line 2's), but the search names line 1, first named, whose
+    own refusal alone is the generic one: its words are the registry's message, never line 2's reason."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=NEGATIVE_WORDS),))
+    rig.previews.refuses = _stated_engine(whole=NEGATIVE_WORDS)
+    e = _refusal(rig, {"steps": [step(RENAMED, 1), step(BAD_PRICE, 2)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(1) | {"narration": "unreadable"})
+    assert e["issues"] == []
+
+
+def test_the_named_transaction_keeps_its_own_reason_when_the_whole_request_says_another(rig: ProposeRig) -> None:
+    """The converse: the whole request's refusal is the generic text, line 1's own is a negative price."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _stated_engine(whole=READ_BACK)
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 1), step(RENAMED, 2)]})
+    assert (e["code"], e["details"]) == ("TRANSACTION_NOT_READ", _named(1))
+    assert e["issues"] == [{"path": "", "message": NEGATIVE_WORDS}]
+
+
+def test_a_generic_refusal_names_the_transaction_with_no_issue(rig: ProposeRig) -> None:
+    """The near miss: the engine's generic read-back text is not a stated reason, so the registry's message speaks."""
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses
+    e = _refusal(rig, {"steps": [step(BAD_PRICE, 2)]})
+    assert (e["code"], e["issues"]) == ("TRANSACTION_NOT_READ", [])
+
+
 @pytest.mark.parametrize(
     ("edits", "names"),
     [

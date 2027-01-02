@@ -98,7 +98,9 @@ def test_a_large_draft_is_searched_in_about_log2_previews_and_the_refused_transa
     rows: dict[TargetKey, TransactionRow] = {(f"t-{n}", f"h-{n}"): _row(n) for n in range(1, count + 1)}
     steps = [_price(n, "-2" if n == bad else "2") for n in range(1, count + 1)]
     ws = _Ws()
-    assert _refused_target(_Ctx(ws), 1, steps, rows) == (f"t-{bad}", f"h-{bad}")  # pyright: ignore[reportArgumentType]
+    found = _refused_target(_Ctx(ws), 1, steps, rows)  # pyright: ignore[reportArgumentType]
+    assert found is not None
+    assert found[0] == (f"t-{bad}", f"h-{bad}")  # S1079: with the engine's refusal of it alone
     assert ws.checks <= count.bit_length() + 2
 
 
@@ -106,4 +108,6 @@ def test_must_not_pass_a_fixed_transaction_is_named_when_a_later_step_fixed_it()
     rows: dict[TargetKey, TransactionRow] = {(f"t-{n}", f"h-{n}"): _row(n) for n in range(1, 9)}
     steps = [_price(n, "-2") for n in range(1, 9)] + [_price(n, "2") for n in range(1, 9) if n != 6]
     ws = _Ws()
-    assert _refused_target(_Ctx(ws), 1, steps, rows) == ("t-6", "h-6")  # pyright: ignore[reportArgumentType]
+    found = _refused_target(_Ctx(ws), 1, steps, rows)  # pyright: ignore[reportArgumentType]
+    assert found is not None
+    assert found[0] == ("t-6", "h-6")

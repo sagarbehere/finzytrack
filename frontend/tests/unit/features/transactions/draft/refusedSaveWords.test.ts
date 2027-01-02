@@ -2,7 +2,11 @@
 // the server names it, its date and payee, or its narration when it has no payee or an empty one (RT4-2).
 import { describe, expect, it } from 'vitest'
 
-import { notShownWords, refusedSaveWords } from '../../../../../src/features/transactions/draft/saveWords'
+import {
+  notShownWords,
+  refusedReason,
+  refusedSaveWords,
+} from '../../../../../src/features/transactions/draft/saveWords'
 
 const MESSAGE = 'Beancount would not read this transaction as the change asked for.'
 
@@ -17,6 +21,21 @@ describe('refusedSaveWords', () => {
       expect(refusedSaveWords({ date: '2026-03-31', payee, narration: 'Novel' }, MESSAGE)).toBe(
         `Not saved. 2026-03-31 Novel: ${MESSAGE} Change it and save again.`,
       )
+  })
+})
+
+// S1079 (BL-1195): the reason the server states for the transaction (one issue at the request) is said in place of
+// the registry's message, exactly as sent; none: the message
+describe('refusedReason', () => {
+  const WHY = 'A price cannot be negative.'
+  it('must not pass: the server’s stated reason is dropped or changed', () => {
+    expect(refusedReason(MESSAGE, [{ path: '', message: WHY }])).toBe(WHY)
+  })
+  it('no issue: the message', () => {
+    expect(refusedReason(MESSAGE, [])).toBe(MESSAGE)
+  })
+  it('an issue at a field is not a reason for the whole transaction: the message', () => {
+    expect(refusedReason(MESSAGE, [{ path: '/steps/0', message: WHY }])).toBe(MESSAGE)
   })
 })
 

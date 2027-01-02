@@ -317,6 +317,12 @@ REFUSED: dict[str, dict[str, Any]] = {
         "clear": ["units"],
     },
 }
+WORDS: dict[str, str] = {
+    "a negative price": "A price cannot be negative.",
+    "zero units under a total price": "A total price or cost cannot be spread over zero units.",
+    "units left out under a total price": "A total price (@@) or a cost needs the units written.",
+}
+"""S1079 (BL-1195): the engine states why for each, and the refusal names the transaction with those words."""
 PLANNED: dict[str, dict[str, Any]] = {
     "zero units with a cost (Beancount's error: advice)": {
         "set": {"units": "0", "cost": {"form": "{}", "per": "10", "currency": "EUR"}}
@@ -368,6 +374,7 @@ def test_the_editors_former_refusals_at_the_save_name_the_step_or_plan_with_advi
         assert isinstance(details, TransactionDetails), name
         assert (details.target.id, details.target.content_hash) == (first.id, first.content_hash), name
         assert (details.date, details.payee, details.narration) == (str(first.date), first.payee, first.narration), name
+        assert [(i.path, i.message) for i in e.value.issues] == [("", WORDS[name])], name  # S1079: why, in words
         # the draft stays and takes the next step: the user fixes the cell and saves again
         again = call(
             copy,
