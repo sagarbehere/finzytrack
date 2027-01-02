@@ -227,7 +227,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-TX-PLUCK | `pluck`: an array of one field | change | planned | L-B | yes | none |
 | CAP-TX-WHERE | `where`: rows matching a predicate | change | planned | L-B | yes | none |
 | CAP-TX-PIVOT | `pivot`: rows → pivot data (rows × columns) | change | built | L-B | yes | none |
-| CAP-TX-RATIO | `ratio`: one flow as a percentage of another, per key (the savings rate) | new | built | L-B | yes | none |
+| CAP-TX-RATIO | `ratio`: one flow as a percentage of another, by currency and period (the savings rate) | new | built | L-B | yes | none |
 | CAP-TX-APPENDTOTAL | `appendTotal`: rows (optionally top N) plus a grand-total row over the full input | change | built | L-B | yes | none |
 | CAP-TX-GROUPBY | `groupBy`: one row per key with exact sums | change | built | L-B | yes | none |
 | CAP-TX-RUNNINGSUM | `runningSum`: cumulative columns | change | built | L-B | yes | none |

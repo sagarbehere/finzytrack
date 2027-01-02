@@ -113,7 +113,6 @@ class RunningSumArgs(_Args, frozen=True):
 
 
 class RatioArgs(_Args, frozen=True):
-    on: Annotated[list[Text], Field(min_length=1, max_length=MAX_ENTRIES)]
     as_: Literal["percent"] = Field(alias="as")
     places: Annotated[int, Field(ge=0, le=MAX_PLACES)] | Tok
 

@@ -48,9 +48,9 @@ RUNS: Final = (
 )  # fmt: skip
 MAKES: Final = ("groupBy", "appendTotal", "runningSum", "pivot", "ratio")
 """Those that make cells of their own."""
-PARTS: Final = ("firstRow", "firstValue", "limit", "pluck", "where")
-"""Those that may leave rows out, or what says which row an amount is of: what they give is no whole flow
-(`Column.flow`), whatever the rows are."""
+KEEPS: Final = ("sortBy", "groupBy")
+"""Those after which a step's flow is still all there, no amount twice (`Column.flow`). What any other gives loses the
+mark, so a function nobody has judged is never divided."""
 DEFAULT_LIMIT: Final = 10
 
 
@@ -93,9 +93,9 @@ def apply(
         return None
     if unknown:
         add(issue(Code.UNKNOWN_LEFT_OUT, at, count=unknown))
-    if fn in PARTS:
-        return replace(made, columns=tuple(replace(column, flow=None) for column in made.columns))
-    return made
+    if fn in KEEPS:
+        return made
+    return replace(made, columns=tuple(replace(column, flow=None) for column in made.columns))
 
 
 def _apply(fn: str, frame: Frame, args: Mapping[str, object], operating: Sequence[str]) -> Frame:
