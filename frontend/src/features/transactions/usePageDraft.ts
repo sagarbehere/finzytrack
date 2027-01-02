@@ -48,6 +48,9 @@ export interface TableFocus {
   activateBlock(id: string): Promise<boolean>
   /** S1074 fix round 6 (RT6-2): whether a cell's editor is open. */
   editing(): boolean
+  /** S1078 (BL-1202): the cell that holds the grid's Tab stop, and the focus moved there. */
+  activeCell(): HTMLElement | null
+  focusActive(): Promise<void>
 }
 
 export function usePageDraft(
@@ -92,6 +95,11 @@ export function usePageDraft(
         return table.activateBlock(rowKey(target))
       },
       hidden: (target) => (held.value.has(rowKey(target)) ? null : notShownWords(target, ofTargets.data.value?.items)),
+    },
+    // S1078 (BL-1202, INV-33): the bar gone from under the focus: the grid's active cell
+    home: {
+      cell: () => page.table()?.activeCell() ?? null,
+      focus: () => page.table()?.focusActive() ?? Promise.resolve(),
     },
   })
   const draft = computed(() => draftSave.state.value.draft)

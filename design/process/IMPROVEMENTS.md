@@ -1435,3 +1435,16 @@ Format:
 - Status: in force from 2027-01-01.
 - Owner approval: 2027-01-01, in session: "Let's do 1 to 4" (the orchestrator's proposals 1 model-based tests, 2 parallel slices, 3 smaller slices, 4 BL-1183 first; 5, longer sessions, left to the owner).
 
+## IMP-0159: one full local run per slice, quick checks before a push, the full run on GitHub; A's landings reach `next` only when GitHub is green (owner, 2027-01-02)
+- Trigger: the owner, in B's session, after B measured 9 pre-push full gates on the mini PC (45-57 min each, 7.5 h in all, none found a failure, while the builders' own full runs before review found real mistakes in S2535, S2536 and S1534). Record: `2026-12-03-replan/session-1213/one-full-run/owner-decision.md` in the design archive.
+- What changed (gates; owner-approved loosening of the local push gate; CI unchanged):
+  1. One full local run per slice, by the builder before review; after a review's fixes, only the tests of what changed.
+  2. Before a push: quick checks only: the privacy scan and the staged-file guard, types, style, the tests of what changed; the whole engine suite whenever ledger-writing code changes; **on the Mac, the macOS-only tests (e.g. `engine/tests/fs/test_darwin.py`) until BL-1170 adds a macOS CI job**.
+  3. The full run is GitHub's (`ci.yml`, every job, Windows and browsers).
+  4. **A's landings** (owner, 2027-01-02, in A's session: "Green on GitHub first (Recommended)", over "Straight to next"): the lands commit is pushed to its slice or merge branch, `ci.yml` runs there, and `next` is fast-forwarded to that same commit only when every job is green. `next` stays green for the lanes.
+  5. The pre-push hook gets this quick mode in its own slice after S1080 (the "enforcement tests ran" proof moves to the builder's full run and CI); until then the hook runs as it is and no agent goes round it.
+- PROCESS.md section: §3.6 item 3, §8.5 (with the hook's slice).
+- Why: the second local full run found nothing in 9 gates while costing about 50 minutes each; GitHub runs the same suites in parallel for free.
+- Expected effect: about 45 minutes less per push; `next` never red from a landing. Metric: CI reds on `next` (target 0 from landings) and minutes per push.
+- Status: in force for reviews and landings from 2027-01-02; the hook's mode pending its slice.
+- Owner approval: 2027-01-02: in B's session, verbatim: "Yes, let's follow your latest proposal. Also tell A so it does the same (for Mac)."; in A's session, the landing route: "Green on GitHub first (Recommended)".
