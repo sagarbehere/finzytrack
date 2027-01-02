@@ -135,7 +135,7 @@ usePageKeys(
             <div class="flex flex-col gap-4">
               <CardPlace
                 v-for="(c, i) in cards"
-                :key="c.card.id ?? i"
+                :key="`${c.card.id ?? ''}:${String(i)}`"
                 :ws="props.ws"
                 :lane="lane"
                 :dashboard="props.item.id"

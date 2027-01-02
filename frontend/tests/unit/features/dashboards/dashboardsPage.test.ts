@@ -231,6 +231,14 @@ describe('[CAP-DASH-PICKER] the picker', () => {
   })
 })
 
+it('two cards with one id stand in their places and take nothing with them @regression-guard', async () => {
+  const cards = YEAR_SUMMARY['widgets'] as readonly object[]
+  await page(createDashboardsServer([{ ...YEAR_SUMMARY, widgets: [cards[0], { ...cards[0], title: 'Twin' }] }]))
+  expect(all('section h2').map(text)).toEqual(['Total Income', 'Twin'])
+  await choose('Year', '2025')
+  expect(cardText('Twin')).toContain('Ready.')
+})
+
 describe('a workspace with nothing to open', () => {
   it('says so, offers Read again and no list', async () => {
     const p = await page(createDashboardsServer([]))
