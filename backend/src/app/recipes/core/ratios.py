@@ -56,9 +56,14 @@ def ratio(first: Frame, second: Frame, args: Mapping[str, object]) -> Frame:
     keys, its = _keys(first, 0, part, of), _keys(second, 1, whole, other)
     if len(keys) != len(its):
         raise BadInput(1, 'only one of the two still has its periods; add both up over them ("groupBy"), or neither')
+    if second.columns[whole].adds == "repeated":  # so "groupBy" adds none of it up either
+        raise BadInput(1, 'its step counts a posting under each of its tags; take "tag" out of the step\'s "by"')
     for at, column in enumerate(second.columns):
         if at not in (*its, whole) and not column.period:
-            rule = f'its rows also go by "{short(column.name, 24)}"; add them up first, with "groupBy" on "currency"'
+            name = short(column.name, 24)
+            if column.type == "money":
+                raise BadInput(1, f'it has a second figure, "{name}"; ask its step for "flow" alone')
+            rule = f'its rows also go by "{name}"; add them up first, with "groupBy" on "currency"'
             raise BadInput(1, rule + (' and "period"' if len(its) > 1 else ""))
     divisors = {tuple(row[at] for at in its): cast("str", row[whole]) for row in second.rows}
     if len(divisors) < len(second.rows):
@@ -84,7 +89,7 @@ def _flow(frame: Frame, place: int) -> tuple[int, StepFlow]:
     for at, column in enumerate(frame.columns):
         if column.flow is not None:
             if not column.flow.closed:
-                raise BadInput(place, 'its step leaves closed accounts out; take "include_closed" out of it')
+                raise BadInput(place, 'a rate needs every account; take "include_closed" out of its step')
             return at, column.flow
     rule = 'it must be a "ledger" step\'s "flow", only "sortBy" or "groupBy" between; filter in the step or after this'
     raise BadInput(place, rule)
@@ -97,6 +102,6 @@ def _keys(frame: Frame, place: int, at: int, flow: StepFlow) -> tuple[int, ...]:
     if not any(column.period for column in frame.columns):
         return (currency,)
     if flow.period not in names:
-        rule = 'its rows no longer say their whole "period"; for a rate of each year, give both steps "every": "year"'
-        raise BadInput(place, rule)
+        rule = 'its rows lost their whole "period"; add "period" to the key of "groupBy"'
+        raise BadInput(place, rule + ("" if flow.every == "year" else ', or give both steps "every": "year"'))
     return currency, names.index(flow.period)

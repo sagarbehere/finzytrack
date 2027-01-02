@@ -305,7 +305,11 @@ def test_a_part_of_the_period_names_none(key: str) -> None:
     for place, inputs in enumerate(((parts, whole), (whole, parts))):
         path, rule = refused(*inputs)
         assert path == f"/inputs/{place}"
+        assert 'add "period"' in rule
         assert '"every": "year"' in rule
+    years = [replace(one, columns=tuple(replace(c, flow=c.flow and replace(c.flow, every="year")) for c in one.columns))
+             for one in (parts, whole)]  # fmt: skip
+    assert '"year"' not in refused(years[0], years[1])[1]  # they are by year already
 
 
 # -- which rows --------------------------------------------------------------------------------------------------------
@@ -326,20 +330,43 @@ def test_each_row_of_the_first_has_its_own_rate() -> None:
     [(FLOW, "currency", 'on "currency"'), (SERIES, ["period", "currency"], 'on "currency" and "period"')],
     ids=["whole", "series"],
 )
-def test_the_second_has_one_row_a_currency_by_its_columns(more: tuple[Column, ...], key: Any, words: str) -> None:
+@pytest.mark.parametrize("name", ["account", "account_kind", "payee", "meta.city"])
+def test_the_second_has_one_row_a_currency_by_its_columns(
+    more: tuple[Column, ...], key: Any, words: str, name: str
+) -> None:
     """Whatever the rows are. Must not pass: the last of two rows, or an account's name that two steps give to other
     accounts (`account_level`), such as 125.0%."""
     row: tuple[Cell, ...] = ("USD", "10") if more is FLOW else ("2026-03", 3, "USD", "10")
     whole = flow(row, columns=more)
     for rows in ((), (("A", *row),), (("A", *row), ("B", *row))):
-        by = flow(*rows, columns=(ACCOUNT, *more))
+        by = flow(*rows, columns=(Column(name, "account" if name == "account" else "text"), *more))
         for first in (whole, by):
             path, rule = refused(first, by)
             assert path == "/inputs/1"
-            assert '"account"' in rule
+            assert f'go by "{name}"' in rule
             assert rule.endswith(words)
         added = made("groupBy", by, key=key, sum=["flow"])  # what the words say to do
         assert len(rates(by, added)) == len(rows)
+
+
+def test_a_second_by_tag_is_told_what_helps() -> None:
+    """`groupBy` adds nothing of it up. Must not pass: the words that send to it."""
+    tagged = replace(FLOW[1], adds="repeated")
+    for columns in ((Column("tag", "text"), CURRENCY, tagged), (ACCOUNT, Column("tag", "text"), CURRENCY, tagged)):
+        by = flow(columns=columns)
+        assert tried(by, flow(("USD", "1")))[1] == []  # each tag over the whole is well
+        path, rule = refused(flow(("USD", "1")), by)
+        assert path == "/inputs/1"
+        assert 'take "tag" out' in rule
+        assert "groupBy" not in rule
+
+
+def test_a_second_figure_is_called_one() -> None:
+    both = flow(("USD", "1", "5"), columns=(*FLOW, Column("balance", "money", "currency")))
+    path, rule = refused(flow(("USD", "1")), both)
+    assert path == "/inputs/1"
+    assert 'a second figure, "balance"' in rule
+    assert rates(both, flow(("USD", "4"))) == [(Decimal("25.0"), None)]
 
 
 def test_two_rows_of_one_currency_are_a_fault_of_ours_never_a_rate() -> None:

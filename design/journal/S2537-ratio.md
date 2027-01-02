@@ -6,15 +6,17 @@
   2. *Family history*: the functions (S2513, one fix round), those that sum (S2526, one). No cap is raised.
   3. *What a rule could infer*, and what it acts on instead:
 
+(Rows 2, 6 and 7 as the owner decided before fix round 2; rows 1, 3, 4 and 9, and "When a missing row is zero", are replaced by "Decisions, fix round 1".)
+
 | # | What could be guessed | What it acts on instead |
 |---|---|---|
 | 1 | Which column of an input is divided | Its one column typed `money` or `units`. None, or two (`balance` has two), is an error that says what to do; never the first, never a name, never a `number` (it has no currency to compare) |
-| 2 | Which rows belong together | The columns `on` names, by value and kind: text `1` is not the number 1. Keys of two kinds can never meet, so they are an error, not "no income" everywhere |
+| 2 | Which rows belong together | Nobody chooses it (the owner, 2027-01-02: "remove that choice, match by currency and period"): the flow's own currency column and, in a series, its `period`, both named by the step |
 | 3 | That a divisor row that is not there is zero | The spec's rule (B.8 item 13), kept where it is true: the step answered whole and has nothing for that key. See "When a missing row is zero" |
 | 4 | That an empty amount is zero | Never: no rate, and the note `NOT_KNOWN` |
 | 5 | Which of two divisor rows of one key is meant | None: an error. Two dividend rows of one key are no choice: each has its own rate (food and rent, each over all spending) |
-| 6 | That two amounts are of one currency | Their own currency cells. Two currencies on one row are refused, whatever `on` says |
-| 7 | That two amounts are of one period | When both steps say their periods and `on` names no period column, the cells they share must be the same, else an error. March 2026 over March 2025 is asked by `on: ["period_month"]` |
+| 6 | That two amounts are of one currency | A row is matched by its currency, so two never meet |
+| 7 | That two amounts are of one period | Both steps were asked for the same first and last day, `every` and `future`, and a row of a series is matched by its whole `period`. A year over another is not asked for here (BL-2554) |
 | 8 | That a negative income was meant as a plus | Nothing: `DIVISOR_NEGATIVE`. The step's `sign` is the author's |
 | 9 | That a total, or a running total, divides like any amount | Refused: a total row has no keys, and a month without income has no running total, which is not zero |
 
@@ -127,5 +129,16 @@ These replace fix round 1's decision that `on` names the currency's column, and 
 - Self-mutation on the changed lines: 31 loosening mutants, all killed.
 - B.3's recipe lost `on`, and its test was compared with the spec by a script again. Contracts: the catalog and its version. BL-2554 is widened.
 
+## Verifier, round 3
+- Round 3, head d5ef7c6d: the verifier, PASS WITH FINDINGS, 0 High, 0 Medium, 5 Low; no wrong number and no wrong pairing found. An all-Low round lands without a confirming one (IMP-0157).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | A second input by `tag` was sent to `groupBy`, which refuses it. The words say to take `tag` out of the step, the catalog's too: T `test_a_second_by_tag_is_told_what_helps`. |
+| V2 | Low | d | For a lost period the words named only `every: "year"`. They say to add `period` to the key first, and the year only when the steps are not by year: T `test_a_part_of_the_period_names_none`. |
+| V3 | Low | d | `include_closed: false` without `by` account was refused for a false reason. Still refused, since the mark does not say which step it is; the words are "a rate needs every account", and the docstring says both cases. |
+| V4 | Low | d | A second measure was called what the rows go by. It is called a second figure: T `test_a_second_figure_is_called_one`. |
+| V5 | Low | c | No case but `account` held the second input's columns. T `test_the_second_has_one_row_a_currency_by_its_columns` has four, and kills the verifier's mutant. |
+
 ## Retro
-- Build 75 min, fix 85 min, 2 verifier rounds, 2 red teams, findings 0H/6M/12L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once, and `test_globals.py` beside them the two module-level columns before the 46-minute run. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`), test_globals 1 catch / 0 false positive
+- Build 75 min, fix 105 min, 3 verifier rounds, 2 red teams, findings 0H/6M/17L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once, and `test_globals.py` beside them the two module-level columns before the 46-minute run; and asking at the brief what the savings rate alone needs would have built the narrow function at once. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`), test_globals 1 catch / 0 false positive

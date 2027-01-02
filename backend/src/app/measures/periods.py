@@ -42,7 +42,8 @@ class StepFlow:
     period: str | None
     """The column that names the whole period of a row, in a series."""
     closed: bool
-    """Whether closed accounts have their rows; without them it is not all of the flow."""
+    """Whether closed accounts may have rows of their own (`include_closed`). Without them a step by account leaves
+    their flow out, and in any other step it counts all the same; the mark does not say which of the two it is."""
 
 
 def split(first: date, last: date, every: Every) -> Iterator[Period]:
