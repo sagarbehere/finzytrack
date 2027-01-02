@@ -159,6 +159,8 @@ TABLES: Final[tuple[Table, ...]] = (
             Column("open_key_digest", TEXT, public=False),
             Column("close_key_digest", TEXT, public=False),
             Column("close_metadata_json", TEXT),
+            Column("path_below_root", TEXT, public=False),
+            Column("path_segments_json", TEXT, public=False),
         ),
         legacy=("name", "open_date", "close_date", "currencies_json", "booking", "metadata_json"),
     ),
@@ -167,6 +169,8 @@ TABLES: Final[tuple[Table, ...]] = (
         (
             Column("name", TEXT, public=False),
             Column("account_kind", TEXT, public=False),
+            Column("path_below_root", TEXT, public=False),
+            Column("path_segments_json", TEXT, public=False),
         ),
         legacy=None,
     ),

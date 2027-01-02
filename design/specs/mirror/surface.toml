@@ -702,6 +702,34 @@ why = "A close's `reason` is a released key read forever (INV-21); the account d
 user_sql = true
 status = "decided"
 
+[[table.column]]
+name = "path_below_root"
+type = "TEXT"
+format = "text"
+meaning = "The account's name without its root, whatever the root is called: `Insurance:Health` for `Expenses:Insurance:Health`; NULL for a root alone and for a name with an empty part (only a plugin makes one)."
+source = "The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README \"Account paths\"."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024", "CAP-DASH-LEDGER-STEP"]
+why = "A card names an account by its path below the root, and no reader takes a name apart at `:` (EP-23; B-boards B.8 item 19 (b))."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "path_segments_json"
+type = "TEXT"
+format = "json-list"
+meaning = "The parts of `path_below_root`, in order, as a JSON list (`[\"Insurance\", \"Health\"]`); NULL when it is."
+source = "The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README \"Account paths\"."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024", "CAP-DASH-LEDGER-STEP"]
+why = "A card names an account by its path below the root, and no reader takes a name apart at `:` (EP-23; B-boards B.8 item 19 (b))."
+user_sql = false
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── account_parents
 [[table]]
 name = "account_parents"
@@ -738,6 +766,34 @@ origin = "v0.4"
 change = "new"
 cites = ["ADR-0024"]
 why = "Custom root names work end to end."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "path_below_root"
+type = "TEXT"
+format = "text"
+meaning = "As `accounts.path_below_root`; NULL for a root."
+source = "The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README \"Account paths\"."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024", "CAP-DASH-LEDGER-STEP"]
+why = "A card names an account by its path below the root, and no reader takes a name apart at `:` (EP-23; B-boards B.8 item 19 (b))."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "path_segments_json"
+type = "TEXT"
+format = "json-list"
+meaning = "As `accounts.path_segments_json`; NULL for a root."
+source = "The account grammar (`kernel.grammar.below_root`, EP-23), as Beancount's `account.sans_root`; README \"Account paths\"."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024", "CAP-DASH-LEDGER-STEP"]
+why = "A card names an account by its path below the root, and no reader takes a name apart at `:` (EP-23; B-boards B.8 item 19 (b))."
 user_sql = false
 status = "decided"
 

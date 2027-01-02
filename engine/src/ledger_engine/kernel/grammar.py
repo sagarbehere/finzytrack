@@ -123,6 +123,24 @@ def account_parents(account: str) -> tuple[str, ...]:
     return tuple(":".join(parts[:end]) for end in range(len(parts) - 1, 0, -1))
 
 
+@dataclass(frozen=True, slots=True)
+class BelowRoot:
+    """What an account is called below its root: `path` as written, and its `segments`, none of them empty."""
+
+    path: str
+    segments: tuple[str, ...]
+
+
+def below_root(account: str) -> BelowRoot | None:
+    """`Expenses:Insurance:Health` gives `Insurance:Health` and its two segments, whatever the root is called
+    (Beancount's `account.sans_root`; S2539). None when nothing is below the root, and for a name with an empty part
+    (only a plugin makes one: the parser refuses both)."""
+    root, *segments = account.split(":")
+    if not root or not segments or not all(segments):
+        return None
+    return BelowRoot(":".join(segments), tuple(segments))
+
+
 # @concept currency-grammar
 def parse_currency(text: str) -> Currency | Invalid:
     as_commodity, commodity_errors, _ = port.parse_string(f"{PROBE_DATE} commodity {text}\n".encode())

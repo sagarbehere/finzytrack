@@ -350,6 +350,8 @@ def test_the_columns_say_what_they_hold(r: Rig) -> None:
     got = r.card(step(measure=["flow", "balance"], by=["account", "account_kind"]))
     assert [(c["name"], c["type"], c["currency_column"]) for c in got["frame"]["columns"]] == [
         ("account", "account", None),
+        ("account_label", "text", None),
+        ("label_parts", "text_list", None),
         ("account_kind", "text", None),
         ("currency", "text", None),
         ("flow", "money", "currency"),

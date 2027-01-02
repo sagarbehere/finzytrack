@@ -77,7 +77,13 @@ def comparable(frame: Frame, name: object, key: Parts) -> int:
     at = field_of(frame, name, key)
     if frame.columns[at].type is None and any(row[at] is not None for row in frame.rows):
         raise BadArg(key, f'the step it reads does not say what "{name}" holds; add it to "columns"')
+    _no_list(frame.columns[at], key)
     return at
+
+
+def _no_list(column: Column, key: Parts) -> None:
+    if column.type == "text_list":
+        raise BadArg(key, f'"{short(column.name)}" holds lists, which are not compared; name "account" instead')
 
 
 def key_of(column: Column, cell: Cell) -> Key:
@@ -93,6 +99,7 @@ def group_field(frame: Frame, name: object, key: Parts) -> int:
     at = field_of(frame, name, key)
     if frame.columns[at].type in ("money", "units"):
         raise BadArg(key, f'"{short(str(name))}" holds amounts, and rows are never put together by an amount')
+    _no_list(frame.columns[at], key)
     return at
 
 
@@ -147,7 +154,7 @@ class Amounts:
         if self.column.whole and any(cell is None for cell in cells):
             return None
         known = [
-            cell if isinstance(cell, str) else Decimal(cell)  # exact: an int or a Decimal, for no cell is a float
+            cell if isinstance(cell, str) else Decimal(str(cell))  # exact: an int or a Decimal, for no cell is a float
             for cell in cells
             if cell is not None
         ]

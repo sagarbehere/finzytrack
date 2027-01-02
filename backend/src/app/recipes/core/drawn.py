@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Final, cast
 
-from app.recipes.core.frames import NUMERIC, Cell, Frame
+from app.recipes.core.frames import NUMERIC, Frame
 from app.recipes.core.issues import Code, Issue, Parts, issue
 
 __all__ = ["can_draw", "lines"]
@@ -54,7 +54,7 @@ def can_draw(viz: Mapping[str, object], frame: Frame, at: Parts, add: Callable[[
     return good
 
 
-def lines(viz: Mapping[str, object], frame: Frame, rows: Sequence[Sequence[Cell]]) -> list[tuple[str, str]] | None:
+def lines(viz: Mapping[str, object], frame: Frame, rows: Sequence[Sequence[object]]) -> list[tuple[str, str]] | None:
     """The amounts, each with its currency, that `viz` draws of `rows` (of `frame`, as many as are shown), in their
     order; None when what it draws is not money."""
     if frame.shape == "pivot":

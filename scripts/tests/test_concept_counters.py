@@ -464,6 +464,23 @@ class SidecarTolerance(unittest.TestCase):
         self.assertFalse(any(p.startswith("backend/src/app/domain/tolerance.py") for p in got), got)
 
 
+class AccountLabels(unittest.TestCase):
+    """S2539 (joint read M10): what a card calls an account comes from the engine's path and segments. Must not pass: a
+    label made by taking the name apart in the sidecar, in any module the label goes through."""
+
+    MODULES = ("domain/account_labels", "mirror/listing", "measures/ledger", "recipes/usecases/run", "recipes/core/drawn")
+    SPLITS = ('name.split(":", 1)[1]', 'name.partition(":")[2]', 'name[name.index(":") + 1 :]', 're.split(":", name)')
+
+    def test_a_label_taken_from_the_name_is_refused(self) -> None:
+        for module in self.MODULES:
+            rel = f"backend/src/app/{module}.py"
+            self.assertTrue((cc.ROOT / rel).is_file(), rel)
+            for split in self.SPLITS:
+                with self.subTest(module=module, split=split):
+                    got = found(f"import re\ndef label(name):\n    return {split}\n", rel)
+                    self.assertTrue(any("EP-23: account-grammar:" in p for p in got), got)
+
+
 class RealTrees(unittest.TestCase):
     def test_the_product_code_has_one_home_per_concept(self) -> None:
         # EP-23, INV-02: the check holds on the real engine, backend and frontend trees.

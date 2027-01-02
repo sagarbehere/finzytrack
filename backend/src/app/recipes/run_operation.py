@@ -195,7 +195,11 @@ class FrameOut(BaseModel, frozen=True):
     shape: Literal["rows", "row", "scalar", "pivot"]
     columns: list[FrameColumn]
     pivot: PivotOut | None
-    rows: Annotated[list[list[StrictStr | StrictBool | None]], Field(json_schema_extra={"x-ft-untrusted-cells": True})]
+    rows: Annotated[
+        list[list[StrictStr | StrictBool | list[StrictStr] | None]],
+        Field(json_schema_extra={"x-ft-untrusted-cells": True}),
+    ]
+    """A cell of a `text_list` column is a list of texts: where a label may break over two lines."""
     truncated: bool
     """Only the first rows are here (`ROWS_CAPPED`)."""
 

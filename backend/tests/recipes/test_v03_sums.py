@@ -33,6 +33,12 @@ RIGHT = [name for name in CALLS if not name.startswith("D")]
 BOOKS = {"spending in two currencies": Book()}
 
 
+def without_labels(frame: dict[str, Any]) -> dict[str, Any]:
+    """The frame as v0.3's calls were given it, before a row had its account's label (S2539)."""
+    kept = [i for i, c in enumerate(frame["columns"]) if c["name"] not in ("account_label", "label_parts")]
+    return {"columns": [frame["columns"][i] for i in kept], "rows": [[row[i] for i in kept] for row in frame["rows"]]}
+
+
 @pytest.fixture(scope="module")
 def frames(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Frame]:
     """Each input, typed: the step's own columns and rows, or the hand-made rows."""
@@ -43,7 +49,7 @@ def frames(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Frame]:
             continue
         r = rig(tmp_path_factory.mktemp("book"), BOOKS.get(name, SPENDING))
         (got,) = r.run(board(card("c", {"id": "s", "kind": "ledger", "ledger": one["spec"]})))["widgets"]
-        wire = got["frame"]
+        wire = without_labels(got["frame"])
         assert ([c["name"] for c in wire["columns"]], wire["rows"]) == (one["columns"], one["rows"]), name
         columns = tuple(
             Column(

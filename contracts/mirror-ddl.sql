@@ -49,11 +49,15 @@ CREATE TABLE m_accounts (
   account_kind TEXT,
   open_key_digest TEXT,
   close_key_digest TEXT,
-  close_metadata_json TEXT
+  close_metadata_json TEXT,
+  path_below_root TEXT,
+  path_segments_json TEXT
 );
 CREATE TABLE m_account_parents (
   name TEXT,
-  account_kind TEXT
+  account_kind TEXT,
+  path_below_root TEXT,
+  path_segments_json TEXT
 );
 CREATE TABLE m_running_balances (
   account TEXT,

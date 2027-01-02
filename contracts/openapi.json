@@ -7664,6 +7664,7 @@
           "number",
           "percent",
           "text",
+          "text_list",
           "date",
           "bool",
           "account"
@@ -14191,6 +14192,12 @@
                   },
                   {
                     "type": "boolean"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
                   },
                   {
                     "type": "null"

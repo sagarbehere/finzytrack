@@ -41,6 +41,7 @@ IMPORTS: dict[str, frozenset[str]] = {
     "itertools": frozenset({"batched", "islice"}),
     "typing": frozenset({"Final", "Literal"}),
     "app.domain.account_keys": frozenset({"read_as"}),
+    "app.domain.account_labels": frozenset({"AccountLabel", "itself", "label_of"}),
     "app.domain.accounts": frozenset({"KINDS"}),
     "app.domain.balances": frozenset({"HeldAt", "PostingAmount", "own_figures", "per_commodity"}),
     "app.domain.currency_order": frozenset({"currency_order"}),

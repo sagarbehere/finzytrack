@@ -64,6 +64,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.account_labels import AccountPath
 from app.domain.accounts import KINDS
 from app.domain.balances import HeldAt, PostingAmount, Sums
 from app.domain.investments.lots import AtCost
@@ -2554,7 +2555,8 @@ class MeasuredAccounts:
     - `parent`: each name (declared, a parent no `open` names, or only posted to) with its parent, None for a root;
     - `kinds`: each one's canonical kind; a name the mirror gives none is absent;
     - `closed`: the accounts with a `close`, at any date (as `accounts.balances`' "closed now");
-    - `first`: the date of each account's own first posting in each commodity.
+    - `first`: the date of each account's own first posting in each commodity;
+    - `paths`: each one's path below its root (S2539); absent for a root, and for a name only posted to.
 
     A mirror whose postings are out of date order has none (`_day_cuts`): no day of it could be cut."""
 
@@ -2562,6 +2564,7 @@ class MeasuredAccounts:
     kinds: Mapping[str, str]
     closed: frozenset[str]
     first: Mapping[tuple[str, str], str]
+    paths: Mapping[str, AccountPath]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2622,6 +2625,13 @@ _HELD_ROWS: Final = (
 checks that order as it reads."""
 
 
+_PATHS: Final = (
+    "SELECT name, path_below_root, path_segments_json FROM m_accounts WHERE path_below_root IS NOT NULL"
+    " UNION ALL SELECT name, path_below_root, path_segments_json FROM m_account_parents"
+    " WHERE path_below_root IS NOT NULL"
+)
+
+
 def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
     """The ledger's `MeasuredAccounts`. A posting without units (Beancount leaves none only on an error) is no
     posting here, as in `posting_amounts`."""
@@ -2640,7 +2650,16 @@ def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
         kinds={name: kind for name, kind in kinds.items() if kind is not None},
         closed=frozenset(_text(n) for n, _ in _run(con, _CLOSED, ())),
         first=first,
+        paths={_text(n): _path(path, parts) for n, path, parts in _run(con, _PATHS, ())},
     )
+
+
+def _path(text: object, segments: object) -> AccountPath:
+    found = _json(segments)
+    parts = [_text(one) for one in cast("list[object]", found)] if isinstance(found, list) else []
+    if not parts or not all(parts):
+        raise _bad(segments)
+    return AccountPath(_text(text), tuple(parts))
 
 
 def dated_amounts(
