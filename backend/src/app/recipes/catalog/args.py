@@ -21,7 +21,7 @@ money would be typed as Money text, never a JSON number.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
@@ -34,6 +34,8 @@ __all__ = ["function_args", "generator_args", "page_query"]
 Tok = Annotated[str, Field(pattern=f"^{TOKEN_PATTERN}$")]
 """One `{{…}}` token, the whole value."""
 Text = Annotated[str, Field(min_length=1)]
+MAX_PLACES: Final = 6
+"""The most decimals of a percentage."""
 Fields = Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
 Built = Annotated[str, Field(pattern=TOKEN_PATTERN)]
 """Text holding at least one `{{…}}` token: a text argument built by substitution, its form checked after it."""
@@ -110,6 +112,12 @@ class RunningSumArgs(_Args, frozen=True):
     orderBy: Text | None = None
 
 
+class RatioArgs(_Args, frozen=True):
+    on: Annotated[list[Text], Field(min_length=1, max_length=MAX_ENTRIES)]
+    as_: Literal["percent"] = Field(alias="as")
+    places: Annotated[int, Field(ge=0, le=MAX_PLACES)] | Tok
+
+
 class EnvelopeArgs(_Args, frozen=True):
     reset: bool | Tok | None = None
     resetFrom: Date | None = None
@@ -149,6 +157,8 @@ def function_args(name: str) -> type[_Args] | None:
             return GroupByArgs
         case "runningSum":
             return RunningSumArgs
+        case "ratio":
+            return RatioArgs
         case "envelopeRollover" | "envelopeBalances":
             return EnvelopeArgs
         case "budgetTree":

@@ -307,6 +307,23 @@ def _functions() -> tuple[Entry, ...]:
             example={"args": {"fields": ["amount"], "orderBy": "date"}},
         ),
         _fn(
+            "ratio",
+            "An amount as a percentage of another.",
+            "Divides the amount of each row of the first input by the amount of the second input's row with the same "
+            "`on` columns, and adds `rate`, a percentage (52.9 is 52.9%) to `places` decimals, rounded half to even "
+            "once. Name the currency's column in `on`: two currencies on one row are an error, never converted. Each "
+            "input has one amount with a currency. Every row of the first input is kept; a row the second does not "
+            "have reads as zero, so give both steps the same dates. Where there is no `rate`, the text column `note` "
+            "has a code: `DIVISOR_ZERO` (the second amount is zero, or has no row), `DIVISOR_NEGATIVE` (it is below "
+            'zero; income is, unless its step says `sign` "negated"), `NOT_KNOWN` (either amount is empty). A `ledger` '
+            'step leaves a row of zero out: `zeros` "keep" on the first input keeps its line, such as 0.0% of an '
+            "income that was all spent. Leave rows out (`where`, `limit`) after it, not before. Rates are never added. "
+            "A card names `rate` in its `valueField`.",
+            "rows: the first input's columns, rate, note",
+            inputs=(_rows(), _rows()),
+            example={"args": {"on": ["currency"], "as": "percent", "places": 1}},
+        ),
+        _fn(
             "envelopeRollover",
             "Envelope budget per period with what carries over.",
             "Per period: budget, actual, what is available and what carried over; `reset` with `resetFrom` starts "

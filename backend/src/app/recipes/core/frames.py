@@ -140,6 +140,9 @@ class Frame:
     columns: tuple[Column, ...]
     rows: tuple[tuple[Cell, ...], ...]
     pivot: Pivot | None = None
+    part: bool = False
+    """Whether rows that hold amounts may have been left out, by a function or by the step: then a row that is not here
+    is not zero (`app.recipes.core.ratios`)."""
 
 
 def column_type(stated: Stated) -> tuple[ColumnType, str | None, str | None] | None:

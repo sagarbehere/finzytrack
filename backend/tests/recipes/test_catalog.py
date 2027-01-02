@@ -48,6 +48,8 @@ TRANSFORMS = {
     "budgetTree",
 }
 """v0.3's 19 transforms but `none` (M9: removed by the upgrader; dropped here)."""
+OURS = {"ratio"}
+"""The functions v0.3 did not have (B-core B.8 "Entries added for B-boards")."""
 GENERATORS = {
     "currentYear",
     "currentMonth",
@@ -136,7 +138,7 @@ def test_the_sections_are_b8s() -> None:
 
 def test_the_functions_are_v03s_transforms_with_none_and_the_compute_functions_kept_as_entries() -> None:
     cat = catalog()
-    assert names(cat, "functions", "current") == TRANSFORMS
+    assert names(cat, "functions", "current") == TRANSFORMS | OURS
     assert names(cat, "functions", "deprecated") == {"budget_for_range"}
     assert names(cat, "functions", "dropped") == {"none", "cash_instruments", "portfolio_returns", "portfolio_series"}
     budget = cat.entry("functions", "budget_for_range")
@@ -145,7 +147,7 @@ def test_the_functions_are_v03s_transforms_with_none_and_the_compute_functions_k
     assert budget.replaced_by is not None
     assert "budget" in budget.replaced_by
     assert budget.removed_after == "0.4.x"  # B.2 M22: "removed after 0.4.x, ADR-0048"
-    for name in TRANSFORMS:
+    for name in TRANSFORMS | OURS:
         one = cat.entry("functions", name)
         assert one is not None
         assert not one.reads_ledger, name

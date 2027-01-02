@@ -2882,6 +2882,24 @@ code = []
 tests = []
 
 [[capability]]
+id = "CAP-TX-RATIO"
+area = "Catalog: transforms"
+capability = "`ratio`: one amount as a percentage of another, per key (the savings rate)"
+v04 = "new"
+v04_note = "backend (B-boards C6, B.8 item 13). Built (S2537): exact, rounded half to even once, per currency and never converted, every row of the first input kept, no rate over zero, a negative or an unknown amount, with the reason as a code"
+status = "built"
+milestone = "L-B"
+release_blocking = "yes"
+writes = "none"
+doc = "reference/dashboard-recipes.md#catalog"
+legacy_entry = "—"
+demo = "no"
+backlog = []
+adrs = []
+code = []
+tests = []
+
+[[capability]]
 id = "CAP-TX-APPENDTOTAL"
 area = "Catalog: transforms"
 capability = "`appendTotal`: rows (optionally top N) plus a grand-total row over the full input"

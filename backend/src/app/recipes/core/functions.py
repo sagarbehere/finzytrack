@@ -1,9 +1,10 @@
-"""The catalog functions over one frame (B-core B.1 `fn`, B.8; S2513, BC6a part 2).
+"""The catalog functions (B-core B.1 `fn`, B.8; S2513, BC6a part 2).
 
 Here `firstRow`, `firstValue`, `sortBy`, `limit`, `pluck` and `where`, which sum nothing; `groupBy`, `appendTotal` and
-`runningSum` are `app.recipes.core.sums`', `pivot` is `app.recipes.core.pivots`' (S2526, BC8); the budget joins are
-BC14's and BC15's (`app.recipes.core.plan.NOT_BUILT`). Their arguments were read by the catalog's models after
-substitution (`app.recipes.usecases.arguments`); what those cannot know, the frame's columns, is judged here:
+`runningSum` are `app.recipes.core.sums`', `pivot` is `app.recipes.core.pivots`' (S2526, BC8); `ratio`, which reads two
+frames, is `app.recipes.core.ratios`' (S2537, BB0b); the budget joins are BC14's and BC15's
+(`app.recipes.core.plan.NOT_BUILT`). Their arguments were read by the catalog's models after substitution
+(`app.recipes.usecases.arguments`); what those cannot know, the frame's columns, is judged here:
 
 - **cells compare by their column's type**: money, units, numbers and percentages as decimals; everything else as it
   is written, so a text column sorts `10` before `9`. A column nobody typed cannot be compared (`BAD_ARG`), unless it
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Final, cast
 
@@ -35,15 +37,19 @@ from app.recipes.core.fields import BadArg, Key, NotAdditive, beside, comparable
 from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.pivots import pivot
+from app.recipes.core.ratios import BadInput, ratio
 from app.recipes.core.sums import append_total, group_by, running_sum
 
-__all__ = ["RUNS", "SUMS", "apply"]
+__all__ = ["MAKES", "RUNS", "apply"]
 
 RUNS: Final = (
     "firstRow", "firstValue", "sortBy", "limit", "pluck", "where", "groupBy", "appendTotal", "runningSum", "pivot",
+    "ratio",
 )  # fmt: skip
-SUMS: Final = ("groupBy", "appendTotal", "runningSum", "pivot")
+MAKES: Final = ("groupBy", "appendTotal", "runningSum", "pivot", "ratio")
 """Those that make cells of their own."""
+LEAVES_OUT: Final = ("firstRow", "firstValue", "limit", "where")
+"""Those that may leave rows out (`Frame.part`); what `appendTotal` leaves out is in its totals."""
 DEFAULT_LIMIT: Final = 10
 
 
@@ -54,10 +60,11 @@ def apply(
     at: Parts,
     add: Callable[[Issue], None],
     operating: Sequence[str],
+    *more: Frame,
 ) -> Frame | None:
-    """`fn` (one of `RUNS`) over `frame`, or None after an issue about one of its arguments (the step stands at
-    `at`). With a frame it may add a note of what the figures count (`UNKNOWN_LEFT_OUT`). `operating`: the ledger's
-    default currencies, in its order."""
+    """`fn` (one of `RUNS`) over `frame` and the inputs after it (`more`), or None after an issue about an input or an
+    argument (the step stands at `at`). With a frame it may add a note of what the figures count (`UNKNOWN_LEFT_OUT`).
+    `operating`: the ledger's default currencies, in its order."""
     unknown = 0
     try:
         match fn:
@@ -69,17 +76,24 @@ def apply(
                 made, unknown = running_sum(frame, args)
             case "pivot":
                 made, unknown = pivot(frame, args, operating)
+            case "ratio":
+                (second,) = more
+                made = ratio(frame, second, args)
             case _:
                 made = _apply(fn, frame, args, operating)
     except BadArg as bad:
         add(issue(Code.BAD_ARG, (*at, "args", *bad.key), rule=bad.why))
+        return None
+    except BadInput as bad:
+        add(issue(Code.BAD_ARG, (*at, "inputs", bad.place), rule=bad.why))
         return None
     except NotAdditive as bad:
         add(issue(Code.NOT_ADDITIVE, (*at, "args", *bad.key), why=bad.why))
         return None
     if unknown:
         add(issue(Code.UNKNOWN_LEFT_OUT, at, count=unknown))
-    return made
+    left_out = fn in LEAVES_OUT and len(made.rows) < len(frame.rows)
+    return replace(made, part=True) if left_out or frame.part else made
 
 
 def _apply(fn: str, frame: Frame, args: Mapping[str, object], operating: Sequence[str]) -> Frame:
