@@ -3,4 +3,4 @@
 """The dashboard catalog's version, `Catalog.version` worked out once for the build; the privacy
 scan reads a value under the name `sha256` as a hash pin."""
 
-sha256 = "57eeb0236b16bf4ff5ba0d6298d3618f4605d3809e00111ca14bc2efa1db21c3"
+sha256 = "e2b5dee7c776316a990cf3f1b529c03a213d30a351e4640ea5eba4129fa42883"

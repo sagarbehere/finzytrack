@@ -666,8 +666,7 @@ class _Steps:
             raise NoMirror(bad.read) from None
         if got is None:
             return None
-        part = got.closed_left_out > 0
-        frame = Frame("rows", tuple(map(_measured, got.columns)), got.rows, part=part)
+        frame = Frame("rows", tuple(map(_measured, got.columns)), got.rows)
         kept = self._kept(frame, place, cells=True, cut=got.cut)
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
@@ -922,7 +921,10 @@ def _pivot(found: Pivot) -> Obj:
 
 
 def _measured(one: MeasuredColumn) -> Column:
-    return Column(one.name, one.type, one.currency_column, one.day_column, one.adds, period=one.period, whole=one.whole)
+    return Column(
+        one.name, one.type, one.currency_column, one.day_column, one.adds,
+        period=one.period, whole=one.whole, flow=one.flow,
+    )  # fmt: skip
 
 
 def _param_size(one: Resolved) -> int:

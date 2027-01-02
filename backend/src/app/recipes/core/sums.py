@@ -100,7 +100,7 @@ def append_total(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     shown = frame.rows[:count] if isinstance(count, int) else frame.rows
     # a total row has nothing in the other columns, so no column of the answer adds up to what it says
     columns = (
-        *(replace(column, adds="totalled", total_column=IS_TOTAL) for column in frame.columns),
+        *(replace(column, adds="totalled", total_column=IS_TOTAL, flow=None) for column in frame.columns),
         Column(IS_TOTAL, "bool"),
     )
     return Frame("rows", columns, (*((*row, False) for row in shown), *totals)), one.unknown(frame.rows)
@@ -121,7 +121,7 @@ def running_sum(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
         if name in names:
             raise BadArg(one.key, f'its running total is "{short(name)}", and there is a column of that name')
         names.add(name)
-        columns.append(replace(one.column, name=name, adds="totalled"))
+        columns.append(replace(one.column, name=name, adds="totalled", flow=None))
     so_far: dict[tuple[int, Ident], Cell] = {}
     days: dict[tuple[int, Ident], Cell] = {}
     out: list[Row] = []

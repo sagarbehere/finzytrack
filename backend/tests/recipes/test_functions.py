@@ -124,9 +124,9 @@ def test_an_argument_that_does_not_fit_the_column_is_refused(args: dict[str, Any
 
 
 def test_first_row_first_value_limit_and_pluck() -> None:
-    assert run("firstRow") == Frame("row", COLUMNS, ROWS[:1], part=True)
+    assert run("firstRow") == Frame("row", COLUMNS, ROWS[:1])
     assert run("firstRow", EMPTY).rows == ()
-    assert run("firstValue") == Frame("scalar", COLUMNS[:1], (("Expenses:Food",),), part=True)
+    assert run("firstValue") == Frame("scalar", COLUMNS[:1], (("Expenses:Food",),))
     assert len(run("limit", count=2).rows) == 2
     assert run("limit", Frame("rows", COLUMNS[3:4], tuple((str(n),) for n in range(12)))).rows[-1] == ("9",)
     assert run("pluck", field="code") == Frame("rows", COLUMNS[3:4], (("10",), ("9",), (None,)))
@@ -135,7 +135,7 @@ def test_first_row_first_value_limit_and_pluck() -> None:
 def test_an_amount_keeps_its_currency_when_it_leaves_its_row() -> None:
     assert run("pluck", field="amount").columns == COLUMNS[1:3]
     money_first = Frame("rows", COLUMNS[1:], tuple(r[1:] for r in ROWS))
-    assert run("firstValue", money_first) == Frame("scalar", COLUMNS[1:3], (("10.00", "USD"),), part=True)
+    assert run("firstValue", money_first) == Frame("scalar", COLUMNS[1:3], (("10.00", "USD"),))
 
 
 # -- amounts of several currencies (S2536; the owner, 2027-01-01) -----------------------------------------------------

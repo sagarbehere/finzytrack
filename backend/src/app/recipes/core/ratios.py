@@ -1,20 +1,19 @@
-"""`ratio`: one input's amount as a percentage of another's (B-boards B.8 item 13, C6, "Savings rate"; S2537, BB0b).
+"""`ratio`: one flow as a percentage of another (B-boards B.8 item 13, C6, "Savings rate"; S2537, BB0b).
 
 The two inputs meet on the columns `on` names. Every row of the first is kept, in its order, with two columns more:
 
 - `rate`, the percentage to `places` decimals, rounded half to even once, from the exact quotient (`percent_of`);
-- `note`, why there is none, as a code: `DIVISOR_ZERO` and `DIVISOR_NEGATIVE` (a share of nothing, or of a negative
-  amount, says nothing), `NOT_KNOWN` when either amount is empty. The codes are values of the column, not issues.
+- `note`, why there is none, as a code: `DIVISOR_ZERO` or `DIVISOR_NEGATIVE` (a share of nothing, or of a negative
+  amount, says nothing). The codes are values of the column, not issues.
 
-**A key the second input has no row for reads as zero**, since a step leaves out a row only when its amount is zero, or
-there is nothing to count. Where that does not hold it is never read so: an input from which rows were left out
-(`Frame.part`) is an error then, and with an amount of no currency, which is not known, neither is the missing one.
+**It divides only the `flow` of a `ledger` step, all of it, by another of the same days** (`Column.flow`, which the step
+states and a function that may leave rows out takes away). So two things are true without looking at a row: an amount is
+always known, and a key the second input has no row for had no flow, which reads as zero.
 
-**Nothing is guessed.** What is divided is an input's one amount with a currency (`money`, `units`); two of them are the
-author's to choose between. Two rows of one key in the second input are an error, never the last one; two in the first
-have each their rate. Two currencies on one row are refused, never converted, and so are two periods, when both steps
-say theirs and `on` names none of those columns. Totals are refused: a total row has no key, and a key with no running
-total of its own is not zero. Pure.
+**What fits is judged by what the steps say, before any row**: the same first and last day, `every` and `future`; `on`
+names the currency's column, so nothing is ever converted; of a series, `on` names the column of the whole period, and
+both inputs still have their periods or neither does. Two rows of one key in the second input are an error, never the
+last one; two in the first have each their rate. Pure.
 """
 
 from __future__ import annotations
@@ -24,14 +23,14 @@ from decimal import Decimal
 from typing import Final, cast
 
 from app.domain.money import percent_of
-from app.recipes.core.fields import BadArg, Ident, Row, beside, group_field, ident, short
+from app.measures.periods import WholeFlow
+from app.recipes.core.fields import BadArg, Ident, Row, group_field, ident, short
 from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
 
 __all__ = ["BadInput", "ratio"]
 
 ZERO: Final = "DIVISOR_ZERO"
 NEGATIVE: Final = "DIVISOR_NEGATIVE"
-UNKNOWN: Final = "NOT_KNOWN"
 RATE: Final = "rate"
 NOTE: Final = "note"
 INPUTS: Final = ("first", "second")
@@ -47,51 +46,51 @@ class BadInput(Exception):
 
 
 def ratio(first: Frame, second: Frame, args: Mapping[str, object]) -> Frame:
-    names = list(dict.fromkeys(cast("list[str]", args["on"])))
-    keys = [(_key(first, 0, name, at), _key(second, 1, name, at)) for at, name in enumerate(names)]
-    for at, (one, other) in enumerate(keys):
-        kinds = {_kind(first, one, at), _kind(second, other, at)} - {None}
-        if len(kinds) > 1:
-            raise BadArg(("on", at), f'"{short(names[at])}" holds another type in each input, so they are never equal')
-    part, part_of = _amount(first, 0)
-    whole, whole_of = _amount(second, 1)
+    names = cast("list[str]", args["on"])
+    part, whole = _flow(first, 0), _flow(second, 1)
+    of = first.columns[part]
+    if of.flow != second.columns[whole].flow:
+        raise BadInput(1, 'it counts other days than the first; give both the same "from", "to", "every" and "future"')
     for column in first.columns:
         if column.name in (RATE, NOTE):
             raise BadInput(0, f'it gives a column "{column.name}", which is the answer\'s own')
-    periods = _periods(first, second, names)
+    keys = [(_key(first, 0, name, at), _key(second, 1, name, at)) for at, name in enumerate(names)]
+    for at, (one, other) in enumerate(keys):
+        if len({_kind(first.columns[one]), _kind(second.columns[other])} - {None}) > 1:
+            raise BadArg(("on", at), f'"{short(names[at])}" holds another type in each input, so they are never equal')
+    if of.currency_column not in names:
+        raise BadArg(("on",), f'name "{of.currency_column}" too: amounts of two currencies are never divided')
+    _periods(first, second, of.flow, names)
     divisors: dict[tuple[Ident, ...], Row] = {}
     for row in second.rows:
         if divisors.setdefault(tuple(ident(row[at]) for _, at in keys), row) is not row:
             rule = 'the second input has two rows of one key; name one more column here, or add them up ("groupBy")'
             raise BadArg(("on",), rule)
-    # an amount of no currency is not known, and may be of any
-    missing = None if any(row[whole_of] is None for row in second.rows) else "0"
 
     def rated(row: Row) -> tuple[Cell, Cell]:
         divisor = divisors.get(tuple(ident(row[at]) for at, _ in keys))
-        if divisor is None:
-            if second.part:
-                raise BadInput(1, 'rows were left out of it, so one it lacks may not be zero; do that after "ratio"')
-            return _rate(row[part], missing, args)
-        if None not in (row[part_of], divisor[whole_of]) and row[part_of] != divisor[whole_of]:
-            raise BadArg(("on",), "one row would divide amounts of two currencies, and nothing is converted")
-        for one, other in periods:
-            if row[one] != divisor[other]:
-                name = short(first.columns[one].name)
-                raise BadArg(("on",), f'one row would divide amounts of two periods; name "{name}" here')
-        return _rate(row[part], divisor[whole], args)
+        return _rate(cast("str", row[part]), "0" if divisor is None else cast("str", divisor[whole]), args)
 
     columns = (*first.columns, Column(RATE, "percent", adds="never"), Column(NOTE, "text"))
     return Frame("rows", columns, tuple((*row, *rated(row)) for row in first.rows))
 
 
-def _rate(part: Cell, whole: Cell, args: Mapping[str, object]) -> tuple[Cell, Cell]:
-    """The `rate` and the `note` of a row; an amount is its decimal text (`frames.typed`)."""
-    if not isinstance(part, str) or not isinstance(whole, str):
-        return None, UNKNOWN
+def _rate(part: str, whole: str, args: Mapping[str, object]) -> tuple[Cell, Cell]:
+    """The `rate` and the `note` of a row."""
     if (size := Decimal(whole)) <= 0:  # exact: the amount's text
         return None, NEGATIVE if size < 0 else ZERO
     return percent_of(part, whole, cast("int", args["places"])), None
+
+
+def _flow(frame: Frame, place: int) -> int:
+    """The place of the input's whole flow: a step gives one at most, and no function makes another."""
+    for at, column in enumerate(frame.columns):
+        if column.flow is not None:
+            return at
+    raise BadInput(
+        place,
+        'it is not the whole "flow" of a "ledger" step; leave rows out ("where", "limit") after this, never before',
+    )
 
 
 def _key(frame: Frame, place: int, name: str, at: int) -> int:
@@ -100,40 +99,17 @@ def _key(frame: Frame, place: int, name: str, at: int) -> int:
     return group_field(frame, name, ("on", at))
 
 
-def _kind(frame: Frame, at: int, place: int) -> str | None:
-    """What the cells of a key's column may equal; None for a column with no cell."""
-    column = frame.columns[at]
+def _kind(column: Column) -> str | None:
+    """What the cells of a key's column may equal; None for a column with no cell (`MeasuredColumn.type`)."""
     if column.type is None:
-        if all(row[at] is None for row in frame.rows):
-            return None
-        raise BadArg(("on", place), f'nothing says what "{short(column.name)}" holds; add it to "columns"')
+        return None
     return "number" if column.type in NUMERIC else "bool" if column.type == "bool" else "text"
 
 
-def _amount(frame: Frame, place: int) -> tuple[int, int]:
-    """The places of the input's one amount and of its currency."""
-    found = [at for at, column in enumerate(frame.columns) if column.type in ("money", "units")]
-    if not found:
-        raise BadInput(place, 'it gives no amount with a currency; an sql step types one "money:<currency column>"')
-    if len(found) > 1:
-        raise BadInput(place, f'it gives {len(found)} amounts, and nothing says which is meant; keep one ("groupBy")')
-    (at,) = found
-    column = frame.columns[at]
-    if column.adds == "totalled":
-        raise BadInput(place, f'"{short(column.name)}" holds totals of others; divide first, and add them up after')
-    try:
-        currency = beside(frame, column, ())[0]
-    except BadArg as bad:
-        raise BadInput(place, bad.why) from None
-    return at, cast("int", currency)  # an amount names its currency's column (`frames.typed`)
-
-
-def _periods(first: Frame, second: Frame, names: list[str]) -> list[tuple[int, int]]:
-    """The columns in which both inputs say their period, unless `on` names one: then it says which periods meet."""
-    found = [
-        (one, other)
-        for one, a in enumerate(first.columns)
-        for other, b in enumerate(second.columns)
-        if a.period and b.period and a.name == b.name
-    ]
-    return [] if any(first.columns[one].name in names for one, _ in found) else found
+def _periods(first: Frame, second: Frame, flow: WholeFlow | None, names: list[str]) -> None:
+    """Refuses a row that would divide amounts of two periods: in a series each row is of one."""
+    has = [any(column.period for column in frame.columns) for frame in (first, second)]
+    if has[0] != has[1]:
+        raise BadInput(1, 'only one of the two still has its periods; add both up over them ("groupBy"), or neither')
+    if has[0] and flow is not None and flow.period not in names:
+        raise BadArg(("on",), f'name "{flow.period}" too: each amount is of one period')

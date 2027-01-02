@@ -64,5 +64,37 @@
 - The one whole run of the backend suite, at `ffce50b6`: 20,448 passed and one failed, `test_globals.py::test_no_unregistered_module_state_in_the_tree` (INV-11): the two new columns stood at module level. They are made in the function now; after that only the tests of what changed were run (IMP-0159).
 - Not run: CI, any test on Windows or macOS, an acceptance flow (no screen).
 
+## Verifier
+- Round 1, head 62e9d17c: the verifier (V) and the finance red team (F), each PASS WITH FINDINGS, 0 High, 11 findings (4 Medium, 7 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | A holding of unknown cost, in a row under its own commodity's code, read as `DIVISOR_ZERO`. Costs are not divided: R `test_what_is_held_is_not_divided`. |
+| V2, F4 | Low | b | `future: "exclude"` on one side only was not marked. Both steps say the same: T `test_two_flows_of_other_days_are_never_divided`. |
+| V3 | Low | b | An unknown amount summed away by `groupBy` gave a rate of the rest. A flow is never unknown: R `test_a_flow_is_never_empty`. |
+| V4 | Low | b | The two-period check ran only for rows that found a divisor. It is made before any row: T `test_a_series_is_divided_only_by_its_whole_period`. |
+| V5 | Low | c | Three mutants of the removed rules lived; the rules are gone. |
+| V6 | Low | d | Words; the docstring, the catalog and B.7 are written anew. |
+| F1 | Medium | b | Any one period column in `on` switched the period check off (25.0% for 50.0%). `on` names `period` itself: the same test as V4. |
+| F2 | Medium | b | Without `every`, steps of two years divided with no word (200.0%). Refused: the same test as V2, R `test_steps_of_other_days_are_refused_whatever_they_hold`. |
+| F3 | Medium | b | An unknown amount with no currency hid only the missing rows. SQL is not divided: T `test_only_a_flow_its_step_states_is_divided`. |
+| F5 | Low | d | After a name written twice the error stood at the wrong index: T `test_a_key_is_a_column_of_both_and_no_amount`. |
+
+## Decisions, fix round 1
+These replace the Brief's rows 1, 3, 4, 6, 7 and 9, "When a missing row is zero", and the decisions above on `NOT_KNOWN`, on a missing row that was left out, on the divided columns and on two periods.
+- **`ratio` is narrowed to what the savings rate needs** (orchestrator, EP-30: the risk class is removed, not each case): the whole `flow` of a `ledger` step over another's of the same days. What was taken away is BL-2554.
+- **One mark, not two** (agent): `Column.flow` says that the amount is a whole flow and holds the days it was asked for (first, last, `every`, `future`, the name of its period column). `Frame.part` and `NOT_KNOWN` are gone, with the currency, period and unknown-amount checks of each row.
+- **The mark is lost by what may leave rows out, not by rows that were** (agent; stricter than asked): `where` that kept every row, and `include_closed: false` with no closed account, are refused too, so a card never breaks when the data changes. `pluck` loses it as well: it drops the period a row is of.
+- **`on` must name the currency's column** (agent): two currencies then never meet, and the refusal does not wait for a second currency to appear.
+- **"A flow is never unknown", looked up before building**: each cell is `per_commodity`'s exact sum of amounts the mirror wrote as decimal text, or 0 for a row without postings (`measures.ledger._cells`, `_written`). The read leaves out postings with no amount, which Beancount's booking never gives: it fills the number in, drops the posting or drops the transaction with an error. 1,944 two- and three-leg transactions with numbers, currencies, costs and prices left blank, under STRICT and NONE, kept none (42 of them Beancount itself failed on). **Stated limit**: a plugin could make such a posting; no balance or flow of the product counts one. If a cell were ever empty, the card is `INTERNAL`, never a figure.
+- **Still judged by the rows**: two divisor rows of one key. It refuses, and never gives a wrong figure.
+
+## Hand-off, fix round 1
+- B.3's recipe runs as written, by its period tokens: R `test_the_recipe_of_b3_by_its_period`. Its words needed no change.
+- Checks with their tests: those of the table; what may have lost rows → T `test_what_may_have_lost_rows_is_refused_on_both_sides`, R `test_a_step_that_leaves_closed_accounts_out_gives_no_whole_flow`, `test_a_cut_step_is_refused_on_both_sides`; what keeps the flow → T `test_what_keeps_every_flow_may_come_before`, `test_a_total_and_a_running_total_are_no_flow`; periods on one side → T `test_both_have_their_periods_or_neither`; the currency → T `test_the_currency_is_always_a_key`; days as asked, not as written → R `test_what_is_written_and_what_is_meant_are_the_same_days`.
+- Self-mutation on the changed lines (31 loosening mutants): 28 killed at first. The other three (a key column no row has beside a number, `every` in the mark, the name of its period column) each got a case and were then killed.
+- `test_functions.py` is as it was before the slice. Contracts: the catalog and its version. Row filed: BL-2554.
+- **Stated limits**, in place of those above: which accounts and postings each step counts (`accounts`, `where`, `account_level`, `sign`) is its author's choice, and "zero" is of what the second one counts.
+
 ## Retro
-- Build 75 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once, and `test_globals.py` beside them the two module-level columns before the 46-minute run. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`), test_globals 1 catch / 0 false positive
+- Build 75 min, fix 45 min, 1 verifier round, 1 red team, findings 0H/4M/7L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once, and `test_globals.py` beside them the two module-level columns before the 46-minute run. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`), test_globals 1 catch / 0 false positive

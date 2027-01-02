@@ -40,6 +40,7 @@ from typing import Final, Literal, cast
 
 from app.domain.dates import is_date
 from app.domain.money import is_amount
+from app.measures.periods import WholeFlow
 from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 
 __all__ = [
@@ -95,6 +96,9 @@ class Column:
     whole: bool = False
     """Whether a sum with an empty amount in it is empty too, as a cost's and a gain's is (the owner, 2027-01-01: "as
     recommended for both"): a part of them would read as the whole. Any other sum is of the amounts known."""
+    flow: WholeFlow | None = None
+    """For the `flow` of a `ledger` step while all its rows are here, the days it is of: what `ratio` divides. A
+    function that may leave rows out, takes the amount out of its row, or makes totals of it gives it without this."""
 
     @property
     def additive(self) -> bool:
@@ -140,9 +144,6 @@ class Frame:
     columns: tuple[Column, ...]
     rows: tuple[tuple[Cell, ...], ...]
     pivot: Pivot | None = None
-    part: bool = False
-    """Whether rows that hold amounts may have been left out, by a function or by the step: then a row that is not here
-    is not zero (`app.recipes.core.ratios`)."""
 
 
 def column_type(stated: Stated) -> tuple[ColumnType, str | None, str | None] | None:

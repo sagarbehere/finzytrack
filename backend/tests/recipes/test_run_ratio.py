@@ -4,6 +4,7 @@ by multiplication. The example's sums are bean-query's over the same entries (`M
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -24,6 +25,7 @@ from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [pytest.mark.op("dashboards.run"), pytest.mark.cap("CAP-TX-RATIO"), pytest.mark.inv("INV-06")]
 
+SPEC = Path(__file__).resolve().parents[3] / "design/specs/verticals/B-dashboards-boards.md"
 BANK = "Assets:Bank"
 MARCH = Book(
     txns=(
@@ -81,6 +83,18 @@ def test_the_savings_rate_of_the_specs_example(books: Rig) -> None:
     )
 
 
+def test_the_recipe_of_b3_by_its_period(books: Rig) -> None:
+    """The card as B-boards B.3 has it, word for word, with the year of its parameter."""
+    text = SPEC.read_text(encoding="utf-8")
+    start = text.index('{ "id": "savings-rate"')
+    written = json.loads(text[start : text.index('{ "id": "monthly-income-expenses"', start)].rstrip().rstrip(","))
+    params = [{"name": "year", "label": "Year", "type": "number", "default": 2026}]
+    (got,) = books.run(board(written, params=params, period={"year": "year"}))["widgets"]
+    assert (got["status"], got["issues"], rows(got)) == ("ok", [], RATES)
+    (none,) = books.run(board(written, params=params, period={"year": "year"}), params={"year": 2025})["widgets"]
+    assert (none["status"], none["issues"]) == ("empty", [])
+
+
 def test_an_ai_app_gets_the_same(books: Rig) -> None:
     (got,) = ran_as_agent(books, board(card("rate", INCOME, SAVINGS, ratio(), visualization=KPI)))["widgets"]
     assert (got["status"], got["issues"], rows(got)) == ("ok", [], RATES)
@@ -101,38 +115,97 @@ def test_the_places_may_be_a_parameter(books: Rig) -> None:
 
 def test_a_mistake_stays_on_its_card(books: Rig) -> None:
     some = fn("some", "where", "income", field="currency", equals="USD")
-    cut = sql("cut", "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 10001)"
-              " SELECT 'USD' AS currency, '1' AS flow FROM n", columns={"flow": "money:currency"})  # fmt: skip
+    typed = sql("typed", "SELECT 'USD' AS currency, '1' AS flow", columns={"flow": "money:currency"})
     doc = board(
         card("good", INCOME, SAVINGS, ratio()),
         card("left-out", INCOME, some, SAVINGS, ratio("savings", "some")),
-        card("cut-first", INCOME, cut, ratio("cut", "income")),
-        card("cut-second", SAVINGS, cut, ratio("savings", "cut")),
-        card("gone", INCOME, SAVINGS, ratio(on=["month"])),
+        card("first-left-out", INCOME, some, ratio("some", "income")),
+        card("sql", INCOME, typed, ratio("income", "typed")),
+        card("gone", INCOME, SAVINGS, ratio(on=["currency", "month"])),
         card("again", INCOME, SAVINGS, ratio()),
     )
-    good, left_out, cut_first, cut_second, gone, again = books.run(doc)["widgets"]
+    good, *bad, again = books.run(doc)["widgets"]
     assert rows(good) == rows(again) == RATES
-    places = [(codes(one), one["issues"][0]["path"], one["frame"]) for one in (left_out, cut_first, cut_second, gone)]
-    assert places == [
+    assert [(codes(one), one["issues"][0]["path"], one["frame"]) for one in bad] == [
         (["BAD_ARG"], "/widgets/1/steps/3/inputs/1", None),
         (["BAD_ARG"], "/widgets/2/steps/2/inputs/0", None),
         (["BAD_ARG"], "/widgets/3/steps/2/inputs/1", None),
-        (["BAD_ARG"], "/widgets/4/steps/2/args/on/0", None),
+        (["BAD_ARG"], "/widgets/4/steps/2/args/on/1", None),
     ]
-    assert '"cut" gives more rows than are read' in said(cut_second["issues"][0])
 
 
-def test_closed_accounts_left_out_are_not_no_income(tmp_path: Path) -> None:
-    """Must not pass: "no income" of an account whose income its step did not show."""
-    books = rig(tmp_path, Book(MARCH.txns, closed={"Income:Gains": "2026-03-20"}), datetime(2026, 4, 1, tzinfo=UTC))
+def test_a_cut_step_is_refused_on_both_sides(books: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(rows=4))  # savings has five
+    for n, inputs in enumerate((("savings", "income"), ("income", "savings"))):
+        got = books.card(INCOME, SAVINGS, ratio(*inputs))
+        assert (codes(got), got["issues"][0]["path"]) == (["BAD_ARG"], f"/widgets/0/steps/2/inputs/{n}")
+        assert '"savings" gives more rows than are read' in said(got["issues"][0])
+
+
+@pytest.mark.parametrize("measure", ["balance", "value", "cost", "unrealized_gain"])
+def test_what_is_held_is_not_divided(books: Rig, measure: str) -> None:
+    """Must not pass: `DIVISOR_ZERO` for a cost that is not known."""
+    held = step("held", measure=measure)
+    for n, inputs in enumerate((("held", "income"), ("income", "held"))):
+        got = books.card(INCOME, held, ratio(*inputs))
+        assert (codes(got), got["issues"][0]["path"]) == (["BAD_ARG"], f"/widgets/0/steps/2/inputs/{n}")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"from": "2025-03-01", "to": "2025-03-31"}, {"to": "2026-03-30"}, {"from": None}, {"future": "exclude"},
+     {"every": "month"}],
+)  # fmt: skip
+def test_steps_of_other_days_are_refused_whatever_they_hold(books: Rig, other: dict[str, Any]) -> None:
+    spec = {key: one for key, one in {**INCOME["ledger"], **other}.items() if one is not None}
+    got = books.card({**INCOME, "ledger": spec}, SAVINGS, ratio())
+    assert (codes(got)[0], got["issues"][0]["path"]) == ("BAD_ARG", "/widgets/0/steps/2/inputs/1")
+    assert "other days" in said(got["issues"][0])
+
+
+def test_what_is_written_and_what_is_meant_are_the_same_days(books: Rig) -> None:
+    """`to` left out is today, and `future` left out is `include`: by what the step asks, not how it is written."""
+    now = {key: one for key, one in INCOME["ledger"].items() if key != "to"}
+    until = {**SAVINGS["ledger"], "to": "2026-04-01", "future": "include"}
+    got = books.card({**INCOME, "ledger": now}, {**SAVINGS, "ledger": until}, ratio())
+    assert rows(got) == RATES
+
+
+def test_a_series_has_the_rate_of_each_period(books: Rig) -> None:
+    income, savings = ({**one, "ledger": {**one["ledger"], "every": "week"}} for one in (INCOME, SAVINGS))
+    got = books.card(income, savings, ratio(on=["period", "currency"]))
+    found = [row for row in table(got, "period", "currency", "flow", "rate", "note") if row[1] == "INR"]
+    # the 7th of March is a Saturday, the 8th a Sunday: both of week 10
+    assert found[1] == ("2026-W10", "INR", "21000.00", "84.0", None)
+    assert {row[3:] for row in (found[0], *found[2:])} == {(None, "DIVISOR_ZERO")}
+    bare = books.card(income, savings, ratio())
+    assert (codes(bare), 'name "period" too' in said(bare["issues"][0])) == (["BAD_ARG"], True)
+    months = {**savings, "ledger": {**savings["ledger"], "every": "month"}}
+    mixed = books.card(income, months, ratio(on=["period", "currency"]))  # must not pass: no income in 2026-03
+    assert "other days" in said(mixed["issues"][0])
+
+
+def test_a_step_that_leaves_closed_accounts_out_gives_no_whole_flow(tmp_path: Path) -> None:
+    """Whether any is closed or not. Must not pass: "no income" of an account whose income its step did not show."""
     by = {"measure": "flow", "by": ["account"], "sign": "negated", **DATES}
-    every = step("savings", **by, accounts={"kind": ["Income"]})
-    open_ones = step("income", **by, accounts={"kind": ["Income"], "include_closed": False})
-    got = books.card(every, open_ones, ratio(on=["account", "currency"]))
-    assert (got["status"], got["issues"][0]["path"]) == ("error", "/widgets/0/steps/2/inputs/1")
-    same = books.card(every, {**open_ones, "ledger": every["ledger"]}, ratio(on=["account", "currency"]))
-    assert {row[2] for row in rows(same)} == {"100.0", None}
+    for n, closed in enumerate(({"Income:Gains": "2026-03-20"}, {})):
+        (tmp_path / str(n)).mkdir()
+        books = rig(tmp_path / str(n), Book(MARCH.txns, closed=closed), datetime(2026, 4, 1, tzinfo=UTC))
+        every = step("savings", **by, accounts={"kind": ["Income"]})
+        open_ones = step("income", **by, accounts={"kind": ["Income"], "include_closed": False})
+        for place, inputs in enumerate((("income", "savings"), ("savings", "income"))):
+            got = books.card(every, open_ones, ratio(*inputs, on=["account", "currency"]))
+            assert got["issues"][0]["path"] == f"/widgets/0/steps/2/inputs/{place}"
+        same = books.card(every, {**open_ones, "ledger": every["ledger"]}, ratio(on=["account", "currency"]))
+        assert {row[2] for row in rows(same)} == {"100.0", None}
+
+
+def test_a_flow_is_never_empty(books: Rig) -> None:
+    """What lets `ratio` have no word for an amount not known: each row of a flow is a sum of amounts, or zero."""
+    for more in ({}, {"every": "week"}, {"by": ["account", "payee", "tag", "meta.city"]}):
+        got = books.card(step("s", measure="flow", zeros="keep", **DATES, **more))
+        assert got["frame"]["rows"]
+        assert all(isinstance(row[-1], str) for row in got["frame"]["rows"])
 
 
 def test_neither_input_is_a_pivot(books: Rig) -> None:

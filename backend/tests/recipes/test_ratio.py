@@ -4,6 +4,8 @@ worked out by hand from the spec."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from random import Random
@@ -12,19 +14,25 @@ from typing import Any
 import pytest
 
 from app.domain.money import percent_of
+from app.measures.periods import WholeFlow
 from app.recipes.core.frames import Cell, Column, Frame
 from app.recipes.core.functions import apply
 from app.recipes.core.issues import Issue
-from tests.recipes.sums_support import held, made, money, names
+from tests.recipes.sums_support import made, names
 
 pytestmark = pytest.mark.cap("CAP-TX-RATIO")
 
-FLOW = (Column("currency", "text"), Column("flow", "money", "currency"))
+MARCH = WholeFlow(date(2026, 3, 1), date(2026, 3, 31), None, False, None)
+YEAR = WholeFlow(date(2026, 1, 1), date(2026, 12, 31), "month", False, "period")
+CURRENCY = Column("currency", "text")
+FLOW = (CURRENCY, Column("flow", "money", "currency", flow=MARCH))
 SERIES = (
     Column("period", "text", period=True),
     Column("period_month", "number", adds="never", period=True),
-    *FLOW,
+    CURRENCY,
+    Column("flow", "money", "currency", flow=YEAR),
 )
+MONTHLY = {"on": ["period", "currency"]}
 RATE = {"on": ["currency"], "as": "percent", "places": 1}
 
 
@@ -154,20 +162,138 @@ def test_random_rates_are_within_half_a_unit_and_ties_are_even() -> None:
     assert ties > 20
 
 
-# -- which rows, which amounts -----------------------------------------------------------------------------------------
+# -- what is divided ---------------------------------------------------------------------------------------------------
 
 
-def test_an_amount_not_known_is_never_zero() -> None:
-    """Must not pass: 0.0 for an unknown saving, or `DIVISOR_ZERO` for an unknown income."""
-    known, unknown = flow(("USD", "10.00")), flow(("USD", None))
-    for first, second in ((known, unknown), (unknown, known), (unknown, unknown), (unknown, flow(("USD", "0")))):
-        assert rates(first, second) == [(None, "NOT_KNOWN")]
+@pytest.mark.parametrize(
+    "column",
+    [
+        Column("flow", "money", "currency"),  # from SQL, under the very name
+        Column("value", "money", "currency"),
+        Column("flow", "units", "currency"),
+        Column("flow", "number"),
+        Column("flow", "text"),
+        Column("rate", "percent", adds="never"),
+    ],
+    ids=["sql", "value", "units", "number", "text", "percent"],
+)
+def test_only_a_flow_its_step_states_is_divided(column: Column) -> None:
+    """Must not pass: a name or a type read as a flow, such as a value or a cost, which may be unknown."""
+    other, bad = flow(("USD", "10")), flow(("USD", "10"), columns=(CURRENCY, column))
+    for place, inputs in enumerate(((bad, other), (other, bad))):
+        path, rule = refused(*inputs)
+        assert path == f"/inputs/{place}"
+        assert 'the whole "flow" of a "ledger" step' in rule
 
 
-def test_an_amount_with_no_currency_may_be_the_one_that_is_missing() -> None:
-    income = flow(("USD", "100"), (None, None))
-    assert rates(flow(("USD", "50"), ("EUR", "1")), income) == [(Decimal("50.0"), None), (None, "NOT_KNOWN")]
-    assert rates(flow((None, None)), flow(("USD", "100"))) == [(None, "NOT_KNOWN")]
+@pytest.mark.parametrize(
+    ("fn", "args"),
+    [
+        ("where", {"field": "currency", "equals": "USD"}),
+        ("where", {"field": "currency"}),
+        ("limit", {"count": 1}),
+        ("firstRow", {}),
+        ("firstValue", {}),
+        ("pluck", {"field": "flow"}),
+    ],
+    ids=["where", "where-all", "limit", "firstRow", "firstValue", "pluck"],
+)
+@pytest.mark.parametrize("rows", [(("100", "USD"), ("25000", "INR")), (("100", "USD"),)], ids=["cut", "nothing-cut"])
+def test_what_may_have_lost_rows_is_refused_on_both_sides(
+    fn: str, args: dict[str, Any], rows: tuple[tuple[Cell, ...], ...]
+) -> None:
+    """Whatever the rows are. Must not pass: January's savings over the year's income, or "no income in INR"."""
+    whole = flow(*rows, columns=(FLOW[1], FLOW[0]))
+    some = made(fn, whole, **args)
+    for later in (some, made("sortBy", some, field="flow"), made("groupBy", some, key="currency", sum=["flow"])):
+        assert refused(later, whole)[0] == "/inputs/0"
+        assert refused(whole, later)[0] == "/inputs/1"
+
+
+def test_what_keeps_every_flow_may_come_before() -> None:
+    by = flow(("A", "USD", "30"), ("B", "USD", "10"), columns=(Column("account", "account"), *FLOW))
+    added = made("groupBy", made("sortBy", by, field="flow"), key="currency", sum=["flow"])
+    assert rates(by, added) == [(Decimal("75.0"), None), (Decimal("25.0"), None)]
+    assert rates(flow(("INR", "1")), added) == [(None, "DIVISOR_ZERO")]
+    assert rates(made("runningSum", by, fields=["flow"]), added) == [(Decimal("75.0"), None), (Decimal("25.0"), None)]
+
+
+def test_a_total_and_a_running_total_are_no_flow() -> None:
+    """Must not pass: a total row read as one more flow."""
+    by = flow(("A", "USD", "30"), columns=(Column("account", "account"), *FLOW))
+    total = made("appendTotal", by, field="flow", labelField="account")
+    assert refused(total, by)[0] == "/inputs/0"
+    assert [column.flow for column in made("runningSum", by, fields=["flow"]).columns] == [None, None, MARCH, None]
+
+
+# -- which days --------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        replace(MARCH, first=date(2025, 3, 1), last=date(2025, 3, 31)),
+        replace(MARCH, first=date(2026, 1, 1)),
+        replace(MARCH, first=None),
+        replace(MARCH, last=date(2026, 3, 30)),
+        replace(MARCH, exclude=True),
+        replace(MARCH, every="month", period="period"),
+    ],
+    ids=["year-over-year", "first", "since-the-start", "last", "future", "every"],
+)
+@pytest.mark.parametrize("empty", [False, True])
+def test_two_flows_of_other_days_are_never_divided(other: WholeFlow, *, empty: bool) -> None:
+    """By what the steps say, also with no row at all. Must not pass: 200.0% of last March, with no word."""
+    rows = () if empty else (("USD", "10"),)
+    one, two = flow(*rows), flow(*rows, columns=(CURRENCY, replace(FLOW[1], flow=other)))
+    for inputs in ((one, two), (two, one)):
+        path, rule = refused(*inputs)
+        assert path == "/inputs/1"
+        assert "other days" in rule
+
+
+def test_each_period_is_divided_by_its_own() -> None:
+    savings = flow(("2026-01", 1, "USD", "50"), ("2026-03", 3, "USD", "10"), columns=SERIES)
+    income = flow(("2026-01", 1, "USD", "200"), columns=SERIES)
+    assert rates(savings, income, **MONTHLY) == [(Decimal("25.0"), None), (None, "DIVISOR_ZERO")]
+
+
+@pytest.mark.parametrize("on", [["currency"], ["currency", "period_month"]])
+def test_a_series_is_divided_only_by_its_whole_period(on: list[str]) -> None:
+    """Whatever the rows are. Must not pass: March over January, each the only row of its currency; or the same month
+    of two years."""
+    rows = [(("2026-03", 3, "USD", "10"),), (("2026-01", 1, "USD", "40"),), (("2026-03", 3, "INR", "40"),), ()]
+    for second in rows:
+        path, rule = refused(flow(*rows[0], columns=SERIES), flow(*second, columns=SERIES), on=on)
+        assert path == "/args/on"
+        assert '"period"' in rule
+
+
+def test_both_have_their_periods_or_neither() -> None:
+    series = flow(("2026-01", 1, "USD", "60"), ("2026-03", 3, "USD", "40"), columns=SERIES)
+    year = made("groupBy", series, key="currency", sum=["flow"])
+    for inputs in ((series, year), (year, series)):
+        path, rule = refused(*inputs)
+        assert path == "/inputs/1"
+        assert "periods" in rule
+    assert rates(year, year) == [(Decimal("100.0"), None)]
+    months = made("groupBy", series, key=["period_month", "currency"], sum=["flow"])
+    assert refused(months, months, on=["currency", "period_month"])[0] == "/args/on"
+
+
+# -- which rows --------------------------------------------------------------------------------------------------------
+
+
+def test_the_currency_is_always_a_key() -> None:
+    """Whatever the rows are. Must not pass: USD over INR."""
+    for inputs in ((flow(("USD", "10")), flow(("INR", "20"))), (flow(), flow())):
+        by = [
+            replace(one, columns=(*one.columns, Column("k", "text")), rows=tuple((*r, "x") for r in one.rows))
+            for one in inputs
+        ]
+        path, rule = refused(by[0], by[1], on=["k"])
+        assert path == "/args/on"
+        assert '"currency"' in rule
 
 
 def test_two_divisors_of_one_key_are_an_error_never_the_last() -> None:
@@ -184,157 +310,46 @@ def test_each_row_of_the_first_has_its_own_rate() -> None:
     assert rates(spent, flow(("USD", "2500"))) == [(Decimal("21.6"), None), (Decimal("78.4"), None)]
 
 
-def test_two_currencies_on_one_row_are_refused_never_converted() -> None:
-    first = flow(("2026-03", 3, "USD", "10"), columns=SERIES)
-    path, rule = refused(first, flow(("2026-03", 3, "INR", "20"), columns=SERIES), on=["period"])
-    assert path == "/args/on"
-    assert "two currencies" in rule
-    # also when `on` names a column called currency that is not the amounts' own
-    paid = (Column("currency", "text"), Column("paid_in", "text"), Column("flow", "money", "paid_in"))
-    assert "two currencies" in refused(flow(("USD", "10")), flow(("USD", "EUR", "20"), columns=paid))[1]
-    assert rates(first, flow(("2026-03", 3, "USD", "20"), columns=SERIES), on=["period"]) == [(Decimal("50.0"), None)]
-
-
-def test_amounts_of_two_periods_are_divided_only_when_on_says_how() -> None:
-    """Must not pass: March's savings over January's income, each the only row of its currency."""
-    march, january = (flow((f"2026-0{n}", n, "USD", "10"), columns=SERIES) for n in (3, 1))
-    path, rule = refused(march, january)
-    assert path == "/args/on"
-    assert "period" in rule
-    assert rates(march, march) == [(Decimal("100.0"), None)]
-    last_year = flow(("2025-03", 3, "USD", "20"), columns=SERIES)
-    assert rates(march, last_year, on=["period_month", "currency"]) == [(Decimal("50.0"), None)]
-    unmarked = flow(("2025", "USD", "20"), columns=(Column("period", "text"), *FLOW))
-    assert rates(march, unmarked) == [(Decimal("50.0"), None)]  # its step does not say that this is its period
-    assert rates(unmarked, march) == [(Decimal("200.0"), None)]
-    assert rates(march, flow(("USD", "40"))) == [(Decimal("25.0"), None)]  # a month of the whole: one says no period
-
-
-def test_balances_of_two_days_are_held_to_the_same() -> None:
-    of_march, of_april = held(("A", "2026-03", "USD", "10")), held(("A", "2026-01", "USD", "20"))
-    assert "period" in refused(of_march, of_april)[1]
-    assert rates(of_march, of_march, on=["account", "currency"]) == [(Decimal("100.0"), None)]
-
-
 def test_keys_meet_by_value_and_kind() -> None:
     def keyed(kind: Any, *cells: Cell) -> Frame:
         columns = (Column("k", kind), *FLOW)
         return flow(*((cell, "USD", "10") for cell in cells), columns=columns)
 
-    hundred = (Decimal("100.0"), None)
-    assert rates(keyed("number", 1), keyed("number", Decimal("1.0")), on=["k"]) == [hundred]
-    assert rates(keyed("account", "A"), keyed("text", "A"), on=["k"]) == [hundred]
-    assert rates(keyed("date", "2026-01-01"), keyed("text", "2026-01-01"), on=["k"]) == [hundred]
-    assert rates(keyed("text", None, ""), keyed("text", ""), on=["k"]) == [(None, "DIVISOR_ZERO"), hundred]
-    assert rates(keyed("text", "a"), keyed(None), on=["k"]) == [(None, "DIVISOR_ZERO")]  # a column with no cell
+    on, hundred = ["k", "currency"], (Decimal("100.0"), None)
+    assert rates(keyed("number", 1), keyed("number", Decimal("1.0")), on=on) == [hundred]
+    assert rates(keyed("date", "2026-01-01"), keyed("text", "2026-01-01"), on=on) == [hundred]
+    assert rates(keyed("text", None, ""), keyed("text", ""), on=on) == [(None, "DIVISOR_ZERO"), hundred]
+    assert rates(keyed("text", "a"), keyed(None), on=on) == [(None, "DIVISOR_ZERO")]  # a key no row has
+    assert rates(keyed("number", 1), keyed(None), on=on) == [(None, "DIVISOR_ZERO")]
     for one, other in (("number", "text"), ("text", "number"), ("bool", "text"), ("number", "bool")):
         cells: dict[str, Cell] = {"number": 1, "text": "1", "bool": True}
         path, rule = refused(keyed(one, cells[one]), keyed(other, cells[other]), on=["currency", "k"])
         assert path == "/args/on/1"
         assert "never equal" in rule
-    assert refused(keyed(None, "a", 1), keyed("text", "a"), on=["k"])[0] == "/args/on/0"
 
 
-@pytest.mark.parametrize("on", [["nothing"], ["flow"]])
-def test_a_key_is_a_column_of_both_and_no_amount(on: list[str]) -> None:
-    assert refused(flow(("USD", "10")), flow(("USD", "10")), on=on)[0] == "/args/on/0"
+@pytest.mark.parametrize("name", ["nothing", "flow"])
+def test_a_key_is_a_column_of_both_and_no_amount(name: str) -> None:
+    """At its place as the author wrote it, also after a name written twice."""
+    for on in ([name], ["currency", "currency", name]):
+        assert refused(flow(("USD", "10")), flow(("USD", "10")), on=on)[0] == f"/args/on/{len(on) - 1}"
+    assert rates(flow(("USD", "10")), flow(("USD", "10")), on=["currency"] * 2) == [(Decimal("100.0"), None)]
 
 
 def test_a_key_the_second_lacks_says_which_input() -> None:
-    first = flow(("2026-03", 3, "USD", "10"), columns=SERIES)
-    path, rule = refused(first, flow(("USD", "10")), on=["currency", "period"])
+    first = flow(("A", "USD", "10"), columns=(Column("account", "account"), *FLOW))
+    path, rule = refused(first, flow(("USD", "10")), on=["currency", "account"])
     assert (path, "second" in rule) == ("/args/on/1", True)
 
 
-@pytest.mark.parametrize(
-    "columns",
-    [
-        (Column("currency", "text"), Column("flow", "text")),
-        (Column("currency", "text"), Column("flow", "number", adds="unstated")),
-        (Column("currency", "text"), Column("flow", "number")),
-        (Column("currency", "text"), Column("flow", "percent")),
-        (Column("currency", "text"), Column("flow", "money", "gone")),
-        (Column("currency", "text"), Column("flow", "money", "currency", adds="totalled")),
-    ],
-    ids=["text", "untyped", "number", "percent", "no-currency", "total"],
-)
-def test_only_an_amount_with_its_currency_is_divided(columns: tuple[Column, ...]) -> None:
-    other, bad = flow(("USD", "10")), flow(("USD", "10"), columns=columns)
-    assert refused(bad, other)[0] == "/inputs/0"
-    assert refused(other, bad)[0] == "/inputs/1"
-
-
-def test_two_amounts_are_the_authors_to_choose_between() -> None:
-    two = flow(("USD", "10", "0"), columns=(*FLOW, Column("closed", "money", "currency")))
-    path, rule = refused(flow(("USD", "10")), two)
-    assert path == "/inputs/1"
-    assert "2 amounts" in rule
-    one = made("groupBy", two, key=["currency"], sum=["flow"])  # what the words say to do
-    assert rates(flow(("USD", "5")), one) == [(Decimal("50.0"), None)]
-
-
-def test_a_total_and_a_running_total_are_not_divided() -> None:
-    """Must not pass: a total row, which has no month, read as a month with no income."""
-    by = money(("A", "2026-01", "USD", "5"), ("B", "2026-02", "USD", "7"))
-    total = made("appendTotal", by, field="amount", labelField="account")
-    assert refused(total, by, on=["period", "currency"])[0] == "/inputs/0"
-    running = made("runningSum", by, fields=["amount"])
-    assert refused(by, made("pluck", running, field="cumulativeAmount"))[0] == "/inputs/1"
+# -- what the answer is ------------------------------------------------------------------------------------------------
 
 
 def test_the_answers_own_columns_are_not_given_twice() -> None:
-    for name in ("rate", "note"):
-        columns = (*FLOW, Column(name, "text"))
-        assert refused(flow(("USD", "1", "x"), columns=columns), flow(("USD", "1")))[0] == "/inputs/0"
-        assert rates(flow(("USD", "1")), flow(("USD", "1", "x"), columns=columns)) == [(Decimal("100.0"), None)]
-
-
-# -- a row that was left out is not zero -------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("fn", "args"),
-    [
-        ("where", {"field": "currency", "equals": "USD"}),
-        ("limit", {"count": 1}),
-        ("firstRow", {}),
-    ],
-)
-def test_a_row_a_function_left_out_is_never_read_as_zero(fn: str, args: dict[str, Any]) -> None:
-    """Must not pass: "no income in INR" beside an INR income of 25,000."""
-    income = flow(("USD", "100"), ("INR", "25000"))
-    cut = made(fn, income, **args)
-    for some in (cut, made("sortBy", cut, field="flow"), made("groupBy", cut, key="currency", sum=["flow"])):
-        path, rule = refused(flow(("USD", "50"), ("INR", "1")), some)
-        assert path == "/inputs/1"
-        assert 'after "ratio"' in rule
-        assert rates(flow(("USD", "50")), some) == [(Decimal("50.0"), None)]  # none is missing
-
-
-def test_the_first_value_alone_is_no_whole_income() -> None:
-    income = flow(("100", "USD"), ("25000", "INR"), columns=(FLOW[1], FLOW[0]))
-    assert refused(flow(("INR", "1")), made("firstValue", income))[0] == "/inputs/1"
-
-
-def test_a_function_that_left_nothing_out_changes_nothing() -> None:
-    savings, income = flow(("INR", "-1")), flow(("USD", "100"))
-    calls: dict[str, dict[str, Any]] = {
-        "where": {"field": "currency", "equals": "USD"},
-        "limit": {"count": 5},
-        "firstRow": {},
-    }
-    for fn, args in calls.items():
-        assert rates(savings, made(fn, income, **args)) == [(None, "DIVISOR_ZERO")]
-    added = made("groupBy", flow(("USD", "60"), ("USD", "40")), key="currency", sum=["flow"])  # fewer rows, all counted
-    assert rates(savings, added) == [(None, "DIVISOR_ZERO")]
-
-
-def test_rows_left_out_of_the_first_are_its_authors_choice() -> None:
-    savings = made("where", flow(("USD", "50"), ("INR", "1")), field="currency", equals="INR")
-    assert rates(savings, flow(("USD", "100"))) == [(None, "DIVISOR_ZERO")]
-
-
-# -- what the answer is ------------------------------------------------------------------------------------------------
+    got, _ = tried(flow(("USD", "1")), flow(("USD", "4")))
+    assert got is not None
+    assert refused(got, flow(("USD", "4")))[0] == "/inputs/0"
+    assert rates(flow(("USD", "4")), got) == [(Decimal("400.0"), None)]
 
 
 def test_a_rate_is_a_percentage_that_never_adds_up() -> None:
