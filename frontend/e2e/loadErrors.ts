@@ -6,13 +6,16 @@ import type { Page } from '@playwright/test'
 
 import { OPEN_READ_OPS, OPEN_READS } from '../tests/unit/fixtures/openReads'
 
+/** S2538: the first page is Dashboards, which reads its list: none here. */
+const ANSWERS: Readonly<Record<string, unknown>> = { ...OPEN_READS, 'dashboards.list': { dashboards: [] } }
+
 export async function noLoadErrors(page: Page): Promise<void> {
-  for (const op of OPEN_READ_OPS) {
+  for (const op of [...OPEN_READ_OPS, 'dashboards.list']) {
     await page.route(`**/api/w/*/ops/${op}*`, async (route) => {
       const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
       await route.fulfill({
         json: {
-          data: OPEN_READS[op],
+          data: ANSWERS[op],
           meta: { request_id: 'r', workspace_id: ws, ledger_version: null, config_version: null },
         },
       })

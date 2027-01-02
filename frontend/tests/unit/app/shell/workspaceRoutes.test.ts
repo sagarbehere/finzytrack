@@ -58,10 +58,14 @@ async function answer(label: string): Promise<void> {
 }
 const navLinks = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Main"] a')]
 
-/** The reads of the pages these tests open only to check where they land (Transactions, Import); never looked at. */
-const PAGE_READS = ['accounts.list', 'transactions.list', 'transactions.totals', 'changes.save_guard'].map(
-  (op) => `GET /api/w/${A}/ops/${op}`,
-)
+/** The reads of the pages these tests open only to check where they land (Dashboards, Transactions, Import); never looked at. */
+const PAGE_READS = [
+  'accounts.list',
+  'transactions.list',
+  'transactions.totals',
+  'changes.save_guard',
+  'dashboards.list',
+].map((op) => `GET /api/w/${A}/ops/${op}`)
 
 async function shell(over: Parameters<typeof routes>[0] = {}) {
   const server = fakeServer(routes(over), PAGE_READS)
@@ -88,10 +92,10 @@ describe('[ADR-0018] [CAP-UI-ROUTER] every page lives under its workspace', () =
     const { router, path } = await shell()
     await router.push('/')
     await settle()
-    expect(path()).toBe(`/w/${A}/dashboard`)
+    expect(path()).toBe(`/w/${A}/dashboards`)
     await router.push('/analyze')
     await settle()
-    expect(path()).toBe(`/w/${A}/dashboard`)
+    expect(path()).toBe(`/w/${A}/dashboards`)
   })
 
   it('every sidebar link carries the open workspace; Query is not among them, and ⌘7 opens Activity (S0252)', async () => {

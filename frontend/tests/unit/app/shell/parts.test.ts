@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { PAGES, SETTINGS } from '../../../../src/app/shell/pages'
-import { matchPages } from '../../../../src/app/shell/search'
+import { matchDashboards, matchPages } from '../../../../src/app/shell/search'
 import { rovingIndex } from '../../../../src/components/app/roving'
 import {
   clampWidth,
@@ -30,7 +30,7 @@ const memory = (data: Record<string, unknown> = {}): Storage => ({
 describe('[CAP-UI-NAV] the pages', () => {
   it("are v0.3's areas in its order with its paths, Query dropped (visual-language §5, S0220), Activity at ⌘7 (S0252), then Settings", () => {
     expect(PAGES.map((p) => [p.label, p.path, p.key])).toEqual([
-      ['Dashboards', '/dashboard', '1'],
+      ['Dashboards', '/dashboards', '1'],
       ['Import', '/import', '2'],
       ['Transactions', '/transactions', '3'],
       ['Accounts', '/accounts', '4'],
@@ -87,6 +87,15 @@ describe('[CAP-UI-GLOBAL-SEARCH] the page search', () => {
     expect(matchPages('act').map((p) => p.id)).toEqual(['transactions', 'activity']) // S0252
     expect(matchPages('  query ').map((p) => p.id)).toEqual([]) // Query left the sidebar (S0220)
     expect(matchPages('nothing like it')).toEqual([])
+  })
+
+  it('S2538: finds dashboards by title once something is typed', () => {
+    const all = [
+      { id: 'y', title: 'Year Summary' },
+      { id: 't', title: 'Travel' },
+    ]
+    expect(matchDashboards(' year', all)).toEqual([{ id: 'y', label: 'Dashboards › Year Summary' }])
+    expect(matchDashboards(' ', all)).toEqual([])
   })
 
   it('lists every page for an empty query', () => {

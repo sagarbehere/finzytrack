@@ -13,6 +13,7 @@ import { createRouter, type Router, type RouterHistory } from 'vue-router'
 import { confirmLeaveAll } from '../components/app/useUnsavedGuard'
 import { AccountsPage } from '../features/accounts'
 import { ActivityPage, CHANGE_ROUTE, ChangeDetailPage } from '../features/activity'
+import { DashboardsPage } from '../features/dashboards'
 import { TransactionsPage } from '../features/transactions'
 
 import EmptyPage from './pages/EmptyPage.vue'
@@ -46,7 +47,8 @@ export function createAppRouter(history: RouterHistory): Router {
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws(${WORKSPACE_KEY_PATTERN})${p.path}`,
         name: p.id,
-        // S0248: Settings' first section; S0252: the Activity page; S0329: the Accounts page; S1045: Transactions
+        // S0248: Settings' first section; S0252: the Activity page; S0329: the Accounts page; S1045: Transactions;
+        // S2538: Dashboards
         component:
           p.id === 'settings'
             ? SettingsPage
@@ -56,7 +58,9 @@ export function createAppRouter(history: RouterHistory): Router {
                 ? AccountsPage
                 : p.id === 'transactions'
                   ? TransactionsPage
-                  : EmptyPage,
+                  : p.id === 'dashboards'
+                    ? DashboardsPage
+                    : EmptyPage,
         meta: { title: p.label, description: p.description, pageId: p.id },
       })),
       // S0263: a change's page (S-U2 U2-6), under Activity

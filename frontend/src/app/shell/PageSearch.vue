@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The top bar's search (CAP-UI-GLOBAL-SEARCH; S0175): ⌘K focuses it; typing lists the pages whose name matches,
 // ↑/↓ choose one and Enter opens it, Esc closes the list. Account and transaction results come with the accounts
-// catalog and the transactions route (BL-0332); until then it finds pages only, which its placeholder says.
+// catalog and the transactions route (BL-0332); until then it finds pages and dashboards, which its placeholder says.
+// S2538: the open workspace's dashboards by title, read once something is typed; a choice opens the dashboard in its
+// tab with the choices it had. A list that cannot be read adds none: the dashboards page says why.
 // Built on Reka's combobox primitives directly: the vendored combobox copy would need a type-gate patch in each of its
 // files, and its input draws a command palette's look, not the top bar's field (S0175 journal). The list is drawn in
 // place, inside the top bar's landmark (axe's `region` rule), and "No page matches." is a disabled option, since a
@@ -9,13 +11,16 @@
 // `<style>`, which the CSP refuses (`style-src 'self'`).
 import { Search } from '@lucide/vue'
 import { ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxPortal, ComboboxRoot } from 'reka-ui'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import { Kbd } from '../../components/ui/kbd'
 import { KEYS } from '../../components/app/keyActions'
+import { openItems, rememberedAddress, titleOf, useDashboards } from '../../features/dashboards'
+import { useOpenWorkspace } from './openWorkspace'
 import type { PageId } from './pages'
 import { usePlatform } from './platform'
-import { matchPages } from './search'
+import { matchDashboards, matchPages } from './search'
 
 const props = defineProps<{ disabled: boolean }>()
 const emit = defineEmits<{ go: [page: PageId] }>()
@@ -23,9 +28,31 @@ const emit = defineEmits<{ go: [page: PageId] }>()
 const { hint } = usePlatform()
 const term = ref('')
 const results = computed(() => matchPages(term.value))
+const ws = useOpenWorkspace()
+const router = useRouter()
+const list = useDashboards(() => (term.value.trim() === '' ? null : ws.value))
+const dashboards = computed(() =>
+  matchDashboards(
+    term.value,
+    openItems(list.data.value?.dashboards ?? []).map((i) => ({ id: i.id, title: titleOf(i) })),
+  ),
+)
+const DASHBOARD = 'dashboard:'
 const input = ref<{ $el: HTMLInputElement } | null>(null)
 
+async function openDashboard(key: string, id: string): Promise<void> {
+  term.value = ''
+  await router.push({ name: 'dashboards', params: { ws: key }, query: rememberedAddress(key, id) })
+  await nextTick()
+  document.getElementById('main')?.focus()
+}
+
 function choose(value: unknown): void {
+  const found = dashboards.value.find((d) => `${DASHBOARD}${d.id}` === value)
+  if (found !== undefined && ws.value !== null) {
+    void openDashboard(ws.value, found.id)
+    return
+  }
   const page = results.value.find((p) => p.id === value)
   if (page === undefined) return
   term.value = ''
@@ -56,7 +83,7 @@ defineExpose({
         ref="input"
         v-model="term"
         :aria-label="`Search (${hint(KEYS.shell.search)})`"
-        placeholder="Go to a page…"
+        placeholder="Go to a page or dashboard…"
         class="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent outline-none"
       />
       <Kbd v-if="!props.disabled" aria-hidden="true">{{ hint(KEYS.shell.search) }}</Kbd>
@@ -69,7 +96,7 @@ defineExpose({
         class="bg-popover text-popover-foreground z-50 w-(--reka-combobox-trigger-width) min-w-60 rounded-lg border p-1 shadow-md"
       >
         <ComboboxItem
-          v-if="results.length === 0"
+          v-if="results.length === 0 && dashboards.length === 0"
           value="no-match"
           disabled
           class="text-muted-foreground px-2 py-3 text-sm"
@@ -85,6 +112,14 @@ defineExpose({
           {{ page.label }}
           <span class="text-muted-foreground ml-auto text-xs">{{ hint(KEYS.shell.go[page.id]) }}</span>
         </ComboboxItem>
+        <ComboboxItem
+          v-for="d in dashboards"
+          :key="d.id"
+          :value="`${DASHBOARD}${d.id}`"
+          :text-value="d.label"
+          class="data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-default items-center rounded-md px-2 py-1.5 text-sm [overflow-wrap:anywhere] outline-none select-none"
+          >{{ d.label }}</ComboboxItem
+        >
       </ComboboxContent>
     </ComboboxPortal>
   </ComboboxRoot>

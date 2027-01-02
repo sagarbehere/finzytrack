@@ -91,3 +91,9 @@ export type AllScope = Schemas['AllScope']
 export type StepAction = StepInput['action']
 export type CostSpec = Schemas['CostSpec']
 export type PostingSpec = Schemas['PostingSpec']
+/** One dashboard of `dashboards.list`, or a file of the folder that is not shown (S2505; S2538: the dashboards page). */
+export type DashboardItem = Schemas['ListItem']
+/** The answer of `dashboards.run` (S2514; S2538), one card of it, and one located issue. */
+export type DashboardRun = Schemas['RunOutput']
+export type DashboardCard = Schemas['CardOut']
+export type DashboardIssue = Schemas['RecipeIssue']
