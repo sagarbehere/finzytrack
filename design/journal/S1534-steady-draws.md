@@ -76,7 +76,7 @@
 
 No third look (the orchestrator): the verifier's own sequences were run on the fix instead, below.
 
-Options note: not needed: F5 and F6 are test-only, and such a fix needs no new review round (PROCESS.md §3.5 item 2, IMP-0075). They are on fix round 1's own mechanism, so this reason is not the form's "another mechanism"; the orchestrator dispatched the fix.
+Options note: asked after the round and before the landing, 2027-01-02; the orchestrator had started this second round on the model without asking first, and told the owner so. The question: land S1534 as it is, or without the changes to the power-cut test? **A** (recommended): land it as it is; the power-cut test catches more than before, and it stops failing on correct behaviour. **B** (the simpler one, which removes them): land only the repeatable random tests and put the old power-cut test back; it wrongly fails on correct behaviour for some random examples. The owner, verbatim: "A".
 
 ## Decisions, fix round 1
 - "The swap is still pending" is read from what the engine did, not from the fake's folder: under a missing sync the folder stays unsynced for ever, so its state would excuse the fault. A swap's next effect is its folder's sync (§6.1 step 8.3, §8.1 step 3), in the save and in recovery, so one effect later an undone swap is the engine's fault (agent, 2027-01-02).
