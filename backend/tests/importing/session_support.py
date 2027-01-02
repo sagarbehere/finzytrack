@@ -198,7 +198,7 @@ class SessionRig(Rig):
         """A rule file in the workspace's `.finzytrack/rules/` (S1509)."""
         folder = self.workspace / ".finzytrack" / "rules"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / file).write_text(text, encoding="utf-8")
+        (folder / file).write_bytes(text.encode())  # the same bytes on every OS: no "\r\n" on Windows
 
     def files(self) -> dict[str, bytes]:
         """Every file under the sessions folder and its bytes (a call that changes nothing leaves them alike)."""

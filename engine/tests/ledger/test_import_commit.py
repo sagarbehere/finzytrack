@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import os
 import shutil
 import sys
 from collections import Counter
@@ -267,7 +268,8 @@ def test_stated_limit_a_key_in_an_absent_file_is_not_seen(tmp_path: Path, patter
     assert _listed(lg) == [("LoadError", "<load>", 0)]
     loaded = overlay.load(lg.root, {}, DESKTOP)
     assert isinstance(loaded, overlay.Loaded)
-    assert loaded.fingerprint.globs == ((str(lg.folder / pattern), ()),)
+    # the folder, then the pattern as the ledger writes it: on Windows its "/" stays
+    assert loaded.fingerprint.globs == ((os.path.join(lg.folder, pattern), ()),)
 
 
 @pytest.mark.parametrize(
