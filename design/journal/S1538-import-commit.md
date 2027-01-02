@@ -116,18 +116,25 @@ The sidecar has no code for the three new reasons yet: until I8 adds them, they 
 | V-3 | Low | c | Mutants on the v0.3 ids survived. The non-ASCII and the empty id, an entry with both keys, a sub-account and keys apart by a tab now have tests |
 | Finance F1 | Low | b | An imported line can change how an older entry's lots are booked. The repro and "decide before `import.commit` is promoted" are in BL-0276 |
 | Finance F2, F3 | Low | b | A `pad` can hide the anchor's change, and a split off within tolerance has no error: both in I8's row |
-| Finance F4, F5 | Low | d | Two texts to correct. Their words did not reach the implementer, so every text the finance probes show to be wrong was corrected: see the decisions below |
+| Finance F4 | Low | a | A v0.3 id whose `source_account` is empty or names no posting of its entry: the engine plans the line, the matcher flags it. Checked on both, and said in A-import B.3 and I8's row: only I8's re-match covers it |
+| Finance F5 | Low | d | The intent row's `ack` and the producer's docstring named too few of Beancount's errors. Corrected: see the decisions below |
 
 ## Decisions, fix round 1
 - **A part of the ledger Beancount cannot read does not stop an import** (owner, 2027-01-02). Asked whether an import should stop until that part is repaired (B, recommended) or warn and let him save anyway (A), he answered, verbatim: "A. Would reconciliation engine later point out that potentially duplicate transactions are causing the differences in the balance ?" So no new refusal here. His question about Reconcile is the orchestrator's to answer; nothing here answers it.
 - **What the mirror can tell by type** (agent, checked on Beancount 3.2.3): `ParserSyntaxError` and `LexerError` always mean unread text, with file and line. A missing include is a `LoadError` with no file or line, as a failed plugin is; only the generation's stamp states it. A second key line is a `ParserError`, as a wrong option is. All in BL-1595.
-- **The texts corrected for finance F4 and F5** (agent): the intent row's `ack` named only the anchor account's checks and only three kinds of error; the probes show checks of any account, a currency an account does not allow, an unused `pad` and an older entry's lots. "A draft that does not balance" is listed only beyond Beancount's tolerance. The producer's docstring said the same, and did not name the refusal inside a `pushtag` or `pushmeta` region.
+- **The texts corrected for finance F5** (agent): the intent row's `ack` named only the anchor account's checks and only three kinds of error; the probes show checks of any account, a currency an account does not allow, an unused `pad` and an older entry's lots. "A draft that does not balance" is listed only beyond Beancount's tolerance. The producer's docstring said the same, and did not name the refusal inside a `pushtag` or `pushmeta` region.
 
 ## Hand-off, fix round 1
 - **Product code:** none changed; `import_commit.py` changed in its docstring and one function's.
 - **Mutants again:** the six that survived the verifier's run, each now killed: the legacy id hashed as Latin-1, `ofx_id` ignored beside an `external_id`, an empty id counted, `source_account` matched as a prefix, the keys split at single spaces, a request of another mutator's shape let through.
 - **Runs:** the whole engine suite once at the fix round's commit; no other package changed.
 
+- **No second data-safety round** (the orchestrator): the red team's verdict on round 1 stays as it was, FAIL on DS-F1. The owner's decision closed DS-F1 and DS-F2, the fix changed no product code (the orchestrator read `2e7d689c..e37e97be`), and a tests-and-docs fix owes no new round (PROCESS.md §3.5 item 2).
+
 ## Golden changes
 - `test_writes_end_to_end.py`: the list of shipped producers, and the exact text of the registry's two lines in `preview.py`, whose type is now `AnyProducer`; the scan itself is unchanged. `import.commit` joins `test_writes.py`'s mutators that stay refused on a real workspace.
 - The three "shipped producers" pins and `test_fills_asked.py`'s walk of the registry: the registry holds one producer more. `test_fills_asked.py` then also checks that `import.commit` asks for no pad fills.
+
+## Retro
+- Build ~110 min, fix ~20 min, 1 verifier rounds, findings 1H/1M/10L. Cheaper gate: listing in the brief every way an entry leaves Beancount's reading (an absent file, a syntax error, a second key line) would have put DS-F1 and DS-F2 to the owner before the code; a `grep` for the registry's name in the tests before the full run would have found its five pins. Process checks: privacy scan 0 catch / 1 false positive, concept_counters 0 catch / 1 false positive, test_intent_table 1 catch / 0 false positive.
+- For the owner: if part of your ledger cannot be read, an import can save a line that is already in it; you will be told before Save once the import's Save is built.
