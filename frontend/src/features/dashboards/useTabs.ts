@@ -46,16 +46,24 @@ export function useTabs(ws: string, items: () => readonly OpenItem[] | undefined
 
   // null while another page is shown: its address is not ours
   const address = computed(() => (route.name === page ? plainQuery(route.query) : null))
+  // the workspace's dashboards too: a file added or gone when the list is read again is a tab to show or to drop
+  const ids = computed(
+    () =>
+      items()
+        ?.map((i) => i.id)
+        .join(' ') ?? null,
+  )
   watch(
-    [address, () => items() !== undefined],
-    ([query, listed]) => {
-      if (query === null || !listed) return
+    [address, ids],
+    ([query, listed], [before]) => {
+      if (query === null || listed === null) return
       const id = tabOf(query)
       if (id !== null && there(id)) {
         keep(show(tabs.value, id, withoutTab(query)))
         return
       }
-      if (id !== null)
+      // a dashboard that went while it was shown is dropped with no message; an address that asks for one is answered
+      if (id !== null && query !== before)
         showToast({
           tone: 'info',
           title: `There is no dashboard "${id}" in this workspace.`,

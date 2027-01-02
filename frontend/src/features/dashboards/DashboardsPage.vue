@@ -8,7 +8,7 @@
 // - **Focus** ([UX4-D12]): a dashboard opened from the picker, its tab; a closed one, the tab shown now, else "Open a
 //   dashboard…"; a choice keeps focus on its control.
 import { Plus, RotateCw } from '@lucide/vue'
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import IconButton from '../../components/app/IconButton.vue'
@@ -53,6 +53,14 @@ async function focusShown(): Promise<void> {
   if (shown.value !== null) tabList.value?.focusTab(shown.value.id)
   else opener.value?.$el.focus()
 }
+// A switch or a link leaves focus on this page's heading before the dashboards are read; it goes on to the shown
+// dashboard's.
+const root = useTemplateRef<HTMLElement>('root')
+const heading = useTemplateRef<HTMLElement>('heading')
+watch(shownItem, () => {
+  if (heading.value !== null && document.activeElement === heading.value)
+    void nextTick(() => root.value?.querySelector<HTMLElement>('h1')?.focus())
+})
 async function onPick(id: string): Promise<void> {
   picking.value = false
   await at.open(id)
@@ -65,7 +73,7 @@ async function onClose(id: string): Promise<void> {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-4">
+  <div ref="root" class="flex min-h-0 flex-1 flex-col gap-4">
     <PageTabs
       v-if="shown && shownItem"
       ref="tabList"
@@ -95,7 +103,9 @@ async function onClose(id: string): Promise<void> {
       </FaultBoundary>
     </PageTabs>
     <template v-else>
-      <h1 tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">Dashboards</h1>
+      <h1 ref="heading" tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">
+        Dashboards
+      </h1>
       <QueryState :state="state" noun="dashboards" :columns="1" table>
         <template #table>
           <div v-if="items?.length === 0" class="flex flex-col items-start gap-3">

@@ -1,5 +1,6 @@
 // The harness's rule for a failed request of ours (S0030; S0279). Apart from Playwright, so vitest pins it
 // (tests/unit/e2eHarness.test.ts); fixtures.ts applies it to every `requestfailed` of every context it arms.
+import { POST_READS } from '../../src/api/postReads'
 import { requestAllowed } from './policy'
 
 /**
@@ -31,13 +32,20 @@ function isApi(url: string): boolean {
   }
 }
 
+/** A read: a GET, or a `POST` to one of the operations the app itself may abort. */
+function isRead(method: string, url: string): boolean {
+  if (method !== 'POST') return method === 'GET'
+  const path = new URL(url).pathname
+  return POST_READS.some((p) => path.startsWith('/api/w/') && path.endsWith(p.slice(p.indexOf('/ops/'))))
+}
+
 /**
  * What the harness records for a failed request, or null when it records nothing.
  *
  * A foreign origin's failure is not recorded here: the route guard refused it and recorded that (routeGuard.ts).
  * S0279: a read the app ended because its page was left is not a failure. The app passes Vue Query's signal to its
  * reads, so leaving a page cancels a read still running (S0257: the product is right; the next visit reads again). It
- * is accepted only when all hold: a GET, to `/api/`, failed with the browser's cancel, and the page's URL changed
+ * is accepted only when all hold: a GET (or, S2538, a `POST` that only reads: `src/api/postReads.ts`), to `/api/`, failed with the browser's cancel, and the page's URL changed
  * between its start and its failure (both known). Every other failure of ours is recorded, with the page's URL at
  * start and at failure, so a record says where it happened. Stated limits (each a false failure, recorded as before
  * S0279): a read cancelled while the page stays (a query invalidated during its fetch); a read that starts after the
@@ -48,8 +56,8 @@ function isApi(url: string): boolean {
 export function failureProblem(r: FailedRequest, ours: readonly string[]): string | null {
   if (!requestAllowed(r.url, ours)) return null
   const left =
-    r.method === 'GET' &&
     isApi(r.url) &&
+    isRead(r.method, r.url) &&
     isCancel(r.errorText) &&
     r.pageAtStart !== undefined &&
     r.pageAtFailure !== undefined &&

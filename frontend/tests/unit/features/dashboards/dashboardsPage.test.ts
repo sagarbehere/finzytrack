@@ -3,6 +3,7 @@
 // run nobody wants any more that is not aborted, for each way it is dropped; two runs of one tab in flight; a card's
 // run before the dashboard's answer, or one that ends it; an old run's late answer drawn for new choices; a dashboard
 // that throws while it is drawn and leaves a blank page or takes another with it.
+import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type App, type Component } from 'vue'
@@ -51,9 +52,11 @@ async function page(server: Server, query = '', readAgain = vi.fn()) {
       { path: '/w/:ws/accounts', name: 'accounts', component: { render: () => h('h1', 'Accounts') } },
     ],
   })
+  let client: QueryClient | null = null
   let press: (e: KeyboardEvent) => boolean = () => false
   const Root = defineComponent({
     setup() {
+      client = useQueryClient()
       provideReadAgain(readAgain)
       const keys = injectPageKeys()
       press = (e) => keys?.press(e, false) ?? false
@@ -81,10 +84,15 @@ async function page(server: Server, query = '', readAgain = vi.fn()) {
   })
   mounted.push(w)
   await settle()
+  const reread = async () => {
+    await client?.refetchQueries({ type: 'active' })
+    await settle()
+  }
   return {
     server,
     router,
     readAgain,
+    reread,
     press: (e: KeyboardEvent) => press(e),
     query: () => router.currentRoute.value.query,
   }
@@ -133,7 +141,7 @@ const choose = async (name: string, value: string) => {
 const asked = (s: Server) => s.runs.map((r) => ({ ...r.body.params, ...(r.body.widget_params ?? {}) }))
 const cardText = (title: string) => text(all('section').find((s) => text(s.querySelector('h2')) === title))
 
-describe('the tabs', () => {
+describe('[CAP-DASH-TABS] the tabs', () => {
   it('opens v0.3’s defaults that exist, the first one shown, and writes it in the address', async () => {
     const p = await page(both())
     expect(tabs().map(text)).toEqual(['Year Summary', 'Month Summary'])
@@ -199,7 +207,7 @@ describe('the tabs', () => {
   })
 })
 
-describe('the picker', () => {
+describe('[CAP-DASH-PICKER] the picker', () => {
   it('lists every dashboard with its description, marks the open ones, narrows, and opens one with focus on its tab', async () => {
     const server = both()
     server.setSource('travel', 'yours')
@@ -233,6 +241,20 @@ describe('a workspace with nothing to open', () => {
     expect(p.readAgain).toHaveBeenCalledOnce()
   })
 
+  it('the list read again: a dashboard put there is shown, and one that went while shown is dropped with no message', async () => {
+    const server = createDashboardsServer([])
+    const p = await page(server)
+    server.setDocuments([YEAR_SUMMARY, MONTH_SUMMARY])
+    document.querySelector('h1')?.focus()
+    await p.reread()
+    expect(document.activeElement).toBe(document.querySelector('h1'))
+    expect([shownTab(), p.query()]).toEqual(['Year Summary', { tab: 'year-summary' }])
+    server.setDocuments([MONTH_SUMMARY])
+    await p.reread()
+    expect([tabs().map(text), p.query()]).toEqual([['Month Summary'], { tab: 'month-summary' }])
+    expect(toastEntries.value).toEqual([])
+  })
+
   it('a dashboard whose file is broken says why in its own tab, and runs nothing', async () => {
     const server = both()
     server.breakFile('year-summary')
@@ -246,7 +268,7 @@ describe('a workspace with nothing to open', () => {
   })
 })
 
-describe('the parameters', () => {
+describe('[CAP-DASH-PARAMS] the parameters', () => {
   it('draws the period first and the Currency last, the defaults in words with today’s values', async () => {
     await page(both())
     const group = document.querySelector('[role="group"]')
@@ -301,7 +323,7 @@ describe('the parameters', () => {
   })
 })
 
-describe('[UX4-D5] a card’s own currency', () => {
+describe('[CAP-DASH-MULTICURRENCY] [UX4-D5] a card’s own currency', () => {
   it('runs that card alone, shows a chip, and × or a change of the header’s goes back', async () => {
     const p = await page(both())
     await click(named('Menu for Pivot'))
@@ -413,6 +435,13 @@ describe('the runs', () => {
     await settle()
     expect(cardText('Total Income')).toContain('Ready.')
     expect(text(named('Year'))).toBe('2025')
+  })
+
+  it('a card’s own run is not sent when the dashboard’s failed', async () => {
+    const server = both()
+    server.failRuns(1)
+    await page(server, OWN)
+    expect(asked(server)).toEqual([{}])
   })
 
   it('a run that fails says so in its place, and Try again runs it', async () => {

@@ -40,7 +40,7 @@ const recipe = (doc: object): Recipe => {
 }
 const select = (name: string, more: object = {}) => ({ name, type: 'select', ...more })
 
-describe('the address', () => {
+describe('[CAP-DASH-URL] the address', () => {
   const odd = recipe({
     params: [select('tab'), select('a.b'), select('.c'), select('year')],
     widgets: [{ id: 'a', area: '1', params: [select('b'), select('tab')] }],
@@ -129,7 +129,7 @@ const said = (name: string, value: unknown, options: number | null, label: strin
   rejected: false,
 })
 
-describe('the header', () => {
+describe('[CAP-DASH-PARAMS] the header', () => {
   const pinned = new Map([
     ['y', '2025'],
     ['m', '12'],
@@ -203,7 +203,7 @@ describe('the header', () => {
   })
 })
 
-describe('the kept tabs', () => {
+describe('[CAP-DASH-TABS] the kept tabs', () => {
   const ids = (t: { open: readonly { id: string }[] }) => t.open.map((x) => x.id)
 
   it('a record that cannot be read gives the defaults; a part that cannot is left out', () => {

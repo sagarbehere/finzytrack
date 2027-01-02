@@ -260,6 +260,14 @@ describe('S0279: a read the app ended because its page was left', () => {
     expect(failureProblem({ ...base, pageAtFailure: `${start}?kind=agent` }, ours)).toBeNull()
   })
 
+  it('S2538: nor is a dashboard’s run, a POST that only reads; any other POST is one', () => {
+    const run = `${preview}/api/w/demo/ops/dashboards.run`
+    expect(failureProblem({ ...base, method: 'POST', url: run }, ours)).toBeNull()
+    expect(failureProblem({ ...base, method: 'POST', url: run, pageAtFailure: start }, ours)).not.toBeNull()
+    for (const op of ['changes.apply', 'transactions.drafts.stage', 'x.dashboards.run'])
+      expect(failureProblem({ ...base, method: 'POST', url: `${preview}/api/w/demo/ops/${op}` }, ours)).not.toBeNull()
+  })
+
   it('names the page at start and at failure in what it records', () => {
     expect(failureProblem({ ...base, pageAtFailure: start }, ours)).toBe(
       `request failed: ${read} net::ERR_ABORTED (page at start: ${start}, at failure: ${start})`,

@@ -2040,8 +2040,8 @@ id = "CAP-DASH-TABS"
 area = "Runtime, authoring and format"
 capability = "Dashboard tabs: open, close, reorder (drag, Alt+←/→), persisted and synced across browser tabs, defaults (Financial Overview, Year Summary, Month Summary), invalid tabs pruned, untouched when loading fails"
 v04 = "change"
-v04_note = ", with workspace-scoped storage (review:L8v §2.4 #1–2; review:23 §3.6) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): reorder by drag or ⇧←/⇧→ on a focused tab (Alt+←/→ is the window's Back and Forward on Windows and Linux); each tab keeps its own URL (parameters and card overrides); tabs kept in step across the windows of the workspace (owner, 2026-12-17: \"Keep in sync (Recommended)\"); the last tab can close; Close, Move left and Move right in the tab's menu (BB1a)."
-status = "planned"
+v04_note = ", with workspace-scoped storage (review:L8v §2.4 #1–2; review:23 §3.6) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): reorder by drag or ⇧←/⇧→ on a focused tab (Alt+←/→ is the window's Back and Forward on Windows and Linux); each tab keeps its own URL (parameters and card overrides); tabs kept in step across the windows of the workspace (owner, 2026-12-17: \"Keep in sync (Recommended)\"); the last tab can close; Close, Move left and Move right in the tab's menu (BB1a). **S2538 (BB1a), built:** all of it but the step across windows: a window reads the tabs when the page opens and writes them at each change, and the last write stands (EP-34; the question to the owner is in the slice's journal)."
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2050,16 +2050,16 @@ legacy_entry = "`components/dashboard/DashboardTabs.vue`; `composables/useDashbo
 demo = "no"
 backlog = ["L11.M-8"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/components/app/PageTabs.vue", "frontend/src/features/dashboards/DashboardsPage.vue", "frontend/src/features/dashboards/tabs.ts", "frontend/src/features/dashboards/useTabs.ts"]
+tests = ["frontend/tests/unit/features/dashboards/dashboardsPage.test.ts", "frontend/tests/unit/features/dashboards/parts.test.ts", "frontend/tests/unit/components/pageTabsRich.test.ts", "frontend/e2e/dashboards.spec.ts"]
 
 [[capability]]
 id = "CAP-DASH-PICKER"
 area = "Runtime, authoring and format"
 capability = "Dashboard picker: add, \"Added\" badge, delete a user recipe (timestamped backup kept)"
 v04 = "change"
-v04_note = ", with the shared confirm instead of native `confirm()` (review:L8v §2.4 #3) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): a list dialog with descriptions, \"Open\" for an open dashboard, filtered as you type; it changes nothing: Delete… of your own and Hide… of a shipped one are in the tab's ⋯ and Settings → Dashboards, as one saved change with Undo, no backup file; dashboards also in ⌘K (BB1a, BB11b)."
-status = "planned"
+v04_note = ", with the shared confirm instead of native `confirm()` (review:L8v §2.4 #3) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): a list dialog with descriptions, \"Open\" for an open dashboard, filtered as you type; it changes nothing: Delete… of your own and Hide… of a shipped one are in the tab's ⋯ and Settings → Dashboards, as one saved change with Undo, no backup file; dashboards also in ⌘K (BB1a, BB11b). **S2538 (BB1a), built:** the list, and dashboards in ⌘K; Delete… and Hide… are Part 2's (BB11b)."
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "config"
@@ -2068,16 +2068,16 @@ legacy_entry = "`components/dashboard/DashboardPicker.vue`; `DELETE /api/recipes
 demo = "no"
 backlog = ["L9-02"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/dashboards/DashboardPicker.vue"]
+tests = ["frontend/tests/unit/features/dashboards/dashboardsPage.test.ts", "frontend/e2e/dashboards.spec.ts"]
 
 [[capability]]
 id = "CAP-DASH-URL"
 area = "Runtime, authoring and format"
 capability = "URL state `?tab=<id>&<param>=…`; `$gen:` sentinels stay live in bookmarks; cross-dashboard link targets; unknown tab → toast"
 v04 = "change"
-v04_note = "parameters don't leak into another tab; a link to the same dashboard with new parameters applies (review:L8 §1.4 #10; L8-28)"
-status = "planned"
+v04_note = "parameters don't leak into another tab; a link to the same dashboard with new parameters applies (review:L8 §1.4 #10; L8-28) **S2538 (BB1a), built:** `features/dashboards/address.ts`; a card's choice under the card's id; a value its list cannot hold, and a name the recipe does not declare, leave the address in place. A card's link to another dashboard comes with the cards (BB2a and on)."
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2086,8 +2086,8 @@ legacy_entry = "`views/DashboardView.vue`"
 demo = "no"
 backlog = ["L8-28"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/dashboards/address.ts", "frontend/src/features/dashboards/useTabs.ts"]
+tests = ["frontend/tests/unit/features/dashboards/dashboardsPage.test.ts", "frontend/tests/unit/features/dashboards/parts.test.ts", "frontend/e2e/dashboards.spec.ts"]
 
 [[capability]]
 id = "CAP-DASH-LOAD-ERRORS"
@@ -2148,7 +2148,7 @@ id = "CAP-DASH-PARAMS"
 area = "Runtime, authoring and format"
 capability = "Parameter bar: date / select / number / boolean controls, `optionsFrom` sources, `minParam`/`maxParam`, `hidden`, `allowAll` (\"All\" = `*`), `showWhen`, persisted selections, templated defaults, dashboard vs widget parameters"
 v04 = "change"
-v04_note = "option sources served by the backend; saved selections keyed per dashboard (review:14 L5-17; review:L8 §1.4 #12.6) **S2513 (BC6a part 2, BC6d; the backend half):** the values of a run (`app.recipes.core.params`): read by the declared type, `inherits` with the `*` rule, `PARAM_UNSET` when there is none, a value outside the options `rejected`; `dashboards.get`'s `param_deps` (`app.recipes.core.plan`); the run that answers them is S2514's, the parameter bar B-boards'"
+v04_note = "option sources served by the backend; saved selections keyed per dashboard (review:14 L5-17; review:L8 §1.4 #12.6) **S2513 (BC6a part 2, BC6d; the backend half):** the values of a run (`app.recipes.core.params`): read by the declared type, `inherits` with the `*` rule, `PARAM_UNSET` when there is none, a value outside the options `rejected`; `dashboards.get`'s `param_deps` (`app.recipes.core.plan`); the run that answers them is S2514's, the parameter bar B-boards' **S2538 (BB1a):** the header's controls, ‹ › with ⌥[ and ⌥]; a card's own parameters that do not follow the header's are BB1b's."
 status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
@@ -2158,8 +2158,8 @@ legacy_entry = "`components/recipes/RecipeParameters.vue`"
 demo = "no"
 backlog = ["L5-17", "L5-16"]
 adrs = []
-code = ["backend/src/app/recipes/core/params.py", "backend/src/app/recipes/core/plan.py", "backend/src/app/recipes/usecases/arguments.py"]
-tests = []
+code = ["backend/src/app/recipes/core/params.py", "backend/src/app/recipes/core/plan.py", "backend/src/app/recipes/usecases/arguments.py", "frontend/src/features/dashboards/controls.ts", "frontend/src/features/dashboards/ParamControl.vue", "frontend/src/features/dashboards/DashboardHeader.vue"]
+tests = ["frontend/tests/unit/features/dashboards/dashboardsPage.test.ts", "frontend/tests/unit/features/dashboards/parts.test.ts", "frontend/e2e/dashboards.spec.ts"]
 
 [[capability]]
 id = "CAP-DASH-LINKS"
@@ -2220,8 +2220,8 @@ id = "CAP-DASH-MULTICURRENCY"
 area = "Runtime, authoring and format"
 capability = "Dashboard currency filter (All or one) cascading to widget pickers; multi-currency KPIs stacked; currency-aware tables and formats"
 v04 = "change"
-v04_note = "typed per-currency money columns (pivot and tabular sums never mix currencies); conversion to the reporting currency through the PriceIndex (review:14 L5-12, L5-13) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): nothing converts unless a recipe asks (B-core); Year Summary and Month Summary gain a header Currency that sets every single-currency card and clears card overrides, while a card's own picker overrides that card only, says so on the card and is kept in the tab's URL (owner, 2026-12-17: \"Can we have one Currency choice in the dashboard header that cascades to the cards when it is selected/changed, but still retain the card-level currency selector, in case the user wants to temporarily override a specific card only?\"; ADR-0029 note of 2026-12-17); no \"All\" in the seeds' lists; every currency's lines in the ledger's one order (BB1a, BB2a)."
-status = "planned"
+v04_note = "typed per-currency money columns (pivot and tabular sums never mix currencies); conversion to the reporting currency through the PriceIndex (review:14 L5-12, L5-13) **B-boards design** (`design/specs/verticals/B-dashboards-boards.md`, S1007): nothing converts unless a recipe asks (B-core); Year Summary and Month Summary gain a header Currency that sets every single-currency card and clears card overrides, while a card's own picker overrides that card only, says so on the card and is kept in the tab's URL (owner, 2026-12-17: \"Can we have one Currency choice in the dashboard header that cascades to the cards when it is selected/changed, but still retain the card-level currency selector, in case the user wants to temporarily override a specific card only?\"; ADR-0029 note of 2026-12-17); no \"All\" in the seeds' lists; every currency's lines in the ledger's one order (BB1a, BB2a). **S2538 (BB1a):** the header's Currency, a card's own in its ⋯ with its chip, and the reset; the converted value is BL-2557."
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2230,8 +2230,8 @@ legacy_entry = "`RecipeWidget.vue`, `RecipeTable.vue`, `useRecipeTransforms.ts`"
 demo = "yes: multi-currency"
 backlog = ["L5-12", "L5-13"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/dashboards/CardPlace.vue"]
+tests = ["frontend/tests/unit/features/dashboards/dashboardsPage.test.ts"]
 
 [[capability]]
 id = "CAP-DASH-THEMES"

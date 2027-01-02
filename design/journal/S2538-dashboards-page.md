@@ -38,3 +38,22 @@
 - **Tabs in step across windows** (**[UX4-D19]**): the spec asks that a tab opened, closed or moved in one window shows in the other, through the `storage` event. Built: each window reads the tabs when the page opens and writes them at each change, and the last write stands. Following another window live needs a rule for the tab this window shows when the other closes it, and for two sets of parameters of one tab: that is reconciling two windows, which EP-34 refuses. Question to the owner, below.
 - Not here: the card, its grid, renderer, ⓘ and states (BB1b, BB2a and on): each card has its place, its title and one plain line. `All in <default currency> (converted)` (BC12b): not offered, BL-2557.
 - Open questions: **[UX4-D19]** (reported to the orchestrator).
+
+## Decisions
+- **One slice, three parts** (agent): the row held at its size, so part 1 did not land alone. Parts 2 and 3 are one commit after the shared parts': a page that runs dashboards without ending the old run was not worth a commit of its own.
+- **A closed list of `POST` reads** (agent; part 1): the types, a check when it is called, and a test against the contract's `kind` all hold it. `query.sql` and the others stay plain calls: no page needs them abortable.
+- **The dashboard's run never carries the cards' own choices** (agent): an address with a card's own currency runs the dashboard, then that card. It costs one more run of one card at the first open, and a card's choice then never makes the dashboard run again.
+- **A lane for each tab, in the window** (agent): two queries of Vue Query do not wait for each other, and ⌘R asks for all at once. Runs of one tab take turns in the order they were asked; one dropped while it waits sends nothing.
+- **The answer is kept with its question's key** (agent; EP-33), so what is drawn does not depend on the abort, nor on the order in which two watchers run.
+- **The header keeps the last answer's lists while a new run goes on** (agent): a control that left for that moment would take the focus with it. No figure is taken from an older answer.
+- **The route is `/dashboards`** (the design's text; it was `/dashboard`); v0.3's `/dashboard?tab=…` is sent there with its choices.
+- **The tab last shown is kept beside the tabs** (agent): the design does not say which tab an address without one means. v0.3 went back to the tab one had left.
+- **A dashboard chosen in ⌘K has focus on its heading** (agent): on the main region, as for a page, ⌥[ and ⌥] would not act, since a page's keys act with focus inside the page. Found by the browser spec.
+- **A card's own choice is in its ⋯ already** (the row; part 2's A.0), as `Currency…` and a list in a dialog; BB1b adds the menu's other items. Choosing the header's own value there takes the card's choice away.
+- **Part 2's order of the parameters** is taken from stated facts: a day, `years` and the period's first, `currencies` last.
+- **A press's error keeps the dashboard** (agent): the boundary takes what was thrown while drawing; an event handler's error goes to the app's own error path.
+
+## Golden changes
+- `parts.test.ts`, `routes.test.ts`, `workspaceRoutes.test.ts` (unit and e2e), `shell.spec.ts`: the address `/dashboards`.
+- `keyActions.test.ts`: the scope `tablist`.
+- `e2e/harness/requestFailures.ts`: a dashboard's run ended because the address changed is no failure, as a `GET`'s is not; every other `POST` still is.

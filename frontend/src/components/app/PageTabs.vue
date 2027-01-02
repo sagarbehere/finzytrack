@@ -22,7 +22,8 @@
 // "+"), `actions` before the ⋯. On a narrow window the list scrolls sideways inside itself and keeps the open tab in
 // view; what stands beside it stays (EP-31).
 import { Ellipsis, X } from '@lucide/vue'
-import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 
 import IconButton from './IconButton.vue'
 import { KEYS } from './keyActions'
@@ -187,14 +188,12 @@ function menuClosed(): void {
 }
 const labelOf = (id: string) => props.tabs.find((t) => t.id === id)?.label ?? ''
 
-watch(
-  active,
-  (id) => {
-    if (!rich.value) return
-    void nextTick(() => triggerOf(id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-  },
-  { immediate: true },
-)
+function keepInView(): void {
+  if (rich.value) triggerOf(active.value)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+watch(active, () => void nextTick(keepInView))
+// the window, or the row around the list, got narrower (and the first time it is drawn)
+useResizeObserver(useTemplateRef<HTMLElement>('row'), keepInView)
 defineExpose({
   /** Focus the tab `id` (it was just opened, or the one beside it closed). */
   focusTab(id: string): void {
@@ -215,7 +214,7 @@ const TRIGGER =
 
 <template>
   <Tabs :model-value="active" activation-mode="manual" class="gap-4">
-    <div :class="rich ? 'flex items-center gap-1 border-b border-border' : 'contents'">
+    <div ref="row" :class="rich ? 'flex items-center gap-1 border-b border-border' : 'contents'">
       <TabsList :id="listId" :class="rich ? SCROLLING : LIST" v-bind="props.label ? { 'aria-label': props.label } : {}">
         <span
           v-for="(tab, i) in props.tabs"

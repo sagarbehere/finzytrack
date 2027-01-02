@@ -11,7 +11,7 @@
 // `<style>`, which the CSP refuses (`style-src 'self'`).
 import { Search } from '@lucide/vue'
 import { ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxPortal, ComboboxRoot } from 'reka-ui'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { Kbd } from '../../components/ui/kbd'
@@ -30,7 +30,12 @@ const term = ref('')
 const results = computed(() => matchPages(term.value))
 const ws = useOpenWorkspace()
 const router = useRouter()
-const list = useDashboards(() => (term.value.trim() === '' ? null : ws.value))
+/** Something was typed once: the list stays from then on (a choice clears the box, and would end a read on its way). */
+const searched = ref(false)
+watch(term, () => {
+  searched.value = true
+})
+const list = useDashboards(() => (searched.value ? ws.value : null))
 const dashboards = computed(() =>
   matchDashboards(
     term.value,
@@ -44,7 +49,9 @@ async function openDashboard(key: string, id: string): Promise<void> {
   term.value = ''
   await router.push({ name: 'dashboards', params: { ws: key }, query: rememberedAddress(key, id) })
   await nextTick()
-  document.getElementById('main')?.focus()
+  // its heading, so the page's own keys (⌥[ ⌥]) act at once; the page itself while it is still read
+  const main = document.getElementById('main')
+  ;(main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main)?.focus()
 }
 
 function choose(value: unknown): void {
