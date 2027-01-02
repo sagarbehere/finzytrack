@@ -107,4 +107,15 @@
 - Self-mutation on the changed lines: 5 tried, 5 killed (no half cap, a two-thirds cap, the command line ignoring the core count (M1), the need ignoring small machines (M4), the scan without the shell's runner folder). 0 survivors. The verifier's `test_v2_probes.py` cases are in the suite as `ShellRunnerFolder` and `OneCoreMachine`.
 - Docs: IMP-0152's Status, PROCESS.md §8 item 5, GATES.md, `heavy_gate.py`'s docstring (the cap and the three stated limits) and the hook's comment.
 
+## Verifier, round 3
+- Round 3, head 26f50f0e3: PASS WITH FINDINGS, three Lows, all class (d). Probes in the session scratchpad (`s1080-verify3/`: `probe3.py`, `mut.log`). All Low: lands without a confirming round (IMP-0157); fixed in the landing, docs only.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Low | d | The older-copy limit said "18 or 22 on 14"; with the half cap it is up to 18 (7 + 7 + 4). Fixed in `heavy_gate.py`'s docstring and GATES.md. |
+| V3-2 | Low | d | GATES.md said "1 on a 1-core machine"; a run needs only 1 on 1 to 3 cores. Fixed. |
+| V3-3 | Low | d | `MachineShare`'s docstring and IMP-0152's "What changed" still described the floor. Fixed: at most half the cores, no floor. |
+
+- Verifier heads: round 1 41dee804c, round 2 b75cd4e53, round 3 26f50f0e3.
+
 ## Retro

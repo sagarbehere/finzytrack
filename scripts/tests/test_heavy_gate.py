@@ -708,9 +708,9 @@ class WorkerCount(Rig):
 
 
 class MachineShare(Rig):
-    """S1080 (BL-1183, IMP-0152): a run gets the cores the other holders' counts leave, never less than a third (a
-    slot's floor, what every run got before); the count is written in its lease, so a later claim reads it, and the
-    `workers` command and a sharing child get the lease's own count."""
+    """S1080 (BL-1183, IMP-0152; fix rounds 1 and 2, owner 2027-01-02): a run gets at most half the cores, less the
+    other holders' counts and the work outside the gate, the total at most the cores; no floor. The count is written
+    in its lease, so a later claim reads it, and the `workers` command and a sharing child get the lease's own count."""
 
     SHOW = WorkerCount.SHOW
 

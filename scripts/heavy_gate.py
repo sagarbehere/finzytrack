@@ -43,7 +43,7 @@ every checkout and lane, so the number of agents stops mattering:
   together never pass the cores (owner, 2027-01-02: "Keep total <= cores"). With fewer than MIN_WORKERS (2) left the
   run waits, like a wait for a slot; a machine whose half is less than that needs only its half (1 on 1 to 3 cores).
   Stated limits (S1080 verifier round 2): while another checkout runs an older copy of this file, that copy ignores
-  the counts in the leases and gives its run a fixed share, so the total can pass the cores (18 or 22 on 14) until
+  the counts in the leases and gives its run a fixed share, so the total can pass the cores (up to 18 on 14: 7 + 7 + 4) until
   every checkout has merged next; the 1-minute load lags a run that just ended by about a minute, and that lag counts
   as work outside the gate, so a claim right after another run's end gets fewer workers; a holder counts as using
   every worker it was given, so a holder in a quiet phase (a single-threaded check) hides that much work outside the
