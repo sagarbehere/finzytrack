@@ -57,6 +57,7 @@ ACCOUNTS = [
     account("Assets:Empty", "Assets"),  # any commodity, nothing posted
     account("Assets:Sold", "Assets"),  # VTI bought and sold: holds 0
     account("Assets:Cash", "Assets"),  # any commodity: EUR, then USD from 2026-12-05
+    account("Assets:Dual", "Assets", '["EUR", "USD"]'),  # two allowed: the refusal names both
     account("Equity:Adjustments", "Equity"),
     account("Expenses:Gym", "Expenses"),
     account("Income:Salary", "Income"),
@@ -180,6 +181,18 @@ def test_a_typed_commodity_the_open_does_not_allow_is_refused_at_its_field(rig: 
         ("/amounts/1/commodity", "This account's open line allows only EUR.")
     ]
     assert rig.draft(day_end="2026-12-31", amounts=[{"number": "1", "commodity": "EUR"}])["fields"]
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_the_refusal_names_every_commodity_the_open_allows(rig: DraftRig) -> None:
+    """Verifier round 2, V2-3: an `open` of EUR and USD, a typed GBP: the words name both, in the `open`'s order."""
+    r = rig.post(
+        "reconcile.check_draft",
+        {"account": "Assets:Dual", "day_end": "2026-11-30", "amounts": [{"number": "1", "commodity": "GBP"}]},
+    )
+    assert [(i["path"], i["message"]) for i in body(r)["error"]["issues"]] == [
+        ("/amounts/0/commodity", "This account's open line allows only EUR, USD.")
+    ]
 
 
 @pytest.mark.error_code("VALIDATION_FAILED")

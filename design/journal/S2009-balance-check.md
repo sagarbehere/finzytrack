@@ -97,7 +97,7 @@ The scope given (UI2b's balance-check part) is two mechanisms (PROCESS.md §3.1 
 Options note: not needed: the first fix round, no High.
 - RTF-2: the orchestrator's decision: when the account's `open` names commodities, offer those only; refuse a typed other in plain words ("This account's open line allows only EUR."); an `open` naming none unchanged. I1 amended in the brief and A-accounts B.2. (orchestrator, 2027-01-02)
 - RTF-2 and RTF-3 are refusals of the read only: `reconcile.propose_check` still plans both as Beancount errors to acknowledge (ADR-0067, "accounting advises"), so no save is blocked; the read tells before anything is typed, and S2010 shows the refusal's words. (agent, 2027-01-02)
-- RTF-3's test is Beancount's own rule: a `balance` dated before the `open` is an inactive account; the end of the day before the open is dated the open's day and passes. A check after a `close` (the red team's `Assets:Closed` case) was not in the round's list and is unchanged: `propose_check` plans it with Beancount's error to acknowledge. (agent, 2027-01-02)
+- RTF-3's test is Beancount's own rule: a `balance` dated before the `open` is an inactive account; the end of the day before the open is dated the open's day and passes. A check after a `close` (the red team's `Assets:Closed` case) was not in the round's list and is unchanged. *Corrected in the landing (verifier round 2, V2-2):* Beancount 3.2.3 allows a `balance` after a `close` (ALLOW_AFTER_CLOSE), so no error arises for the check itself; a pad there does error (BL-2011). (agent, 2027-01-02)
 - F4: `previous.needs` renamed `previous.off_by` with `accounts.get`'s sign (ledger less check): a contract change of an operation no client uses yet (S2010 is its first), regenerated in `contracts/openapi.json`, `operations.json` and the frontend's types; no version bump (nothing shipped reads it). The turn is gone, so none stays outside the domain. (agent, 2027-01-02)
 - F4: one home each: the cap at the written scale is `app.domain.check_scale.past_the_cap`, the Pad order `app.domain.securities.pad_withheld`, both called by `propose_check` and `check_draft`. (agent, 2027-01-02)
 - The verifier's three proposed tests pass on 4c57d16ce by design (they kill mutants the slice's tests let live: `pending_exact_account`, `declared_subtree`, `too_long_ge`); the round's other must-not-pass tests were run red there: 7 failed in the accounts files and both domain files failed to import the new functions. (agent, 2027-01-02)
@@ -107,3 +107,20 @@ Options note: not needed: the first fix round, no High.
 - Red on 4c57d16ce with the round's tests: 7 failed (`test_check_draft.py`, the real-engine ledger3 test), both domain test files failed to import the new functions; the verifier's three tests pass there by design (below).
 - Self-mutation on the changed lines (IMP-0096; the verifier's three survivors included): 14 tried, 13 killed (`pending-exact-account`, `declared-subtree`, `too-long-ge` among them); 1 survived, equivalent: `opened-max` (`max` for `min` over the account's `open` rows), since the mirror keeps one `open` row per account, its earliest (`ledger_engine.mirror.core.rows.account_rows`).
 - Tests of what changed (IMP-0159): `tests/accounts`, `tests/domain`, `tests/mcp`, `tests/ops`, `tests/architecture` with the real-engine tests (`FT_REQUIRE_PROCESS_TESTS=1`): 2854 passed, 1 skipped, on the uncommitted tree before this section; rerun at the commit below.
+
+## Verifier, round 2
+- Round 2, head 41810f69c (the finance check included): PASS WITH FINDINGS, no High or Medium; every figure equal to Beancount's (probes in the session scratchpad, `s2009-verify2/`). Round 1's heads: verifier and finance red team at 4c57d16ce. An all-Low round lands without a confirming round (PROCESS.md §3.5, IMP-0157).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | e | `pad.offered` true where the pad would be on an inactive account (the day before the `open`, or on or after a `close`); row BL-2011, due with S2010, the verifier's real-engine test its must-not-pass; no product code in the landing. |
+| V2-2 | Low | d | "Decisions, fix round 1" said a check after a `close` errors in Beancount; 3.2.3 allows it (ALLOW_AFTER_CLOSE); corrected there. |
+| V2-3 | Low | c | No test of the refusal's words with several allowed commodities (mutant `msg_first_only` lived); added `test_the_refusal_names_every_commodity_the_open_allows`, which kills it (run by hand: 1 failed with the mutant, passes without). |
+| V2-4 | Low | e | A typed commodity Beancount cannot read (`eur`, `E UR`) on an any-commodity account is answered as a field while `propose_check` refuses it (since round 0); row BL-2012, due with S2010. |
+
+## Landing
+- `next` merged at 9ecf27ba7 (aba006b9c, no conflicts; the generated files unchanged); BL-2002 done; the roadmap's `next` and `lane/accounts` rows; BL-2011 and BL-2012 filed; verifier heads: round 1 4c57d16ce (verifier and finance red team), round 2 41810f69c.
+
+## Retro
+- Build about 4 h, fix about 1.5 h, 2 verifier rounds (and one finance red team), findings 0H/2M/12L. Cheaper gate: run the registry and MCP inventory tests right after registering an operation (one 37-minute suite run lost). Process checks: concept_counters 2 catch / 0 false positive; meta-tests 2 catch / 0 false positive; self-mutation 6 catch / 0 false positive (3 in the slice, the verifier's 3 in round 1); the 600-character tool bound 2 catch / 0 false positive.
+- For the owner's batch: the read states Beancount's figure and the plain difference only; Beancount's verdict arrives at Save, as you chose.
