@@ -19,7 +19,7 @@ family (`app.importing.core.session`). There is no take-over (owner, 2026-12-12:
   `for_statement`; its rows taken as read (`reading.SourceRows`), its statement check the Balance column's
   (`check_balance_column`, the rule's sign as its flip; `not_compared` while a row is unread, which
   `balances_not_checked` then says) or `none`; the stop check runs before each rule's header lines
-  and every 1,024 rows (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
+  and at each row (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
   account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
   line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). **The currency**, whoever
   states it (the call, the rule, an OFX file), is one of those the account's `open` lists (`ANCHOR_WRONG_CURRENCY`);
@@ -224,7 +224,7 @@ from app.platform.errors import (
     SignContradictsBalanceDetails,
     error,
 )
-from app.platform.file_read import FileUnreadable, read_by_path
+from app.platform.file_read import FileUnreadable, ReadFile, read_by_path
 from app.platform.sessions import (
     Answered,
     Damaged,
@@ -248,7 +248,17 @@ from app.platform.sessions import (
 from app.platform.staged import bytes_bound, count_key
 from app.workspaces.queues import creation_key, session_key
 
-__all__ = ["OPERATIONS"]
+__all__ = [
+    "OPERATIONS",
+    "AnchorPosting",
+    "BucketCounts",
+    "FileRef",
+    "NotTransactionRow",
+    "RejectedRow",
+    "Unlisted",
+    "opened_statement",
+    "workspace_rules",
+]
 
 
 class SessionInfo(BaseModel, frozen=True):
@@ -922,26 +932,35 @@ class _Read:
 def _read_file(ctx: OpContext, reader: Reader, inp: ParseFile) -> _Read:
     """The statement file read by its type (`app.importing.statement_files`); `FILE_UNREADABLE` when it cannot be."""
     path = inp.file.path
+    with opened_statement(path, EXTENSIONS) as f:
+        kind = file_kind(path, f.file)
+        if kind == "ofx":
+            read = _read_ofx(reader, inp, read_ofx(f.file).statements)
+        else:
+            read = _read_tabular(ctx, reader, inp, _Open(f.file, kind, f.name), workspace_rules(ctx))
+    return replace(read, name=f.name, sha256=f.sha256)
+
+
+@contextmanager
+def opened_statement(path: str, extensions: frozenset[str]) -> Generator[ReadFile]:
+    """The statement file `path` names, open while the `with` body reads it; `FILE_UNREADABLE` when it cannot be
+    opened, is not of its type (told from its head, before the hash pass; RS-1) or its reader refuses it."""
     try:
-        with read_by_path(path, EXTENSIONS, head=head_check(path)) as f:
-            kind = file_kind(path, f.file)
+        with read_by_path(path, extensions, head=head_check(path)) as f:
             try:
-                if kind == "ofx":
-                    read = _read_ofx(reader, inp, read_ofx(f.file).statements)
-                else:
-                    folder = ctx.ws.folder()
-                    rules = () if folder is None else read_rules(folder)
-                    read = _read_tabular(ctx, reader, inp, _Open(f.file, kind, f.name), rules)
-            except UnreadableFile as e:
-                raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
+                yield f
             except OSError:
                 raise FileUnreadable("unreadable") from None
-            name, sha256 = f.name, f.sha256
     except FileUnreadable as e:
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails(e.why, None)) from None
-    except UnreadableFile as e:  # refused from its head, before the hash pass (RS-1)
+    except UnreadableFile as e:
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
-    return replace(read, name=name, sha256=sha256)
+
+
+def workspace_rules(ctx: OpContext) -> tuple[RuleFile, ...]:
+    """The rule files of the open workspace, read now."""
+    folder = ctx.ws.folder()
+    return () if folder is None else read_rules(folder)
 
 
 def _read_ofx(reader: Reader, inp: ParseFile, statements: Sequence[OfxStatement]) -> _Read:

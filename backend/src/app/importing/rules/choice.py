@@ -27,7 +27,7 @@ from fnmatch import fnmatchcase
 from app.importing.rules.model import RuleInvalid, RuleRead, TabularRule, folded_line
 from app.importing.rules.store import DUPLICATE, RuleFile, Unusable
 
-__all__ = ["Chosen", "HeaderLines", "NamedInvalid", "NamedUnknown", "NoneFits", "SeveralFit", "choose", "fits"]
+__all__ = ["Chosen", "HeaderLines", "NamedInvalid", "NamedUnknown", "NoneFits", "SeveralFit", "choose", "fits", "named"]
 
 type HeaderLines = Callable[[TabularRule], Sequence[str] | None]
 """The rule's header lines of the file (its first `skip_lines_start`, at most 64: a CSV line as the file has it, a
@@ -98,13 +98,21 @@ def choose(files: Sequence[RuleFile], *, name: str, header_lines: HeaderLines, w
     return next(Chosen(f.read.rule) for f in fitting if isinstance(f.read, RuleRead))
 
 
-def _named(files: Sequence[RuleFile], wanted: str) -> Choice:
-    named = [f for f in files if f.name == wanted]
-    if not named:
+def named(files: Sequence[RuleFile], wanted: str) -> RuleFile | NamedUnknown | NamedInvalid:
+    """The one file that gives the rule name `wanted`, whether or not its rule can be used."""
+    found = [f for f in files if f.name == wanted]
+    if not found:
         return NamedUnknown(wanted)
-    if len(named) > 1:
+    if len(found) > 1:
         return NamedInvalid(wanted, "name", DUPLICATE)
-    read = named[0].read
+    return found[0]
+
+
+def _named(files: Sequence[RuleFile], wanted: str) -> Choice:
+    file = named(files, wanted)
+    if not isinstance(file, RuleFile):
+        return file
+    read = file.read
     match read:
         case RuleRead():
             return Chosen(read.rule)

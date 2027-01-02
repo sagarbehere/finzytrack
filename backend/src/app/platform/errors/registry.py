@@ -144,6 +144,8 @@ class ErrorCode(StrEnum):
     RULE_UNKNOWN = "RULE_UNKNOWN"
     RULE_INVALID = "RULE_INVALID"
     COLUMNS_NOT_CONFIRMED = "COLUMNS_NOT_CONFIRMED"
+    RULE_TRY_REPLACED = "RULE_TRY_REPLACED"
+    RULE_TRY_CHANGED = "RULE_TRY_CHANGED"
     SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     SESSION_STALE = "SESSION_STALE"
     IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
@@ -709,9 +711,11 @@ class RuleUnknownDetails:
 
 @dataclass(frozen=True, slots=True)
 class RuleInvalidDetails:
-    """The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509)."""
+    """The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509). Of a rule given
+    as a text (S1537), `rule` is null when the text gives no name, and `key` is `rule_text` when it is no rule at
+    all."""
 
-    rule: str
+    rule: str | None
     key: str
     why: str
 
@@ -2029,8 +2033,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="There is no parsing rule with this name.",
             data_safe=True,  # nothing was read into an import
-            next_step="Check the rule's name (its name key) and read the file again.",
+            next_step="Check the rule's name (its name key) and try again.",
             details=RuleUnknownDetails,
+            see="import_rules_list",
         ),
         # S1509: the rule named cannot be used as it is written
         ErrorSpec(
@@ -2041,6 +2046,26 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was read into an import
             next_step="Fix the rule's key named in the details, then read the file again.",
             details=RuleInvalidDetails,
+        ),
+        # S1537 (A-import T7): the window's tries run one at a time, the newest; never an AI app's answer
+        ErrorSpec(
+            ErrorCode.RULE_TRY_REPLACED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # sent again at once it would end the newer one
+            message="This try was stopped because you started a newer one.",
+            data_safe=True,  # a read
+            next_step="Look at the newer try's result, or try this one again.",
+            details=None,
+        ),
+        # S1537: a page of a try is never joined to a page of another reading
+        ErrorSpec(
+            ErrorCode.RULE_TRY_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same page marker never fits again
+            message="The file, the rule or the currency of its account is not the one this page marker was made for.",
+            data_safe=True,  # a read
+            next_step="Try the rule again from the first page, without a cursor, and drop the pages you have.",
+            details=None,
         ),
         # S1509 (A-import Flow 1 step 2b): the rule does not yet state the export's number of columns
         ErrorSpec(

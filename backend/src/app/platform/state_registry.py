@@ -154,6 +154,14 @@ REGISTRY: tuple[StateEntry, ...] = (
         "its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.newest_calls",
+        "NewestCalls",
+        "WorkspaceContainer",  # S1537 (A-import T7): import.rules.try
+        "one weakly held mark per `newest_only` operation with a window's call at work",
+        "a mark goes when its call ends, and its entry with it; the whole goes with its WorkspaceContainer at the "
+        "close",
+    ),
+    StateEntry(
         "app.workspaces.queues",
         "SessionQueues",
         "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open

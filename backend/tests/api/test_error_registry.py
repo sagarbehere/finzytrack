@@ -231,6 +231,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "RULE_UNKNOWN": ErrorClass.INVALID,
         "RULE_INVALID": ErrorClass.INVALID,
         "COLUMNS_NOT_CONFIRMED": ErrorClass.INVALID,
+        "RULE_TRY_REPLACED": ErrorClass.CONFLICT,  # S1537: a newer try of the same caller
+        "RULE_TRY_CHANGED": ErrorClass.CONFLICT,  # S1537: a page marker of another reading
         "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
         "SESSION_STALE": ErrorClass.CONFLICT,  # S1516: the import changed since it was read
         "IMPORT_LINE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1516: a line id the import does not hold

@@ -783,6 +783,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/import.rules.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one parsing rule by its name: its text as written, and what Finzytrack makes of it. */
+        get: operations["import_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.rules.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the parsing rules that tell Finzytrack how to read a bank's CSV, XLS or XLSX file: each one's account, currency and whether it can be used, and if not, why. Rules for emails are not listed: Finzytrack does not read them yet. */
+        get: operations["import_rules_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.rules.try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. */
+        post: operations["import_rules_try"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.sessions.discard": {
         parameters: {
             query?: never;
@@ -6271,6 +6322,16 @@ export interface components {
             data: components["schemas"]["RowsStaged"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[RuleList] */
+        Envelope_RuleList_: {
+            data: components["schemas"]["RuleList"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[RuleText] */
+        Envelope_RuleText_: {
+            data: components["schemas"]["RuleText"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[RunOutput] */
         Envelope_RunOutput_: {
             data: components["schemas"]["RunOutput"];
@@ -6331,6 +6392,11 @@ export interface components {
             data: components["schemas"]["TransactionTotals"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Tried] */
+        Envelope_Tried_: {
+            data: components["schemas"]["Tried"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[UndoProposal] */
         Envelope_UndoProposal_: {
             data: components["schemas"]["UndoProposal"];
@@ -6359,7 +6425,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["PadFillsUnknownError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["AnswerTooLargeError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["DraftFieldReadOnlyError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["TransactionNotReadError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["PadFillsUnknownError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["AnswerTooLargeError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["RuleTryReplacedError"] | components["schemas"]["RuleTryChangedError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["DraftFieldReadOnlyError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["TransactionNotReadError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -8948,6 +9014,17 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /** Page[TriedLine] */
+        Page_TriedLine_: {
+            /** Items */
+            items: components["schemas"]["TriedLine"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** ParseFile */
         ParseFile: {
             /**
@@ -10522,14 +10599,71 @@ export interface components {
             source: components["schemas"]["SourceFacts"];
         };
         /**
+         * RuleAccount
+         * @description The account a rule names (its `default_account`), and what the ledger says of it.
+         */
+        RuleAccount: {
+            /** Closed On */
+            closed_on: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * State
+             * @description closed: the ledger closes it, on closed_on; unknown: the ledger has no such account. The rule reads files all the same; an import then needs another account, unless every line is from before the closing.
+             * @enum {string}
+             */
+            state: "open" | "closed" | "unknown";
+        };
+        /**
+         * RuleInfo
+         * @description A rule file for CSV, XLS and XLSX statements.
+         */
+        RuleInfo: {
+            /** @description Null when the rule names none, or cannot be used. */
+            account: components["schemas"]["RuleAccount"] | null;
+            /**
+             * Column Count
+             * @description Null while the rule does not say how many columns the bank's file has: it then reads no line.
+             */
+            column_count: number | null;
+            /** Currency */
+            currency: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * File
+             * @description Null for a rule given as a text, which is in no file.
+             */
+            file: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Name
+             * @description Null when the file gives no name.
+             */
+            name: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** @description Null for a rule that can be used. */
+            problem: components["schemas"]["RuleProblem"] | null;
+            /** Warnings */
+            warnings: components["schemas"]["RuleWarning"][];
+        };
+        /**
          * RuleInvalidDetails
-         * @description The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).
+         * @description The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509). Of a rule given
+         *     as a text (S1537), `rule` is null when the text gives no name, and `key` is `rule_text` when it is no rule at
+         *     all.
          */
         RuleInvalidDetails: {
             /** Key */
             key: string;
             /** Rule */
-            rule: string;
+            rule: string | null;
             /** Why */
             why: string;
         };
@@ -10562,6 +10696,14 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * RuleList
+         * @description The rules that can be used, then those that cannot; each by file name.
+         */
+        RuleList: {
+            /** Rules */
+            rules: components["schemas"]["RuleInfo"][];
         };
         /**
          * RuleNoneFitsDetails
@@ -10603,6 +10745,19 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * RuleProblem
+         * @description Why the rule cannot be used.
+         */
+        RuleProblem: {
+            /**
+             * Key
+             * @description The key at fault; null when the file holds no rule or cannot be read.
+             */
+            key: string | null;
+            /** Message */
+            message: string;
+        };
+        /**
          * RuleSeveralFitDetails
          * @description More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).
          */
@@ -10627,6 +10782,79 @@ export interface components {
             /** Data Safe */
             data_safe: boolean;
             details: components["schemas"]["RuleSeveralFitDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** RuleText */
+        RuleText: {
+            rule: components["schemas"]["RuleInfo"];
+            /**
+             * Text
+             * @description The rule as it is written (YAML), its comments included.
+             */
+            text: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /** RuleTryChangedError */
+        RuleTryChangedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_TRY_CHANGED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** RuleTryReplacedError */
+        RuleTryReplacedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_TRY_REPLACED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -10677,6 +10905,20 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * RuleWarning
+         * @description Something in the rule that is not read, such as a misspelt key.
+         */
+        RuleWarning: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Message */
+            message: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** RunBusyError */
         RunBusyError: {
@@ -12632,6 +12874,121 @@ export interface components {
             transactions: number;
             /** Unbalanced */
             unbalanced: number;
+        };
+        /** Tried */
+        Tried: {
+            buckets: components["schemas"]["TriedBuckets"];
+            /**
+             * Currency
+             * @description The currency the amounts are read in: the rule's, else the only one its account is open in. Null when neither says: how many decimals an amount may have is then not checked. An import also checks that your ledger takes it.
+             */
+            currency: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * File
+             * @description The file's name.
+             */
+            file: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "csv" | "xlsx" | "xls";
+            lines: components["schemas"]["Page_TriedLine_"];
+            rule: components["schemas"]["RuleInfo"];
+        };
+        /**
+         * TriedBuckets
+         * @description Every row of the file in one bucket (INV-14), counted and listed as an import's source has them: `rows` is
+         *     `lines` and every row `counts` counts; each list has at most 1,000 entries, and `unlisted` the rows past them.
+         */
+        TriedBuckets: {
+            counts: components["schemas"]["BucketCounts"];
+            /** Lines */
+            lines: number;
+            /** Not Transactions */
+            not_transactions: components["schemas"]["NotTransactionRow"][];
+            /** Rejected */
+            rejected: components["schemas"]["TriedRejectedRow"][];
+            /** Rows */
+            rows: number;
+            unlisted: components["schemas"]["Unlisted"];
+        };
+        /**
+         * TriedLine
+         * @description A line as the rule reads it. It is in no import, so it has no id and nothing to decide.
+         */
+        TriedLine: {
+            /** @description The account's side: plus is money into the account. */
+            anchor: components["schemas"]["AnchorPosting"];
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Memo */
+            memo: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee */
+            payee: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Row */
+            row: number;
+        };
+        /**
+         * TriedRejectedRow
+         * @description As `RejectedRow`.
+         */
+        TriedRejectedRow: {
+            /**
+             * Column
+             * @description The column at fault, or null for rows sent with `import.stage_rows`.
+             */
+            column: number | null;
+            /** Message */
+            message: string;
+            /**
+             * Raw Line
+             * @description The text of the row `row`, cut when it is long.
+             */
+            raw_line: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Row */
+            row: number;
+            /** Through */
+            through: number | null;
+            /** Why */
+            why: string;
+        };
+        /** TryRule */
+        TryRule: {
+            /** Cursor */
+            cursor?: string | null;
+            file: components["schemas"]["FileRef"];
+            /**
+             * Limit
+             * @default 100
+             */
+            limit: number;
+            /**
+             * Rule
+             * @description A rule of the workspace, by its name.
+             */
+            rule?: string | null;
+            /**
+             * Rule Text
+             * @description A rule's whole text (YAML) instead, to see what it does before it is saved. At most 64 KiB.
+             */
+            rule_text?: string | null;
         };
         /**
          * Unbalanced
@@ -14986,6 +15343,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Parsed_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_rules_get: {
+        parameters: {
+            query: {
+                /** @description The rule's name, as import.rules.list gives it. */
+                name: string;
+                /** @description True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one. */
+                template?: boolean;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RuleText_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_rules_list: {
+        parameters: {
+            query?: {
+                /** @description True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one. */
+                template?: boolean;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RuleList_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_rules_try: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Tried_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

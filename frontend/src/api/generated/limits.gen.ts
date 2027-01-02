@@ -62,6 +62,13 @@ export const queryLimits = {
   '/api/w/{ws}/ops/import.drafts.totals': {
     session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
   },
+  '/api/w/{ws}/ops/import.rules.get': {
+    name: {"maxLength":1024,"minLength":1},
+    template: {},
+  },
+  '/api/w/{ws}/ops/import.rules.list': {
+    template: {},
+  },
   '/api/w/{ws}/ops/import.sessions.get': {
     session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
   },

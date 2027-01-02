@@ -9,13 +9,14 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`, `propose`,
 `stage`, `apply`), `scope` (`ledger`, `config`, `app`, `trail`: the change log's reads, S1057), `input`, `output`,
-`errors`, `agents`, `run`; `idempotent` follows from the kind. Nine fields this file adds, each a policy the registry
+`errors`, `agents`, `run`; `idempotent` follows from the kind. Ten fields this file adds, each a policy the registry
 checks (the third, `queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth,
 `own_answers`, S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book
 does, `app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once; the
 sixth, `declared_writes`, S1038 below; the seventh, `answer_book`, S1506: false for a window-only stage whose repeat
-keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone; and
-`agent_heap_group`, S2520: the operations that share the slots of `agents_at_once`):
+keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone;
+`agent_heap_group`, S2520: the operations that share the slots of `agents_at_once`; and `newest_only`, S1537: a read
+of which the window's newer call ends its older one):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -154,6 +155,11 @@ class Op[I: BaseModel, O: BaseModel]:
     stops_when_left: bool = False
     """S2517 (B-core BC6b; shared-layer §2.1): a read that asks `OpContext.left()` and ends once its client has gone.
     Only a query declares it: a write that started runs to its end whether or not anybody waits for its answer."""
+    newest_only: bool = False
+    """S1537 (A-import T7; shared-layer §2.1): a long read that asks `OpContext.replaced()` and ends once the
+    window has called it again; its answer then is a refusal of its own that says so. An AI's call is never ended for
+    another one (`app.workspaces.newest_calls` says why). Only a workspace's query that
+    also declares `stops_when_left` declares it."""
 
     @property
     def idempotent(self) -> bool:
@@ -207,6 +213,7 @@ def query[I: BaseModel, O: BaseModel](
     wrong_tool: tuple[WrongTool, ...] = (),
     stops_when_left: bool = False,
     agent_heap_group: str | None = None,
+    newest_only: bool = False,
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(
@@ -228,6 +235,7 @@ def query[I: BaseModel, O: BaseModel](
         wrong_tool=wrong_tool,
         stops_when_left=stops_when_left,
         agent_heap_group=agent_heap_group,
+        newest_only=newest_only,
     )
 
 

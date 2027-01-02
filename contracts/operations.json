@@ -14453,6 +14453,1171 @@
       "description": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.\nUse for: read a bank or card statement file into an import, to see its lines and its balance check before saving."
     },
     {
+      "name": "import.rules.get",
+      "mcp_name": "import_rules_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.rules.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The rule's name, as import.rules.list gives it.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "template": {
+            "default": false,
+            "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+            "title": "Template",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GetRule",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "RuleAccount": {
+            "description": "The account a rule names (its `default_account`), and what the ledger says of it.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "state": {
+                "description": "closed: the ledger closes it, on closed_on; unknown: the ledger has no such account. The rule reads files all the same; an import then needs another account, unless every line is from before the closing.",
+                "enum": [
+                  "open",
+                  "closed",
+                  "unknown"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "closed_on": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed On"
+              }
+            },
+            "required": [
+              "name",
+              "state",
+              "closed_on"
+            ],
+            "title": "RuleAccount",
+            "type": "object"
+          },
+          "RuleInfo": {
+            "description": "A rule file for CSV, XLS and XLSX statements.",
+            "properties": {
+              "file": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the file gives no name.",
+                "title": "Name"
+              },
+              "problem": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleProblem"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule that can be used."
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RuleWarning"
+                },
+                "title": "Warnings",
+                "type": "array"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleAccount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the rule names none, or cannot be used."
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              },
+              "column_count": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null while the rule does not say how many columns the bank's file has: it then reads no line.",
+                "title": "Column Count"
+              }
+            },
+            "required": [
+              "file",
+              "name",
+              "problem",
+              "warnings",
+              "account",
+              "currency",
+              "column_count"
+            ],
+            "title": "RuleInfo",
+            "type": "object"
+          },
+          "RuleProblem": {
+            "description": "Why the rule cannot be used.",
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The key at fault; null when the file holds no rule or cannot be read.",
+                "title": "Key"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleProblem",
+            "type": "object"
+          },
+          "RuleWarning": {
+            "description": "Something in the rule that is not read, such as a misspelt key.",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleWarning",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "rule": {
+            "$ref": "#/$defs/RuleInfo"
+          },
+          "text": {
+            "description": "The rule as it is written (YAML), its comments included.",
+            "title": "Text",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "rule",
+          "text"
+        ],
+        "title": "RuleText",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "RULE_INVALID",
+        "RULE_UNKNOWN",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read one parsing rule by its name: its text as written, and what Finzytrack makes of it.\nUse for: read one parsing rule as it is written."
+    },
+    {
+      "name": "import.rules.list",
+      "mcp_name": "import_rules_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.rules.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "template": {
+            "default": false,
+            "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+            "title": "Template",
+            "type": "boolean"
+          }
+        },
+        "title": "ListRules",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "RuleAccount": {
+            "description": "The account a rule names (its `default_account`), and what the ledger says of it.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "state": {
+                "description": "closed: the ledger closes it, on closed_on; unknown: the ledger has no such account. The rule reads files all the same; an import then needs another account, unless every line is from before the closing.",
+                "enum": [
+                  "open",
+                  "closed",
+                  "unknown"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "closed_on": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed On"
+              }
+            },
+            "required": [
+              "name",
+              "state",
+              "closed_on"
+            ],
+            "title": "RuleAccount",
+            "type": "object"
+          },
+          "RuleInfo": {
+            "description": "A rule file for CSV, XLS and XLSX statements.",
+            "properties": {
+              "file": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the file gives no name.",
+                "title": "Name"
+              },
+              "problem": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleProblem"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule that can be used."
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RuleWarning"
+                },
+                "title": "Warnings",
+                "type": "array"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleAccount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the rule names none, or cannot be used."
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              },
+              "column_count": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null while the rule does not say how many columns the bank's file has: it then reads no line.",
+                "title": "Column Count"
+              }
+            },
+            "required": [
+              "file",
+              "name",
+              "problem",
+              "warnings",
+              "account",
+              "currency",
+              "column_count"
+            ],
+            "title": "RuleInfo",
+            "type": "object"
+          },
+          "RuleProblem": {
+            "description": "Why the rule cannot be used.",
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The key at fault; null when the file holds no rule or cannot be read.",
+                "title": "Key"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleProblem",
+            "type": "object"
+          },
+          "RuleWarning": {
+            "description": "Something in the rule that is not read, such as a misspelt key.",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleWarning",
+            "type": "object"
+          }
+        },
+        "description": "The rules that can be used, then those that cannot; each by file name.",
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/RuleInfo"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RuleList",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List the parsing rules that tell Finzytrack how to read a bank's CSV, XLS or XLSX file: each one's account, currency and whether it can be used, and if not, why. Rules for emails are not listed: Finzytrack does not read them yet.\nUse for: see which parsing rules there are for bank files, and which cannot be used and why."
+    },
+    {
+      "name": "import.rules.try",
+      "mcp_name": "import_rules_try",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.rules.try",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "FileRef": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "title": "FileRef",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/$defs/FileRef"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A rule of the workspace, by its name.",
+            "title": "Rule"
+          },
+          "rule_text": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A rule's whole text (YAML) instead, to see what it does before it is saved. At most 64 KiB.",
+            "title": "Rule Text"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "TryRule",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "description": "The line's own posting. A part is null only on a line added by hand, while nobody has stated it.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "BucketCounts": {
+            "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
+            "properties": {
+              "not_transactions": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Transactions",
+                "type": "object"
+              },
+              "rejected": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Rejected",
+                "type": "object"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "BucketCounts",
+            "type": "object"
+          },
+          "NotTransactionRow": {
+            "description": "A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one\nrow `row`; S1509 RT-2).",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "why": {
+                "enum": [
+                  "header",
+                  "footer",
+                  "blank",
+                  "no_amount"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "why"
+            ],
+            "title": "NotTransactionRow",
+            "type": "object"
+          },
+          "Page_TriedLine_": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/TriedLine"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "prev_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Prev Cursor"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              }
+            },
+            "required": [
+              "items",
+              "next_cursor",
+              "prev_cursor",
+              "total"
+            ],
+            "title": "Page[TriedLine]",
+            "type": "object"
+          },
+          "RuleAccount": {
+            "description": "The account a rule names (its `default_account`), and what the ledger says of it.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "state": {
+                "description": "closed: the ledger closes it, on closed_on; unknown: the ledger has no such account. The rule reads files all the same; an import then needs another account, unless every line is from before the closing.",
+                "enum": [
+                  "open",
+                  "closed",
+                  "unknown"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "closed_on": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed On"
+              }
+            },
+            "required": [
+              "name",
+              "state",
+              "closed_on"
+            ],
+            "title": "RuleAccount",
+            "type": "object"
+          },
+          "RuleInfo": {
+            "description": "A rule file for CSV, XLS and XLSX statements.",
+            "properties": {
+              "file": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule given as a text, which is in no file.",
+                "title": "File"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the file gives no name.",
+                "title": "Name"
+              },
+              "problem": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleProblem"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a rule that can be used."
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RuleWarning"
+                },
+                "title": "Warnings",
+                "type": "array"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RuleAccount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the rule names none, or cannot be used."
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              },
+              "column_count": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null while the rule does not say how many columns the bank's file has: it then reads no line.",
+                "title": "Column Count"
+              }
+            },
+            "required": [
+              "file",
+              "name",
+              "problem",
+              "warnings",
+              "account",
+              "currency",
+              "column_count"
+            ],
+            "title": "RuleInfo",
+            "type": "object"
+          },
+          "RuleProblem": {
+            "description": "Why the rule cannot be used.",
+            "properties": {
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The key at fault; null when the file holds no rule or cannot be read.",
+                "title": "Key"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleProblem",
+            "type": "object"
+          },
+          "RuleWarning": {
+            "description": "Something in the rule that is not read, such as a misspelt key.",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "key",
+              "message"
+            ],
+            "title": "RuleWarning",
+            "type": "object"
+          },
+          "TriedBuckets": {
+            "description": "Every row of the file in one bucket (INV-14), counted and listed as an import's source has them: `rows` is\n`lines` and every row `counts` counts; each list has at most 1,000 entries, and `unlisted` the rows past them.",
+            "properties": {
+              "rows": {
+                "title": "Rows",
+                "type": "integer"
+              },
+              "lines": {
+                "title": "Lines",
+                "type": "integer"
+              },
+              "not_transactions": {
+                "items": {
+                  "$ref": "#/$defs/NotTransactionRow"
+                },
+                "title": "Not Transactions",
+                "type": "array"
+              },
+              "rejected": {
+                "items": {
+                  "$ref": "#/$defs/TriedRejectedRow"
+                },
+                "title": "Rejected",
+                "type": "array"
+              },
+              "counts": {
+                "$ref": "#/$defs/BucketCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/Unlisted"
+              }
+            },
+            "required": [
+              "rows",
+              "lines",
+              "not_transactions",
+              "rejected",
+              "counts",
+              "unlisted"
+            ],
+            "title": "TriedBuckets",
+            "type": "object"
+          },
+          "TriedLine": {
+            "description": "A line as the rule reads it. It is in no import, so it has no id and nothing to decide.",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting",
+                "description": "The account's side: plus is money into the account."
+              }
+            },
+            "required": [
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "anchor"
+            ],
+            "title": "TriedLine",
+            "type": "object"
+          },
+          "TriedRejectedRow": {
+            "description": "As `RejectedRow`.",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The column at fault, or null for rows sent with `import.stage_rows`.",
+                "title": "Column"
+              },
+              "why": {
+                "title": "Why",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "raw_line": {
+                "description": "The text of the row `row`, cut when it is long.",
+                "title": "Raw Line",
+                "type": "string",
+                "x-ft-type": "UntrustedText",
+                "x-ft-window-only": true
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "column",
+              "why",
+              "message",
+              "raw_line"
+            ],
+            "title": "TriedRejectedRow",
+            "type": "object"
+          },
+          "Unlisted": {
+            "description": "The rows of each bucket that no listed entry covers (0: every row is listed).",
+            "properties": {
+              "not_transactions": {
+                "title": "Not Transactions",
+                "type": "integer"
+              },
+              "rejected": {
+                "title": "Rejected",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "Unlisted",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "file": {
+            "description": "The file's name.",
+            "title": "File",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "kind": {
+            "enum": [
+              "csv",
+              "xlsx",
+              "xls"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/$defs/RuleInfo"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The currency the amounts are read in: the rule's, else the only one its account is open in. Null when neither says: how many decimals an amount may have is then not checked. An import also checks that your ledger takes it.",
+            "title": "Currency"
+          },
+          "buckets": {
+            "$ref": "#/$defs/TriedBuckets"
+          },
+          "lines": {
+            "$ref": "#/$defs/Page_TriedLine_"
+          }
+        },
+        "required": [
+          "file",
+          "kind",
+          "rule",
+          "currency",
+          "buckets",
+          "lines"
+        ],
+        "title": "Tried",
+        "type": "object"
+      },
+      "errors": [
+        "COLUMNS_NOT_CONFIRMED",
+        "CURSOR_MISMATCH",
+        "FILE_UNREADABLE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "RULE_INVALID",
+        "RULE_TRY_CHANGED",
+        "RULE_TRY_REPLACED",
+        "RULE_UNKNOWN",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved.\nUse for: see what a parsing rule makes of a statement file, without importing it.\nNot for: read a bank or card statement file into an import, to see its lines and its balance check before saving (use import_parse_file)."
+    },
+    {
       "name": "import.sessions.discard",
       "mcp_name": "import_sessions_discard",
       "version": 1,

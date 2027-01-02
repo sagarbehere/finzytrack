@@ -395,6 +395,9 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
         "import.parse_file",
+        "import.rules.get",  # S1537
+        "import.rules.list",  # S1537
+        "import.rules.try",  # S1537
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -712,4 +715,8 @@ def test_s2517_a_run_that_callers_share_does_not_stop_for_one_of_them() -> None:
 
 
 def test_s2517_the_products_operations_that_stop_when_their_client_leaves() -> None:
-    assert {(one.name, one.kind) for one in REGISTRY.ops if one.stops_when_left} == {("dashboards.run", "query")}
+    assert {(one.name, one.kind) for one in REGISTRY.ops if one.stops_when_left} == {
+        ("dashboards.run", "query"),
+        ("import.rules.try", "query"),  # S1537
+    }
+    assert [one.name for one in REGISTRY.ops if one.newest_only] == ["import.rules.try"]

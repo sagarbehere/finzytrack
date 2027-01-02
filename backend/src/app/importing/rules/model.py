@@ -71,7 +71,7 @@ call). A rule with no `match` fits no file by itself: it is chosen by its name.
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
 still reads; v0.3 ignored such keys silently. Values are taken as YAML types them: a number written in quotes is text
-and refused (v0.3's reader converted it).
+and refused (v0.3's reader converted it). A whole number is at most 1,000,000 (`MAX_WHOLE`), far past any statement.
 
 **A text UTF-8 cannot write** (half of a surrogate pair, which YAML's `"\\ud800"` gives) makes the rule invalid wherever
 a key reads it, as a text or in a list of texts (BL-1565, S1532): neither the ledger's mirror nor an answer can hold
@@ -85,7 +85,7 @@ import codecs
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Final, cast
+from typing import Final, TypeGuard, cast
 
 from app.domain.match import PAYEE_ALIKE, WIDE_WINDOW_DAYS, WINDOW_DAYS, Thresholds
 from app.domain.minor_units import minor_unit
@@ -104,6 +104,7 @@ __all__ = [
     "folded_line",
     "for_statement",
     "read_rule",
+    "shown",
 ]
 
 
@@ -273,6 +274,8 @@ _TEXT_SUBKEYS: Final = (
     ("dr_cr_values", "credit"),
 )
 """The keys that read a text inside a mapping (`columns` reads only numbers)."""
+MAX_WHOLE: Final = 1_000_000
+"""The largest whole number a rule may state: a column, a count of lines or cells, a sheet's place (S1537, V-4)."""
 MATCH_TEXTS: Final = 16
 MATCH_TEXT: Final = 256
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
@@ -316,9 +319,19 @@ def _refuse_unwritable(data: Mapping[str, object]) -> None:
             raise _Invalid(f"{key}.{sub}", _NOT_TEXT)
 
 
-def _shown(key: object) -> str:
-    """A key of the file as a warning tells it: a `?` for each half of a character, which no answer can hold."""
-    return str(key).encode("utf-8", "replace").decode("utf-8")
+def _number(value: object, least: int = 0, most: int = MAX_WHOLE) -> TypeGuard[int]:
+    """Whether a value is a whole number a rule may state."""
+    return isinstance(value, int) and not isinstance(value, bool) and least <= value <= most
+
+
+def shown(key: object) -> str:
+    """A key of the file, or a file's name, as it is told: a `?` for each half of a character, which
+    no answer can hold."""
+    try:
+        text = str(key)
+    except ValueError:  # a number of thousands of digits, which Python does not write
+        return "?"
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _writable(value: object) -> bool:
@@ -336,7 +349,7 @@ def _writable(value: object) -> bool:
 def _read(data: Mapping[str, object]) -> RuleRead:
     _refuse_unwritable(data)
     warnings = [
-        RuleWarning(_shown(k), f"The key '{_shown(k)}' is not a rule key, so it is not read.")
+        RuleWarning(shown(k), f"The key '{shown(k)}' is not a rule key, so it is not read.")
         for k in data
         if k not in _KEYS
     ]
@@ -417,7 +430,7 @@ def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarni
         raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
     keys = cast("Mapping[object, object]", raw)
     warnings.extend(
-        RuleWarning(f"match.{_shown(k)}", f"The key '{_shown(k)}' is not a match key, so it is not read.")
+        RuleWarning(f"match.{shown(k)}", f"The key '{shown(k)}' is not a match key, so it is not read.")
         for k in keys
         if k not in _MATCH_KEYS
     )
@@ -451,15 +464,15 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         raise _Invalid("columns", "The rule needs its columns: at least the date and the amount.")
     cols = cast("Mapping[object, object]", raw)  # a YAML mapping: its keys are not known to be text
     warnings.extend(
-        RuleWarning(f"columns.{_shown(k)}", f"The column '{_shown(k)}' is not a rule column, so it is not read.")
+        RuleWarning(f"columns.{shown(k)}", f"The column '{shown(k)}' is not a rule column, so it is not read.")
         for k in cols
         if k not in _COLUMN_KEYS
     )
     numbers: dict[str, int | None] = {}
     for key in _COLUMN_KEYS:
         value = cols.get(key)
-        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
-            raise _Invalid(f"columns.{key}", "A column is a whole number from 1 (the leftmost column).")
+        if value is not None and not _number(value, 1):
+            raise _Invalid(f"columns.{key}", "A column is a whole number from 1 (the leftmost column) to 1,000,000.")
         numbers[key] = value
     date = numbers["date"]
     if date is None:
@@ -555,10 +568,11 @@ def _column_count(data: Mapping[str, object], columns: Columns) -> int | None:
     if "column_count" not in data:
         return None
     value = data["column_count"]
-    if isinstance(value, bool) or not isinstance(value, int) or value < columns.highest:
+    if not _number(value, columns.highest):
         raise _Invalid(
             "column_count",
-            f"column_count must be a whole number of cells, at least {columns.highest} (the rule's columns).",
+            f"column_count must be a whole number of cells, at least {columns.highest} (the rule's columns) and at "
+            "most 1,000,000.",
         )
     return value
 
@@ -582,14 +596,14 @@ def _optional_text(data: Mapping[str, object], key: str, *, as_written: bool = F
 
 def _count(data: Mapping[str, object], key: str) -> int:
     value = data.get(key, 0)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise _Invalid(key, f"{key} must be a whole number from 0.")
+    if not _number(value):
+        raise _Invalid(key, f"{key} must be a whole number from 0 to 1,000,000.")
     return value
 
 
 def _whole(data: Mapping[str, object], key: str, default: int, top: int) -> int:
     value = data.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+    if not _number(value, 0, top):
         raise _Invalid(key, f"{key} must be a whole number from 0 to {top}.")
     return value
 

@@ -137,6 +137,8 @@ describe('[S0046] the generated API types', () => {
       | 'RULE_UNKNOWN'
       | 'RULE_INVALID'
       | 'COLUMNS_NOT_CONFIRMED'
+      | 'RULE_TRY_REPLACED' // S1537: import.rules.try
+      | 'RULE_TRY_CHANGED'
       | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
       | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
       | 'SESSION_STALE' // S1516: import.drafts.update (A-import B.2)

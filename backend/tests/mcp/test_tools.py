@@ -60,6 +60,23 @@ def unwrapped(node: Any) -> Any:
     return node
 
 
+def without_window_only(node: Any) -> Any:
+    """A catalogue's schema without its window-only fields (S1531; S1537's `raw_line`), written independently of the
+    server's code."""
+    if isinstance(node, list):
+        return [without_window_only(v) for v in cast("list[Any]", node)]
+    if not isinstance(node, dict):
+        return node
+    obj = {k: without_window_only(v) for k, v in cast("dict[str, Any]", node).items()}
+    props = obj.get("properties")
+    if isinstance(props, dict):
+        gone = {k for k, v in cast("dict[str, Any]", props).items() if "x-ft-window-only" in v}
+        if gone:
+            obj["properties"] = {k: v for k, v in cast("dict[str, Any]", props).items() if k not in gone}
+            obj["required"] = [name for name in obj["required"] if name not in gone]
+    return obj
+
+
 @pytest.fixture
 def rig(tmp_path: Path) -> Rig:
     r = Rig(tmp_path)
@@ -118,7 +135,7 @@ def test_a_tools_output_is_its_operations_output_with_untrusted_text_wrapped(rig
     for entry in (e for e in CATALOGUE if e["agents"]):
         output = listed[entry["mcp_name"]]["outputSchema"]
         assert output["type"] == "object"
-        assert unwrapped(output) == entry["output"]
+        assert unwrapped(output) == without_window_only(entry["output"])
     # the population of wrapped places is not empty where the ledger's text is answered
     assert wraps(listed["transactions_list"]["outputSchema"]) >= 7
     assert wraps(listed["ledger_errors"]["outputSchema"]) == 2

@@ -69,8 +69,8 @@ OFFERED = tuple(op for op in REGISTRY.ops if op.agents)
 
 MARKED_DETAILS = {("RULE_NONE_FITS", "first_line"), ("COLUMNS_NOT_CONFIRMED", "titles")}
 """Every window-only field of an error's details today. A new one is added here by the slice that marks it."""
-MARKED_OUTPUTS: set[tuple[str, str]] = set()
-"""Every window-only field of an operation's output today, `(operation, field)`: none until S1515's P8 (`raw_line`)."""
+MARKED_OUTPUTS = {("import.rules.try", "raw_line")}
+"""Every window-only field of an operation's output today, `(operation, field)`: S1537's; S1515's P8 adds its own."""
 
 
 class Row(BaseModel, frozen=True):

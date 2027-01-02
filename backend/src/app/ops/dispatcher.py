@@ -282,6 +282,7 @@ class Dispatcher:
             self.host,
             stopped=partial(self._stopped, admitted),
             client_left=left if op.stops_when_left and op.kind == "query" else None,
+            called_again=_called_again(op, admitted, caller),
             ai_provider=self.host.ai_provider,
         )
         if op.joined and admitted is not None:
@@ -439,6 +440,14 @@ class Dispatcher:
             raise UndeclaredErrorCode(op.name, e.code) from e
         self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
         return error(ErrorCode.INTERNAL)
+
+
+def _called_again(op: Op[Any, Any], admitted: WorkspaceContainer | None, caller: Caller) -> Callable[[], bool] | None:
+    """What `OpContext.replaced` asks (S1537). Called on the event loop, so the window's calls are noted in the order
+    they were taken in; an AI's call is never replaced (`app.workspaces.newest_calls`)."""
+    if not op.newest_only or admitted is None:
+        return None
+    return (lambda: False) if is_ai_caller(caller) else admitted.newest.note(op.name)
 
 
 ISSUES: Final = tuple[Issue, ...]

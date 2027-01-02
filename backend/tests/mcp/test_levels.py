@@ -47,6 +47,9 @@ QUERIES: frozenset[str] = frozenset(
         "guide.get",
         "import.drafts.list",  # S1500 (lane/import; placed at its merge of next, S1504)
         "import.drafts.totals",  # S1517
+        "import.rules.get",  # S1537
+        "import.rules.list",  # S1537
+        "import.rules.try",  # S1537
         "import.sessions.get",
         "import.sessions.list",
         "investments.get",  # S3001
