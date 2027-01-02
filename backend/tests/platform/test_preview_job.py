@@ -601,6 +601,39 @@ def test_a_batchs_refusals_have_their_codes_and_another_mutators_do_not(
     assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan"))
 
 
+STATED_WORDS = {
+    "negative_price": "A price cannot be negative.",
+    "units_left_out": "A total price (@@) or a cost needs the units written.",
+    "zero_under_total": "A total price or cost cannot be spread over zero units.",
+}
+"""S1079 (BL-1195): the words of each posting shape the engine states, as the spec gives them (A-transactions B.2.2)."""
+
+
+@pytest.mark.parametrize("mutator", ["txn.batch", "txn.add"])
+@pytest.mark.parametrize(("reason", "words"), sorted(STATED_WORDS.items()))
+def test_a_posting_shape_the_engine_states_is_the_callers_input_with_its_words(
+    make: Any, mutator: str, reason: str, words: str
+) -> None:
+    """S1079 (BL-1195): a posting shape the producers of postings refuse with its own reason is `VALIDATION_FAILED`
+    with one issue at the request in its own words (never the engine's detail, S0236), not the generic text; from a
+    mutator that never makes it, it stays the failed check an unknown `plan` reason is."""
+    rig = make({"preview": [refused("plan", reason)] * 2})
+    value = undo_preview(rig, PreviewOrder(generation=3, mutator=mutator, request={}))
+    assert isinstance(value, NotPrepared), value
+    assert value.error.code == ErrorCode.VALIDATION_FAILED
+    assert [(i.path, i.message) for i in value.error.issues] == [("", words)]
+    assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan"))
+
+
+def test_the_stated_words_are_the_modules_own() -> None:
+    """The words the propose keeps on `TRANSACTION_NOT_READ` (`STATED_TEXTS`) are exactly these, and never the
+    generic text (which names no reason)."""
+    from app.platform.engine_jobs.preview import STATED_TEXTS
+
+    assert frozenset(STATED_WORDS.values()) == STATED_TEXTS
+    assert BAD_REQUEST_TEXT not in STATED_TEXTS
+
+
 @pytest.mark.parametrize("mutator", ["balance.add", "balance.edit", "balance.delete"])
 def test_a_fill_the_engine_cannot_tell_is_pad_fills_unknown_for_the_mutators_that_ask(make: Any, mutator: str) -> None:
     """S1070 (broad review BR-8): only the balance checks' producers ask what the plan's pads fill; the engine's

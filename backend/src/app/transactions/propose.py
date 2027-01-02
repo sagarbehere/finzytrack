@@ -37,10 +37,13 @@ from the same declaration, an MCP tool).
      a halving over the targets in the order first named, each half's final states asked with
      `WorkspaceContainer.check_plan` (a preview that keeps no plan; an AI caller's takes the AI slot as its preview
      does, each check in turn), then that transaction alone. Found, the answer is `TRANSACTION_NOT_READ
-     {transaction}` (its reference, date, payee and narration, as the mirror holds them); a refusal no single
+     {transaction}` (its reference, date, payee and narration, as the mirror holds them), with the reason the engine
+     states for that transaction alone as one issue (S1079, BL-1195: a negative price, units left out under a total
+     price or a cost, zero units under a total; none for the generic read-back, whose words are the registry's
+     message); a refusal no single
      transaction reproduces, or any answer but a plan or `VALIDATION_FAILED` during the search (an engine error, a busy
      slot), keeps the generic refusal with no place. Cost: about log2(targets) + 2 previews, on a refused propose
-     only. Stated limit: the words are the engine's one generic read-back text (BL-1195).
+     only.
   6. **The draft after the plan**: the window's draft is `proposed` with the plan's id (B.2.3 "The lifetime rule"; the
      record names the revision read, so a stage between makes it `DRAFT_STALE` and the plan is never told: it
      expires unused); an AI app's draft is dropped (B.2.2 "Release": "an agent's draft is dropped at its propose's
@@ -88,6 +91,7 @@ from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
 from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewEntry
+from app.platform.engine_jobs.preview import STATED_TEXTS
 from app.platform.errors import (
     DraftDetails,
     DraftStaleDetails,
@@ -334,20 +338,21 @@ class _NoPlace(Exception):
 
 def _refused_alone(
     ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
-) -> bool:
-    """Whether the engine refuses the text of these steps' transactions in their final state (`VALIDATION_FAILED`).
-    A fold that changes nothing is not the refusal sought; any other answer stops the search (`_NoPlace`)."""
+) -> DomainError | None:
+    """The engine's refusal of the text of these steps' transactions in their final state (`VALIDATION_FAILED`), or
+    None when it plans them. A fold that changes nothing is not the refusal sought; any other answer stops the search
+    (`_NoPlace`)."""
     try:
         request = fold(steps, rows).request
     except DomainError as e:
         if e.code == ErrorCode.NOTHING_TO_CHANGE:
-            return False
+            return None
         raise _NoPlace from None
     refused = ctx.ws.check_plan(generation, MUTATOR, request, ai=is_ai_caller(ctx.caller))
     if refused is None:
-        return False
+        return None
     if refused.code == ErrorCode.VALIDATION_FAILED:
-        return True
+        return refused
     raise _NoPlace
 
 
@@ -373,24 +378,26 @@ def _on(steps: Sequence[tuple[str, StepInput]], keys: set[TargetKey]) -> list[tu
 
 def _refused_target(
     ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
-) -> TargetKey | None:
-    """The one transaction whose final state the engine refuses alone (the module's docstring, step 5), or None."""
+) -> tuple[TargetKey, DomainError] | None:
+    """The one transaction whose final state the engine refuses alone (the module's docstring, step 5), with the
+    engine's refusal of it alone, or None."""
     order = list(dict.fromkeys(k for _at, step in steps for k in _keys_of(step)))
     try:
-        if not order or not _refused_alone(ctx, generation, _on(steps, set(order)), rows):
+        if not order or _refused_alone(ctx, generation, _on(steps, set(order)), rows) is None:
             return None
         low, high = 1, len(order)  # the shortest prefix of the transactions the engine refuses
         while low < high:
             mid = (low + high) // 2
-            if _refused_alone(ctx, generation, _on(steps, set(order[:mid])), rows):
+            if _refused_alone(ctx, generation, _on(steps, set(order[:mid])), rows) is not None:
                 high = mid
             else:
                 low = mid + 1
         found = order[low - 1]
         # alone too: a refusal that needs two transactions together names neither
-        return found if _refused_alone(ctx, generation, _on(steps, {found}), rows) else None
+        alone = _refused_alone(ctx, generation, _on(steps, {found}), rows)
     except _NoPlace:
         return None
+    return None if alone is None else (found, alone)
 
 
 def _placed(
@@ -402,16 +409,19 @@ def _placed(
 ) -> DomainError:
     """The plan's refusal, as `TRANSACTION_NOT_READ` naming the transaction (by its reference, and its date, payee and
     narration as the steps leave them) when the engine refused the text with no place and one transaction alone
-    reproduces it; else as it is."""
+    reproduces it; else as it is. The named transaction keeps the reason the engine states for it alone (S1079,
+    BL-1195: its issue in `STATED_TEXTS`' words), never the whole request's, which may be another transaction's."""
     if refused.code != ErrorCode.VALIDATION_FAILED or any(i.path for i in refused.issues):
         return refused
-    key = _refused_target(ctx, generation, steps, rows)
-    if key is None:
+    found = _refused_target(ctx, generation, steps, rows)
+    if found is None:
         return refused
+    key, alone = found
     date, payee, narration = _final_names(steps, rows, key)
     return error(
         ErrorCode.TRANSACTION_NOT_READ,
         TransactionDetails(target=TargetRef(*key), date=date, payee=payee, narration=narration),
+        tuple(i for i in alone.issues if not i.path and i.message in STATED_TEXTS),
     )
 
 

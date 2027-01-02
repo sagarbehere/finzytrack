@@ -145,6 +145,17 @@ export function refusedSaveWords(
   return `Not saved. ${transaction.date} ${who}: ${message} Change it and save again.`
 }
 
+/** The server's words for a refused transaction (S1079, BL-1195): the reason it states for that transaction (an issue
+ * at the request, exactly as sent) in place of the registry's message, which then says only that Beancount would not
+ * read it; the message when the server states none. The window never derives a reason of its own (BL-1178). */
+export function refusedReason(
+  message: string,
+  issues: readonly { readonly path: string; readonly message: string }[],
+): string {
+  const stated = issues.filter((i) => i.path === '').map((i) => i.message)
+  return stated.length > 0 ? stated.join(' ') : message
+}
+
 /** Why a refused save's "Show it" found no row in the grid (S1074 fix round 6, V6-F2: the words fit the cause), from
  * what the server states (`transactions.of_targets`: whether these filters, the search included, select it): they do
  * not, so clearing them shows it; they do, so it is in the list but not loaded yet; no answer for it yet, the fact

@@ -415,7 +415,7 @@ async function refusedAndSettled(page: Page, bar: Locator, press: () => Promise<
   await settled
 }
 
-test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the transaction (BL-1178)', async ({
+test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the transaction and why (BL-1178, BL-1195)', async ({
   page,
   problems,
 }) => {
@@ -425,8 +425,8 @@ test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is 
   const grid = page.getByRole('grid', { name: 'Transactions' })
   const bar = page.getByRole('region', { name: /^Draft:/ })
   const editor = page.getByRole('dialog', { name: /^Posting: / })
-  const named =
-    /Not saved\. (\d{4}-\d{2}-\d{2} [^:]+): Beancount would not read this transaction as the change asked for\. Change it and save again\./
+  // S1079 (BL-1195): the engine states why, and the bar says it as the server sends it
+  const named = /Not saved\. (\d{4}-\d{2}-\d{2} [^:]+): A price cannot be negative\. Change it and save again\./
   const refused = async (): Promise<string> => {
     await bar.getByRole('button', { name: /^Save/ }).click()
     await expect(bar).toContainText(named, { timeout: 30_000 })

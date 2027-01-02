@@ -12,6 +12,10 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
 - **`NotPrepared(error)`**, a registry error:
   - the producer refused the request (step `plan`, `bad_request`; S0236): `VALIDATION_FAILED` with one issue at the
     request (`BAD_REQUEST_TEXT`, our words; the engine's detail is not passed on);
+  - a posting shape the producers of postings (`txn.batch`, `txn.add`: the engine's `postings.shape_refusal`) refuse
+    with its own reason (S1079, BL-1195): `VALIDATION_FAILED` with one issue at the request in that reason's words
+    (`STATED`, ours: `negative_price`, `units_left_out`, `zero_under_total`), in place of the generic text; from any
+    other mutator (none makes them) the reason stays the failed check an unknown `plan` reason is;
   - the contract refused (ARCHITECTURE §6.1's `ContractRefused`, all at 422): an encrypted file (`apply`'s
     `encrypted_file`, or an encrypted file the load met: ADR-0059) is `ENCRYPTED_FILE_NOT_EDITABLE {path}`; a text
     that is not the intended change (steps `apply`, `parse`, `diff`, `spans`) is
@@ -104,6 +108,21 @@ BAD_REQUEST_TEXT: Final = (
     "Beancount would not read this as the change asked for. Check the account and commodity names (no invisible "
     "characters), the amounts and the texts."
 )
+NEGATIVE_PRICE_TEXT: Final = "A price cannot be negative."
+UNITS_LEFT_OUT_TEXT: Final = "A total price (@@) or a cost needs the units written."
+ZERO_UNDER_TOTAL_TEXT: Final = "A total price or cost cannot be spread over zero units."
+STATED: Final[tuple[tuple[tuple[str, str], str], ...]] = (
+    (("plan", "negative_price"), NEGATIVE_PRICE_TEXT),
+    (("plan", "units_left_out"), UNITS_LEFT_OUT_TEXT),
+    (("plan", "zero_under_total"), ZERO_UNDER_TOTAL_TEXT),
+)
+"""S1079 (BL-1195): the posting shapes the engine refuses with their own reason before Beancount's read-back, each in
+our words for a non-native reader (A-transactions B.2.2's `TRANSACTION_NOT_READ`)."""
+STATED_TEXTS: Final = frozenset({NEGATIVE_PRICE_TEXT, UNITS_LEFT_OUT_TEXT, ZERO_UNDER_TOTAL_TEXT})
+"""The words of a stated reason: `app.transactions.propose` keeps such an issue on the transaction it names, and
+never the generic text, which states no reason."""
+SHAPED: Final = frozenset({"txn.batch", "txn.add"})
+"""The mutators whose producers build postings with the engine's one posting model (`postings`, `txn_build`)."""
 UNDO: Final = "data.undo"
 """The undo's mutator (S0267): its `bad_request` and `file_missing` are mapped as its own (the module's docstring)."""
 TOUCHED_LATER: Final = ("plan", "touched_later")
@@ -256,6 +275,10 @@ def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
     if (step, reason) == BAD_REQUEST:
         return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=BAD_REQUEST_TEXT),)))
+    if mutator in SHAPED:
+        for pair, words in STATED:
+            if (step, reason) == pair:
+                return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=words),)))
     if step in TEXT_STEPS and reason not in NOT_RUN:
         return _not_prepared(ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE, ContractStepDetails(step))
     return _not_prepared(ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails(step))

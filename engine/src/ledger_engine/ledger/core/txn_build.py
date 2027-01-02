@@ -47,9 +47,10 @@ the account, its metadata indented four).
   (`postings.reads_as`, its record `recording_written`), and **each posting's units written exactly as asked**: the
   first number Beancount's lexer reads on the posting's line, read alone, has the request's characters
   (`beancount_port.written_numbers`; `txn_add`'s rule since S0235, the one builder's since S1021 D2: `+45.00`,
-  `045.00` or `(45.00)` book as `45.00` and are still not the text asked); zero units under a total
-  (`postings.ZERO_UNDER_TOTAL`) and units left out under a cost (`postings.UNITS_UNDER_COST`) are refused as a
-  posting edit's are.
+  `045.00` or `(45.00)` book as `45.00` and are still not the text asked);
+- **before that read-back**, as a posting edit's (`postings.shape_refusal`, S1079, BL-1195), each with its own
+  reason: a price below zero (`negative_price`), units left out under a total price `@@` or a cost
+  (`units_left_out`), zero units under `@@` or a cost's total (`zero_under_total`).
 
 Accounting is not checked (ADR-0067; the owner, 2026-12-17: "Show later only"): a sale Beancount cannot book (no lot
 matches, an ambiguous `{}` under STRICT, `{}` under NONE, any sale under AVERAGE), an unbalanced transaction, an
@@ -270,14 +271,16 @@ def _units_as_written(text: str, got: port.Transaction, t: Txn) -> bool:
 
 def reads(text: str, path: str, t: Txn) -> se.Refusal | None:
     """Beancount's reading of `text` (as the file `path`) is exactly `t` (the module's rules); None when it is."""
+    expects = [pe.Expect(None, None, None, a) for a in t.postings]
+    if (shape := pe.shape_refusal(expects)) is not None:
+        return shape  # S1079 (BL-1195): its reason, before the read-back
     read = pe.parse_alone(text, path)
     if read is None:
         return _bad("Beancount does not read the text as one transaction")
     got, forms = read
-    expects = [pe.Expect(None, None, None, a) for a in t.postings]
     if not _head_reads(got, t) or not pe.reads_as(got, forms, expects) or not _units_as_written(text, got, t):
         return _bad("Beancount does not read the text as the requested transaction")
-    if (why := pe.booking_refusal(got, forms, expects)) is not None:
+    if (why := pe.booking_refusal(got)) is not None:
         return _bad(why)
     return None
 

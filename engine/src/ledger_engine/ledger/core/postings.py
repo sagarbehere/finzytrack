@@ -26,10 +26,12 @@ entry's text: Beancount's lexer and parser only (`entry_text`, `beancount_port`)
   line (its metadata included), indented as the first posting, `account  units commodity {cost} @ price`.
 Several items on one place compose, a later value winning; an item on a removed place, a place out of range, a
 place removed twice and every posting removed with none added (a delete: TS4) are refused `bad_request`; so,
-after Beancount's read-back (`booking_refusal`, S1010 round 1), are no posting left with a written number (RF-1:
-Beancount loads that with no posting and no error, so nothing could name it again: a delete) and zero units written
-under a total (`@@`, a cost's `# total` or `{{}}`) on a posting the edit changes or adds (F6), and units left
-out under a cost on such a posting (`UNITS_UNDER_COST`, S1011 RT-1: Beancount mishandles them). A value
+after Beancount's read-back (`booking_refusal`, S1010 round 1), is no posting left with a written number (RF-1:
+Beancount loads that with no posting and no error, so nothing could name it again: a delete). **Before the
+read-back** (`shape_refusal`, S1079, BL-1195), on a posting the edit sets the units, cost or price of, or adds, each
+with its own reason: a price below zero (`negative_price`), the units left out under a total price `@@` or a cost
+(`units_left_out`; S1011 RT-1: Beancount mishandles them), zero units under `@@` or a cost's total (`# total`,
+`{{}}`; `zero_under_total`, F6). A value
 asked that is the posting's own (the same number with the same scale, the same written cost or price) changes
 nothing, so an edit of only such values is "nothing to change".
 
@@ -642,9 +644,11 @@ def _forms_equal(a: port.WrittenPosting, b: port.WrittenPosting) -> bool:
 NOTHING_BOOKED: Final = (
     "no posting left has a number written, so Beancount books no posting for it: delete the transaction instead"
 )
+NEGATIVE_PRICE: Final = "a price below zero: Beancount's parser refuses it"
 UNITS_UNDER_COST: Final = (
-    "write the units when a cost is given: Beancount mishandles a cost whose units are left out (a lot with no "
-    "date, or a load error under a total cost)"
+    "write the units when a total price or a cost is given: Beancount's parser refuses units left out under a "
+    "total price, and mishandles a cost whose units are left out (a lot with no date, or a load error under a total "
+    "cost)"
 )
 ZERO_UNDER_TOTAL: Final = (
     "zero units under a total price or cost: Beancount cannot spread the total over them; write the units, or the "
@@ -652,19 +656,84 @@ ZERO_UNDER_TOTAL: Final = (
 )
 
 
-def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expect]) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _Asked:
+    """A posting's units, price and cost as the edit leaves them (the asked part, else the posting's own written
+    one): the units' number (None: left out), the price's form and number, whether it has a cost and a cost total."""
+
+    units: Decimal | None
+    price_form: str | None
+    price_number: Decimal | None
+    cost: bool
+    cost_total: bool
+
+
+def _asked(e: Expect) -> _Asked | None:
+    """What `e` asks of its posting's units, price and cost; None when the edit sets none of them (an untouched
+    posting, or one whose account or commodity alone changes: Beancount's reading of it is left as it was)."""
+    if e.add is not None:
+        a = e.add
+        units: str | Keep | None = a.units
+        price: Price | Keep | None = a.price
+        cost: Cost | Keep | None = a.cost
+        old_number: Decimal | None = None
+        form: port.WrittenPosting | None = None
+    else:
+        c = e.change
+        if c is None or all(x is KEEP for x in (c.units, c.cost, c.price)):
+            return None
+        units, price, cost = c.units, c.price, c.cost
+        old_number, form = _units(cast("port.Posting", e.old))[0], e.form
+    if price is KEEP:
+        written = cast("port.WrittenPosting", form)
+        price_form, price_number = written.price, written.price_number
+    elif price is None:
+        price_form, price_number = None, None
+    else:
+        price_form, price_number = ("@@" if price.total_form else "@"), _dec(price.number)
+    if cost is KEEP:
+        written = cast("port.WrittenPosting", form)
+        has_cost, cost_total = written.cost is not None, written.cost_total is not None
+    else:
+        has_cost, cost_total = cost is not None, cost is not None and cost.total is not None
+    number = old_number if units is KEEP else None if units is None else _dec(units)
+    return _Asked(number, price_form, price_number, has_cost, cost_total)
+
+
+def shape_refusal(expects: Sequence[Expect]) -> se.Refusal | None:
+    """The posting shapes Beancount would not read as asked, each refused with its own reason **before** the
+    read-back (S1079, BL-1195), on each posting whose units, cost or price the edit sets, or that it adds (an
+    untouched posting was read by Beancount already; S1010 round 2, V2-3: a zero already written under a total is
+    left to Beancount's error, so an edit of its account alone still plans). In this order, the first one met:
+    - `negative_price`: a price below zero, `@` or `@@` (Beancount's parser error: "Negative prices are not
+      allowed");
+    - `units_left_out`: the units' number left out under a total price `@@` (Beancount's parser error: "Total price
+      on a posting without units") or under any cost (S1011 RT-1, round 2 V2-1: Beancount mishandles such a cost: a
+      lot with no date under a per-unit cost, which a later FIFO, LIFO or HIFO reduction makes its loader raise on;
+      a load error at once under a total cost; refused for every cost form, refuse first);
+    - `zero_under_total`: zero units under a total price `@@` or a cost with a total (`{{}}`, `{per # total}`)
+      (S1010 round 1, F6: Beancount reads such a `@@` as a price of 0, and its load raises under a total cost).
+    Each was refused before S1079 too, with one generic reason (the parser's error at the read-back) or after it
+    (the same rules, then in `booking_refusal`); after a read-back that passes, the asked values are Beancount's
+    reading (`reads_as`), so the set refused is the same. None when none of them."""
+    asked = [a for a in map(_asked, expects) if a is not None]
+    for a in asked:
+        if a.price_number is not None and a.price_number < 0:
+            return se.Refusal(se.Reason.NEGATIVE_PRICE, None, NEGATIVE_PRICE)
+    for a in asked:
+        if a.units is None and (a.price_form == "@@" or a.cost):
+            return se.Refusal(se.Reason.UNITS_LEFT_OUT, None, UNITS_UNDER_COST)
+    for a in asked:
+        if a.units is not None and a.units.is_zero() and (a.price_form == "@@" or a.cost_total):
+            return se.Refusal(se.Reason.ZERO_UNDER_TOTAL, None, ZERO_UNDER_TOTAL)
+    return None
+
+
+def booking_refusal(new: port.Transaction) -> str | None:
     """What Beancount's reading of the new postings would book, refused (S1010 fix round 1): no posting with a
     written number left (RF-1: Beancount loads such a transaction with no postings and no error, or drops it with a
-    CategorizationError when two legs are left out, and nothing could name it again: a delete, TS4's), and zero units
-    written under a total (`@@` or a cost's `# total` / `{{}}`) on a posting whose units, cost or price the edit sets,
-    or that it adds (F6: Beancount reads a `@@` price as 0 there, and its load raises under a total cost; round 2,
-    V2-3: a zero already written is left to Beancount's error, so an account-only edit of that posting still plans),
-    and units left out under a cost on such a posting (S1011 RT-1, round 2 V2-1: Beancount mishandles a cost whose
-    units are left out: under a per-unit cost with no date or a label alone it books a lot with no date, and a later
-    FIFO, LIFO or HIFO reduction of the account makes its loader raise `TypeError`; under a total cost its load
-    raises at once; refused for every cost form, refuse first, though a per-unit cost with its date written books
-    a dated lot; a posting already written so is left as it is).
-    None when none of these.
+    CategorizationError when two legs are left out, and nothing could name it again: a delete, TS4's). The shapes a
+    posting edit sets are refused before the read-back (`shape_refusal`). None when it books one.
 
     **Stated limit (round 2, V2-1):** a number is still written but two or more legs are left out (an elided leg
     added beside one, or one of three left out while another is): Beancount drops the whole transaction from its
@@ -674,17 +743,6 @@ def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expec
     ADR-0067 unchanged): BL-1013 keeps it in the mirror and Transactions, so it stays editable."""
     if not any(_units(p)[0] is not None for p in new.postings):
         return NOTHING_BOOKED
-    for i, (p, e) in enumerate(zip(new.postings, expects, strict=True)):
-        if e.add is None and (
-            e.change is None or all(x is KEEP for x in (e.change.units, e.change.cost, e.change.price))
-        ):
-            continue  # the edit sets none of this posting's units, cost or price
-        number = _units(p)[0]
-        form = forms[i]
-        if number is None and form.cost is not None:
-            return UNITS_UNDER_COST
-        if number is not None and number.is_zero() and (form.price == "@@" or form.cost_total is not None):
-            return ZERO_UNDER_TOTAL
     return None
 
 
