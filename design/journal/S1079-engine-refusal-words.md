@@ -64,3 +64,9 @@
 
 ## Golden changes
 - The reason of a shape refused before as `bad_request` is now its own, each still refused: `test_txn_batch_postings.py` (zero under a total: `zero_under_total`; an amount left out under `@@`: `units_left_out`; "a negative price" leaves the `bad_request` list for `test_refusal_reasons.py`), `test_txn_build.py` (units left out under a cost: `units_left_out`; the not-one-transaction list admits the three reasons, each pinned in the new file), `test_txn_batch_delete_add.py` (three units-under-cost cases: `units_left_out`), the e2e's bar words (`transactionsEdit.spec.ts`: "A price cannot be negative."). Verifier verdict: accepted (round 1, no golden-change finding).
+
+## Landing
+- Lands on the verifier's and the data-safety red team's head 040c65109 (both round 1), with V1-1's test (c5e038218) and next merged at 76609e08 (S1078 lands; 2 conflicts, 1888e122a). BL-1195 done.
+
+## Retro
+- Build 180 min, fix 10 min, 1 verifier round, findings 0H/1M/0L. Cheaper gate: run `tests/architecture/test_globals.py` and the tests that call a changed private function before the hand-off commit (the full suites found both fix-ups only after it), and pin each part a skip rule reads (V1-1: the cost) with its own test. Process checks: self-mutation 29 catch / 0 false positive; the verifier's mutant M1 1 catch.
