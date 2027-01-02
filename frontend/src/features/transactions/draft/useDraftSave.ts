@@ -16,6 +16,7 @@
 import {
   computed,
   effectScope,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   shallowRef,
@@ -42,9 +43,9 @@ import { setDraftDot } from '../../../components/app/draftDot'
 import { useConfirm } from '../../../components/app/useConfirm'
 import { showToast, TOAST_DURATION_MS } from '../../../components/app/useToasts'
 import { useProposal, type ProposalFlow } from '../../changes'
-import { createKeptDraft, LOCKED, SaveRefused, SETTLED_ELSEWHERE, type KeptDraft, type KeptState } from './keptStore'
+import { createKeptDraft, DISCARDING, LOCKED, SaveRefused, type KeptDraft, type KeptState } from './keptStore'
 import { formatCount } from '../../../domain/format'
-import type { Draft } from './draft'
+import { rowKey, stepsOnRow, type Draft } from './draft'
 import {
   barWords,
   draftCount,
@@ -141,6 +142,9 @@ export interface DraftSave {
   save(): void
   review(): void
   discard(): Promise<void>
+  /** S1078 (BL-1202, INV-33): the bar went while it held the focus: the focus to the page's home (the grid's active
+   * cell), unless something else took it in the same change (a dialog). */
+  focusLost(): Promise<void>
   undoStep(id: string): void
   /** S1067: a step made by `build` (the kept draft's `make`); the refusal's words, or null. */
   make(build: Parameters<KeptDraft['make']>[0]): string | null
@@ -168,6 +172,12 @@ export function useDraftSave(
       readonly show: (target: { readonly id: string; readonly content_hash: string }) => Promise<boolean | null>
       readonly hidden: (target: { readonly id: string; readonly content_hash: string }) => string | null
     }
+    /** S1078 (BL-1202, INV-33): where the focus goes when the bar goes from under it (the grid's active cell): `cell`
+     * read now (a closing question's return), `focus` to move it there once drawn. */
+    readonly home?: {
+      readonly cell: () => HTMLElement | null
+      readonly focus: () => Promise<void>
+    }
   },
 ): DraftSave {
   const api = useApi()
@@ -185,21 +195,37 @@ export function useDraftSave(
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
   /** The last save the server refused at a transaction (S1074 fix rounds 2, 3): its words and the transaction's
-   * reference (fix round 5: the bar's "Show it"), while the draft is unchanged; `missed`: the last "Show it" found
+   * reference (fix round 5: the bar's "Show it"), while the refused transaction's steps are unchanged (S1078,
+   * BL-1201, the owner's "2": `on`, what the draft did to that row when refused; an edit of another row keeps them,
+   * so a press on "Show it" that first keeps another row's open edit still lands, with no hold); until the next
+   * save's answer or a discard; `missed`: the last "Show it" found
    * no row on screen, so the line also says why the grid does not hold it, for as long as it does not (fix round 6,
    * RT6-1: read now, never kept), in the same line (a toast would cover the bar, as fix round 2 found for Save). */
   const refusedSave = shallowRef<{
     readonly text: string
-    readonly draft: Draft
+    readonly on: string
     readonly target: { readonly id: string; readonly content_hash: string }
     readonly missed?: boolean
   } | null>(null)
+  /** What the draft does to the refused row (`stepsOnRow`); for a row no step names by its reference (an added
+   * transaction), the whole draft's steps, as before S1078. */
+  const onRow = (d: Draft, t: { readonly id: string; readonly content_hash: string }): string =>
+    stepsOnRow(d, rowKey(t)) ?? `all ${d.steps.map((x) => x.id).join(' ')}`
   const refusedNow = (): string | null => {
     const r = refusedSave.value
-    if (r === null || r.draft !== kept.state.value.draft) return null
+    if (r === null || r.on !== onRow(kept.state.value.draft, r.target)) return null
     const why = r.missed === true ? (page.reveal?.hidden(r.target) ?? null) : null
     return why === null ? r.text : `${r.text} ${why}`
   }
+  // the words end at the first change of the refused transaction's steps (an Undo back to them does not bring back an
+  // answer about an earlier state)
+  watch(
+    () => kept.state.value.draft,
+    (d) => {
+      const r = refusedSave.value
+      if (r !== null && r.on !== onRow(d, r.target)) refusedSave.value = null
+    },
+  )
   const flow = useProposal(ws, {
     propose: async () => {
       let at: Awaited<ReturnType<KeptDraft['beginSave']>>
@@ -226,15 +252,15 @@ export function useDraftSave(
         ).data)
       } catch (e) {
         void kept.settle() // a refused propose left the draft as it was; a lost one may have proposed it: ask
-        // S1074 fix rounds 2 and 3: a refusal the server names a transaction for says it, in the bar until the draft
-        // changes (no message over the bar: it would cover Save; no action: nothing in Activity belongs to it); the
+        // S1074 fix rounds 2 and 3: a refusal the server names a transaction for says it, in the bar until that
+        // transaction's steps change (S1078, BL-1201) (no message over the bar: it would cover Save; no action: nothing in Activity belongs to it); the
         // draft stays as it was
         if (!(e instanceof AppError) || e.code !== 'TRANSACTION_NOT_READ') throw e
         const named = transactionOf(e.details)
         if (named === null) throw e
         refusedSave.value = {
           text: refusedSaveWords(named, refusedReason(e.message, e.issues)),
-          draft: kept.state.value.draft,
+          on: onRow(kept.state.value.draft, named.target),
           target: named.target,
         }
         throw clientError('CLIENT_ABORTED')
@@ -283,13 +309,6 @@ export function useDraftSave(
     mounted = false
     clearTimeout(lineTimer)
   })
-  // round 1 (RT-D): the draft was settled in another window: said once
-  watch(
-    () => kept.state.value.problem,
-    (p) => {
-      if (p === SETTLED_ELSEWHERE) showToast({ tone: 'warning', title: p })
-    },
-  )
 
   const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
@@ -306,6 +325,8 @@ export function useDraftSave(
   })
   const saveDisabled = computed(() => {
     const s = kept.state.value
+    if (s.discarding) return DISCARDING // S1078: one request at a time (EP-33)
+    if (s.phase === 'ended') return s.problem ?? UNSETTLED_DRAFT // S1078 fix round 3: the dead stop
     if (s.phase === 'unsettled' || s.phase === 'unreadable') return s.problem ?? UNSETTLED_DRAFT
     if (s.phase === 'loading') return CHECKING
     return null
@@ -315,7 +336,11 @@ export function useDraftSave(
       saveDisabled.value ??
       (flow.held.value ? 'Save checks your last save first.' : flow.calling.value ? SAVE_RUNNING : null),
   )
-  const discardDisabled = computed(() => (flow.calling.value ? SAVE_RUNNING : null))
+  const discardDisabled = computed(() => {
+    const s = kept.state.value
+    if (s.phase === 'ended') return s.problem ?? UNSETTLED_DRAFT // S1078 fix round 3: the dead stop
+    return s.discarding ? DISCARDING : flow.calling.value ? SAVE_RUNNING : null
+  })
 
   async function discard(): Promise<void> {
     if (discardDisabled.value !== null) return
@@ -344,19 +369,27 @@ export function useDraftSave(
       return
     }
     const n = draftCount(s.draft)
-    const yes = await confirm({
-      title: 'Discard the draft?',
-      // round 1 (V5, RT-F): "not changed" only for a draft no plan was made of; else R2-D21's honest words
-      body: unreadable
-        ? 'Finzytrack cannot read this draft, so it cannot tell whether any of it was saved. Check Activity first.'
-        : unsettled
-          ? 'Finzytrack cannot tell whether your last save went through, so some of these changes may already be in ' +
-            'your ledger. Check Activity first.'
-          : `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} ` +
-            'will be lost. Your ledger has not been changed.',
-      action: unreadable ? 'Discard the draft' : `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
-      destructive: true,
-    })
+    const yes = await confirm(
+      {
+        title: 'Discard the draft?',
+        // round 1 (V5, RT-F): "not changed" only for a draft no plan was made of; else R2-D21's honest words
+        body: unreadable
+          ? 'Finzytrack cannot read this draft, so it cannot tell whether any of it was saved. Check Activity first.'
+          : unsettled
+            ? 'Finzytrack cannot tell whether your last save went through, so some of these changes may already be in ' +
+              'your ledger. Check Activity first.'
+            : `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} ` +
+              // fix round 2 (RT2-2): "not changed" is never said of a draft holding a change with no answer
+              (s.unconfirmed > 0
+                ? 'will be lost. Some of these changes may already be saved: check Activity.'
+                : 'will be lost. Your ledger has not been changed.'),
+        action: unreadable ? 'Discard the draft' : `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
+        destructive: true,
+      },
+      // S1078 (BL-1202): read when the question closes: the bar already gone (the draft ended first), the grid's
+      // active cell; else back to Discard… as usual, and the bar's going later moves it (`focusLost`)
+      { returnFocus: () => (bar.value === null ? (page.home?.cell() ?? null) : null) },
+    )
     if (!yes) return
     let last: Awaited<ReturnType<KeptDraft['discard']>>
     try {
@@ -383,9 +416,15 @@ export function useDraftSave(
   }
   const bar = computed((): BarProps | null => {
     const s = kept.state.value
-    // round 2 (V2-3): a draft that cannot be read shows the bar too, so its Discard… is reachable
-    if (s.draft.steps.length === 0 && s.phase !== 'unreadable') return null
-    const w = s.phase === 'unreadable' ? { ...words.value, summary: 'cannot be read' } : words.value
+    // round 2 (V2-3): a draft that cannot be read shows the bar too, so its Discard… is reachable; S1078 fix round 3:
+    // so does the dead stop, for its words and its Reload
+    if (s.draft.steps.length === 0 && s.phase !== 'unreadable' && s.phase !== 'ended') return null
+    const w =
+      s.phase === 'unreadable'
+        ? { ...words.value, summary: 'cannot be read' }
+        : s.phase === 'ended'
+          ? { ...words.value, summary: 'has ended' }
+          : words.value
     const st = status.value
     return {
       ...w,
@@ -411,6 +450,15 @@ export function useDraftSave(
     st: { readonly text: string; readonly tone: string } | null,
   ): { readonly label: string; readonly run: () => void } | null {
     if (st?.tone !== 'warning') return null
+    // S1078 fix round 3 (the owner's "2"): the dead stop's one way on: the store afresh, as opening the page
+    if (kept.state.value.phase === 'ended')
+      return {
+        label: 'Reload',
+        run: () => {
+          flow.discard()
+          void kept.restart()
+        },
+      }
     const refused = refusedSave.value
     if (st.text !== refusedNow()) return { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) }
     const reveal = page.reveal
@@ -464,6 +512,11 @@ export function useDraftSave(
       if (reviewDisabled.value === null) flow.review()
     },
     discard,
+    focusLost: async () => {
+      await nextTick()
+      const at = document.activeElement
+      if (at === null || at === document.body) await page.home?.focus()
+    },
     undoStep: (id) => {
       const why = kept.undoStep(id)
       if (why !== null) showToast({ tone: 'info', title: why })

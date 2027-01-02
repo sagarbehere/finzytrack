@@ -174,6 +174,9 @@ defineExpose({
   activeId: (): string | null => cursor.activeId.value,
   /** S1074 fix round 6 (RT6-2): whether a cell's editor is open (while one is, the page moves no row under it). */
   editing: (): boolean => editing.value !== null,
+  /** S1078 (BL-1202, INV-33): the focus to the grid's Tab stop (its active cell; the region with no block left), for a
+   * page whose focused control went away. */
+  focusActive: (): Promise<void> => focus.focusSoon(cursor.tabStopId.value),
 })
 </script>
 

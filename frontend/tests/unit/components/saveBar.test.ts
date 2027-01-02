@@ -3,6 +3,7 @@
 // "3 steps" opens the Steps popover, newest first, each with its own Undo, ↑ ↓ moving between them (R2-D16).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, h, shallowRef } from 'vue'
 
 import SaveBar from '../../../src/components/app/SaveBar.vue'
 import { draftDotOf, setDraftDot } from '../../../src/components/app/draftDot'
@@ -83,13 +84,12 @@ describe('[CAP-TXN-SAVE] SaveBar', () => {
   })
 })
 
-// S1074 fix round 6 (RT6-3, V6-F3): a press on "Show it" while a cell is being edited keeps that edit first (the
-// editor's press-outside rule), which changes the draft and so takes the refusal's words and the action away before
-// the click lands; the press must still land on what was pressed, and the focus is never left on nothing (INV-33)
-describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 fix round 6)", () => {
+// S1074 fix round 6 (V6-F3): the focus is never left on nothing when the action goes (INV-33). S1078 (BL-1201; EP-33):
+// the line is the page's words as they are now, a press holds nothing (the page keeps a refused save's words while that
+// transaction's steps are unchanged, so a press that keeps another row's open edit first still lands)
+describe("[CAP-TXN-SAVE] [INV-33] the status line's action (S1074 fix round 6; S1078)", () => {
   const REFUSED =
     'Not saved. 2026-03-31 Riverside Books: Beancount would not read this transaction. Change it and save again.'
-  const later = () => new Promise((r) => setTimeout(r, 0))
   const actionButton = () =>
     [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === 'Show it')
   const saveButton = () =>
@@ -97,27 +97,23 @@ describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 
       b.textContent.trim().startsWith('Save 3'),
     )
 
-  it('must not pass (RT6-3): the words the press itself took away take the pressed action with them', async () => {
-    const runs: string[] = []
-    const w = bar({
-      status: REFUSED,
-      statusTone: 'warning',
-      action: { label: 'Show it', run: () => runs.push('show') },
-    })
-    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-    // the press outside the open cell kept its edit: the draft changed, the refusal's words went
+  it('must not pass (BL-1201, V7-U1): a secondary-button press on the action holds the line past the page’s next words', async () => {
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, buttons: 2 }))
+    // no pointerup (the context menu took it); the page moves on: a save runs
+    await w.setProps({ status: 'Saving…', statusTone: 'muted', action: null })
+    await flushPromises()
+    expect(w.find('[role="status"]').text()).toBe('Saving…')
+    expect(actionButton()).toBeUndefined()
+  })
+
+  it('must not pass (BL-1201, V7-U2): a primary press, then the window loses the focus (no pointerup): the old line stays', async () => {
+    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
+    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, buttons: 1 }))
+    window.dispatchEvent(new Event('blur'))
     await w.setProps({ status: null, action: null })
     await flushPromises()
-    const pressed = actionButton()
-    expect(pressed).toBeDefined() // the line holds still while pressed
-    expect(w.text()).toContain(REFUSED)
-    pressed?.click()
-    expect(runs).toEqual(['show'])
-    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
-    await later()
-    await flushPromises()
-    expect(actionButton()).toBeUndefined() // the press over: the line as the page says it now
-    expect(w.text()).not.toContain(REFUSED)
+    expect(w.find('[role="status"]').exists()).toBe(false)
   })
 
   it('must not pass (V6-F3): the action taken away leaves the focus on nothing; the focus goes to Save', async () => {
@@ -125,18 +121,6 @@ describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 
     actionButton()?.focus()
     expect(document.activeElement).toBe(actionButton())
     await w.setProps({ status: null, action: null }) // e.g. ⌘Z with the focus on "Show it"
-    await flushPromises()
-    expect(document.activeElement).toBe(saveButton())
-  })
-
-  it('a press that ends with the focus on nothing after its action went: the focus goes to Save', async () => {
-    const w = bar({ status: REFUSED, statusTone: 'warning', action: { label: 'Show it', run: () => undefined } })
-    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-    await w.setProps({ status: null, action: null })
-    actionButton()?.click()
-    ;(document.activeElement as HTMLElement | null)?.blur() // the press took the focus off the closed editor
-    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
-    await later()
     await flushPromises()
     expect(document.activeElement).toBe(saveButton())
   })
@@ -158,7 +142,6 @@ describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 
     actionButton()?.click()
     ;(document.activeElement as HTMLElement | null)?.blur() // WebKit gives a pressed button no focus
     window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
-    await later()
     await flushPromises()
     expect(actionButton()).toBeDefined()
     expect(document.activeElement).not.toBe(saveButton())
@@ -178,14 +161,71 @@ describe("[CAP-TXN-SAVE] [INV-33] the status line's action under a press (S1074 
         },
       },
     })
-    actionButton()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
     actionButton()?.focus()
-    await w.setProps({ status: null, action: null })
     actionButton()?.click()
-    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
-    await later()
+    expect(document.activeElement).toBe(elsewhere)
+    await w.setProps({ status: null, action: null })
     await flushPromises()
     expect(document.activeElement).toBe(elsewhere)
+  })
+})
+
+// S1078 (BL-1202; INV-33): the bar goes (its draft emptied: ⌘Z, the steps list's last Undo, Discard, a save) while it
+// or its steps list holds the focus: it tells its page, which puts the focus where it belongs; never when the focus is
+// elsewhere (a user typing in the search box keeps it)
+describe('[CAP-TXN-SAVE] [INV-33] the bar going with the focus in it (S1078, BL-1202)', () => {
+  function hosted() {
+    const shown = shallowRef(true)
+    const left: string[] = []
+    const Host = defineComponent({
+      setup: () => () =>
+        shown.value
+          ? h(SaveBar, {
+              stepsLabel: '1 step',
+              summary: '1 transaction changed · nothing is saved yet',
+              steps: [{ id: 's1', label: 'Payee · 1 txn', undo: null }],
+              saveLabel: 'Save 1 transaction',
+              saveKeys: { text: '⌘S', aria: 'Meta+S' },
+              onFocusLost: () => left.push(document.activeElement?.tagName ?? 'none'),
+            })
+          : h('p', 'no bar'),
+    })
+    const w = mount(Host, { attachTo: document.body })
+    mounted.push(w)
+    return { w, shown, left }
+  }
+  const find = (name: RegExp) =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => name.test(b.textContent.trim()))
+
+  it('must not pass (V7-E1b): the bar goes with the focus on Save and tells nobody', async () => {
+    const { shown, left } = hosted()
+    find(/^Save 1/)?.focus()
+    shown.value = false
+    await flushPromises()
+    expect(left).toHaveLength(1)
+  })
+
+  it('must not pass: the bar goes with the focus in its steps list (the last Undo) and tells nobody', async () => {
+    const { shown, left } = hosted()
+    find(/^1 step/)?.click()
+    await flushPromises()
+    const undo = document.body.querySelector<HTMLButtonElement>('button[aria-label^="Undo "]')
+    undo?.focus()
+    expect(document.activeElement).toBe(undo)
+    shown.value = false
+    await flushPromises()
+    expect(left).toHaveLength(1)
+  })
+
+  it('must not pass: the bar goes with the focus elsewhere and tells its page (the focus would be moved)', async () => {
+    const { shown, left } = hosted()
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+    shown.value = false
+    await flushPromises()
+    expect(left).toEqual([])
+    expect(document.activeElement).toBe(input)
   })
 })
 

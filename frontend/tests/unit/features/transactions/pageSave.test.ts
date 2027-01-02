@@ -867,8 +867,31 @@ describe('[CAP-TXN-SAVE] [INV-22] S1074 fix rounds 1 and 2: the posting editor k
     window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
     await settle()
     expect(focusedRow()).toContain('Invented transaction 5')
-    expect(text(w)).not.toContain('Not saved.') // the draft changed: the refusal's words went with the press
+    // S1078 (BL-1201, the owner's "2"): transaction 5's steps are unchanged, so its refusal's words stay
+    expect(text(w)).toContain('Not saved.')
     expect(side.draft?.steps).toHaveLength(2)
+  })
+
+  it('must not pass (BL-1201): an edit or an Undo on another row takes the refused transaction’s words away; one on it keeps them', async () => {
+    const { w, side } = await page()
+    await refusedAt5(w, side)
+    await typeInto(12, 'Corn')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    expect(stages(side)).toHaveLength(2)
+    expect(text(w)).toContain('Not saved.') // another row's edit: the refusal still holds for transaction 5
+    expect(showIt()).not.toBeNull()
+    key(document.activeElement, { key: 'z', metaKey: true }) // the step on 12 undone
+    await settle()
+    expect(text(w)).toContain('Not saved.')
+    await typeInto(5, 'Corner Shop') // transaction 5's own step: the refusal may no longer hold
+    key(editor(), { key: 'Enter' })
+    await settle()
+    expect(text(w)).not.toContain('Not saved.')
+    expect(showIt()).toBeNull()
+    key(document.activeElement, { key: 'z', metaKey: true }) // undone: 5's steps as refused again
+    await settle()
+    expect(text(w)).not.toContain('Not saved.') // the words ended at the change; the next save answers again
   })
 
   it('must not pass (RT6-2): "Show it" pressed while the posting editor stays open moves the grid under it', async () => {
@@ -988,5 +1011,58 @@ describe('[CAP-TXN-SAVE] S1073: R2-D11 and the Date cell on the page', () => {
       field: 'date',
       value: '2026-12-24',
     })
+  })
+})
+
+// S1078 (BL-1202; INV-33): the bar goes while it holds the focus (its draft emptied by a landed save or by ⌘Z): the
+// focus goes to the grid's active cell, never to nothing
+describe('[CAP-TXN-SAVE] [INV-33] S1078 (BL-1202): the bar going with the focus in it', () => {
+  const inGrid = () => document.activeElement?.closest('[role="grid"]') ?? null
+  /** The grid's one Tab stop: its active cell. */
+  const tabStop = () => grid()?.querySelector<HTMLElement>('[tabindex="0"]') ?? null
+  const saveButton = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Save 1'))
+
+  it('must not pass: a save that empties the draft, pressed on the bar’s Save, leaves the focus on nothing', async () => {
+    const { w } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    const active = tabStop()?.closest('tbody')?.textContent ?? 'none' // the grid's active row (Enter moved it on)
+    const save = saveButton(w)
+    ;(save?.element as HTMLElement).focus()
+    await save?.trigger('click')
+    await until(() => said().includes('Saved 1 transaction.'))
+    await until(() => inGrid() !== null)
+    expect(text(w)).not.toContain('nothing is saved yet')
+    expect(document.activeElement).toBe(tabStop())
+    expect(document.activeElement?.closest('tbody')?.textContent).toBe(active)
+  })
+
+  it('must not pass (V7-E1b): ⌘Z on the bar’s Save in a one-step draft leaves the focus on nothing', async () => {
+    const { w } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    const active = tabStop()?.closest('tbody')?.textContent ?? 'none'
+    ;(saveButton(w)?.element as HTMLElement).focus()
+    key(document.activeElement, { key: 'z', metaKey: true })
+    await settle()
+    expect(text(w)).not.toContain('nothing is saved yet')
+    expect(document.activeElement).toBe(tabStop())
+    expect(document.activeElement?.closest('tbody')?.textContent).toBe(active)
+  })
+
+  it('must not pass: a save from the search box (⌘S) that empties the draft takes the focus from the box', async () => {
+    const { w } = await page()
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')
+    search?.focus()
+    key(search, { key: 's', metaKey: true })
+    await until(() => said().includes('Saved 1 transaction.'))
+    await settle()
+    expect(text(w)).not.toContain('nothing is saved yet')
+    expect(document.activeElement).toBe(search)
   })
 })
