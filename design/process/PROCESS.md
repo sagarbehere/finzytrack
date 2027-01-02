@@ -72,7 +72,7 @@ A Full row gets a fresh round after any product-code fix that answers a High or 
 
 1. Commit on the branch with the slice ID. The hand-off commit says "hand-off", rows `in-progress`; the commit after the verifier's PASS marks them done and says "lands".
 2. Commits before the landing, and those landing no slice, carry the trailer `Gate: mid-slice` and are pushed when made; the landing commit never does (IMP-0081).
-3. Land when every gate is green and no High is open; the journal records the verifier's head SHA. The landing's full gate runs as the pre-push hook at the lands commit (`.githooks/pre-push` with the push's refs, through `heavy_gate.py`), so its green record lets the push skip a second full run; verifiers rerun only the tests their attacks need (IMP-0157). Push after each landing without asking (ADR-0045).
+3. Land when every gate is green and no High is open; the journal records the verifier's head SHA. The landing's full gate runs as the pre-push hook at the lands commit (`.githooks/pre-push` with the push's refs, through `heavy_gate.py`), so its green record lets the push skip a second full run; verifiers rerun only the tests their attacks need (IMP-0157). On `next` (IMP-0159): the lands commit is pushed to its slice or merge branch from its own checkout, `ci.yml` runs there, and `next` moves to that same commit only when every job is green. Push after each landing without asking (ADR-0045).
 4. Done: gates green, verifier signed off, each touched invariant has a test that fails if it breaks, deviations recorded, docs updated, every TODO cites a row.
 
 ### 3.7 Batching

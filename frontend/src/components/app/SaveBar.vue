@@ -10,11 +10,15 @@
 // that cannot act now is disabled with its reason said on screen (never hover-only, R2-D26) and named by
 // `aria-describedby`. S1073: an optional line about the whole draft
 // (`notice`, R2-D11's "cannot be saved to this ledger yet"), under the draft's line.
-// S1074 fix round 6 (RT6-3, V6-F3; INV-33): the status line holds still while its action is pressed, so the press
-// lands on what was pressed even when the press itself changed the words (a press outside an open cell keeps its edit
-// first, which changes the draft, and a refused save's words go with a changed draft); and when the action goes while
-// it holds the focus, or at the end of a press on it that left the focus on nothing, the focus goes to Save.
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef, watch } from 'vue'
+// S1074 fix round 6 (V6-F3; INV-33): when the action goes while it holds the focus, the focus goes to Save. The line
+// is always the page's words as they are now: S1078 (BL-1201; EP-33) removed fix round 6's hold of the line during a
+// press (it waited for a pointer release that may never come); the page keeps a refused save's words while that
+// transaction's own steps are unchanged, so a press on "Show it" that first keeps another row's open edit still
+// lands (the owner's "2", 2027-01-01).
+// S1078 (BL-1202; INV-33): the bar itself going (its page's draft emptied: ⌘Z, the steps list's last Undo, Discard, a
+// save) while it or its steps list holds the focus: `focusLost`, read as it goes (before its elements leave the
+// page), so its page puts the focus where it belongs; never when the focus is elsewhere.
+import { computed, nextTick, onBeforeUnmount, useId, useTemplateRef, watch } from 'vue'
 
 import { Button } from '../ui/button'
 import { rovingIndex } from './roving'
@@ -75,6 +79,7 @@ const emit = defineEmits<{
   undo: [id: string]
   toggleChanges: []
   toggleDraftOnly: []
+  focusLost: []
 }>()
 
 const uid = useId()
@@ -100,35 +105,11 @@ function act(reason: string | null, run: () => void): void {
   if (reason === null) run()
 }
 
-/** The status line as it was when the press on its action began, until the press is over. */
-const held = shallowRef<{
-  readonly status: string | null
-  readonly statusTone: 'muted' | 'warning'
-  readonly action: { readonly label: string; readonly run: () => void } | null
-} | null>(null)
-const line = computed(() => held.value ?? props)
 const actionEl = useTemplateRef<{ $el: HTMLElement }>('action')
+const rootEl = useTemplateRef<HTMLElement>('root')
+/** The steps list (drawn at the end of the page, as the vendored popover draws): its popup is the list's parent. */
+const stepsEl = useTemplateRef<HTMLElement>('steps')
 const saveEl = useTemplateRef<{ $el: HTMLElement }>('save')
-let releaseTimer: ReturnType<typeof setTimeout> | undefined
-/** A press that begins on the action (seen first, before an open editor's own press-outside rule keeps its edit). */
-function onPress(e: PointerEvent): void {
-  const el = actionEl.value?.$el
-  if (el === undefined || !(e.target instanceof Node) || !el.contains(e.target)) return
-  held.value = { status: props.status, statusTone: props.statusTone, action: props.action }
-  window.addEventListener('pointerup', release, { capture: true, once: true })
-  window.addEventListener('pointercancel', release, { capture: true, once: true })
-}
-/** After the press's click (a task later), the line as the page says it now. */
-function release(): void {
-  window.removeEventListener('pointerup', release, { capture: true })
-  window.removeEventListener('pointercancel', release, { capture: true })
-  clearTimeout(releaseTimer)
-  releaseTimer = setTimeout(() => {
-    const lost = onAction() || document.activeElement === document.body
-    held.value = null
-    if (lost) void keepFocus()
-  }, 0)
-}
 const onAction = () => {
   const el = actionEl.value?.$el
   return el !== undefined && el.contains(document.activeElement)
@@ -141,25 +122,22 @@ async function keepFocus(): Promise<void> {
   if (document.activeElement === document.body || document.activeElement === null) saveEl.value?.$el.focus()
 }
 watch(
-  () => line.value.action,
+  () => props.action,
   (now, before) => {
-    if (held.value === null && before !== null && now !== before && onAction()) void keepFocus()
+    if (before !== null && now !== before && onAction()) void keepFocus()
   },
   { flush: 'pre' },
 )
-onMounted(() => {
-  window.addEventListener('pointerdown', onPress, true)
-})
 onBeforeUnmount(() => {
-  window.removeEventListener('pointerdown', onPress, true)
-  clearTimeout(releaseTimer)
-  window.removeEventListener('pointerup', release, { capture: true })
-  window.removeEventListener('pointercancel', release, { capture: true })
+  const at = document.activeElement
+  const holds = (el: HTMLElement | null | undefined) => at !== null && el?.contains(at) === true
+  if (holds(rootEl.value) || holds(stepsEl.value?.parentElement)) emit('focusLost')
 })
 </script>
 
 <template>
   <section
+    ref="root"
     :aria-label="`${props.name}: ${props.stepsLabel}`"
     class="bg-card shadow-card sticky bottom-0 z-10 flex flex-col gap-1 rounded-t-lg border-t px-3.5 py-2 text-sm"
   >
@@ -173,7 +151,7 @@ onBeforeUnmount(() => {
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Steps" class="w-96 p-1">
           <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: ↑/↓ between the Undo buttons inside -->
-          <ol class="flex flex-col" @keydown="moveInSteps">
+          <ol ref="steps" class="flex flex-col" @keydown="moveInSteps">
             <li v-for="s in props.steps" :key="s.id" class="flex items-center gap-2 px-2 py-1">
               <span class="flex-1">{{ s.label }}</span>
               <Button
@@ -253,17 +231,24 @@ onBeforeUnmount(() => {
       </span>
     </div>
     <p v-if="props.notice !== null" data-slot="notice" class="text-muted-foreground">{{ props.notice }}</p>
-    <div v-if="line.status !== null || reasons.length > 0" class="flex flex-wrap items-center gap-2">
+    <div v-if="props.status !== null || reasons.length > 0" class="flex flex-wrap items-center gap-2">
       <p
-        v-if="line.status !== null"
+        v-if="props.status !== null"
         role="status"
-        :class="line.statusTone === 'warning' ? 'text-notice-warning-foreground font-medium' : 'text-muted-foreground'"
+        :class="props.statusTone === 'warning' ? 'text-notice-warning-foreground font-medium' : 'text-muted-foreground'"
       >
-        {{ line.status }}
+        {{ props.status }}
       </p>
       <p v-if="reasons.length > 0" :id="reasonId" class="text-muted-foreground">{{ reasons.join(' ') }}</p>
-      <Button v-if="line.action !== null" ref="action" variant="link" size="sm" class="px-0" @click="line.action.run()">
-        {{ line.action.label }}
+      <Button
+        v-if="props.action !== null"
+        ref="action"
+        variant="link"
+        size="sm"
+        class="px-0"
+        @click="props.action.run()"
+      >
+        {{ props.action.label }}
       </Button>
     </div>
   </section>
