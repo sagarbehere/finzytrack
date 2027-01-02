@@ -57,7 +57,8 @@
 - **Tabs in step across windows** (**[UX4-D19]**, 2026-12-17: "Keep in sync (Recommended)"; EP-34, 2027-01-01, came after it). With two windows on one workspace, a tab opened in one does not show in the other until its Dashboards page opens again. Options, cheapest first: **A. Leave it out** (built; recommended): the app has one window, and nothing is lost but the order of some tabs. **B. The newest list replaces the other window's**, its shown tab and choices kept: about 20 lines, and a rule for a shown tab the other window closed. **C. Merge the two lists**: what EP-34 refuses.
 
 ## Golden changes
-- `parts.test.ts`, `routes.test.ts`, `workspaceRoutes.test.ts` (unit and e2e), `shell.spec.ts`: the address `/dashboards`.
+- `parts.test.ts`, `routes.test.ts`, `workspaceRoutes.test.ts` (unit and e2e), `shell.spec.ts`, and the gallery's `returnFocus.spec.ts` and `filters.spec.ts`: the address `/dashboards`.
+- `keysRule.test.ts`: one more native key read, ↓ on a closed list's button (`ParamControl.vue`), the combobox pattern's own.
 - `keyActions.test.ts`: the scope `tablist`.
 - `e2e/harness/requestFailures.ts`: a dashboard's run ended because the address changed is no failure, as a `GET`'s is not; every other `POST` still is.
 

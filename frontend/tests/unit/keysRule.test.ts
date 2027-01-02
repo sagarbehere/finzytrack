@@ -180,4 +180,5 @@ const NATIVE: Record<string, number> = {
   'components/app/filters/FilterBar.vue': 1,
   'components/app/filters/PeriodControl.vue': 1,
   'components/app/useFieldErrors.ts': 2,
+  'features/dashboards/ParamControl.vue': 1,
 }

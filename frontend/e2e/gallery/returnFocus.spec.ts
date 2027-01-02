@@ -12,12 +12,12 @@ import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef'
 
-async function open(page: Page, at: 'dashboard' | 'transactions', query = ''): Promise<void> {
+async function open(page: Page, at: 'dashboards' | 'transactions', query = ''): Promise<void> {
   // Vue's listeners need a running clock (BL-0398; as the table spec): from an invented instant.
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
   await quietDevClient(page)
   await page.goto(`/dev/gallery/return/w/${WS}/${at}${query}`)
-  const heading = at === 'dashboard' ? 'Dashboards' : 'Transactions'
+  const heading = at === 'dashboards' ? 'Dashboards' : 'Transactions'
   await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
 }
 const figure = (page: Page, name: RegExp) => page.getByRole('link', { name })
@@ -33,7 +33,7 @@ async function drill(page: Page, name: RegExp): Promise<void> {
 
 test.describe('[INV-33] Back returns focus to the figure', () => {
   test('Back focuses the figure, once: Forward then Back takes no focus (verifier F5)', async ({ page }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     const keys = await shortcutKeys(page) // the page's own system, once it is loaded
     await drill(page, GROCERIES)
     expect(new URL(page.url()).pathname).toBe(`/dev/gallery/return/w/${WS}/transactions`)
@@ -50,14 +50,14 @@ test.describe('[INV-33] Back returns focus to the figure', () => {
   })
 
   test('the browser’s own Back does the same', async ({ page }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     await drill(page, /^Rent/)
     await page.goBack()
     await expect(figure(page, /^Rent/)).toBeFocused()
   })
 
   test('a slow source: focus moves to the figure once the figures are drawn', async ({ page }) => {
-    await open(page, 'dashboard', '?slow=1')
+    await open(page, 'dashboards', '?slow=1')
     const keys = await shortcutKeys(page)
     await expect(figure(page, GROCERIES)).toBeVisible()
     await drill(page, GROCERIES)
@@ -67,7 +67,7 @@ test.describe('[INV-33] Back returns focus to the figure', () => {
   })
 
   test('the figure gone on return: the page’s heading', async ({ page }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     const keys = await shortcutKeys(page) // the page's own system, once it is loaded
     await drill(page, /^Travel/)
     await page.keyboard.press(`${keys.mod}+[`)
@@ -95,7 +95,7 @@ test.describe('[INV-33] must not pass: no focus taken', () => {
   })
 
   test('on a Back that is not from the drill: another page, then Back (verifier F5)', async ({ page }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     const keys = await shortcutKeys(page)
     await drill(page, GROCERIES)
     await page.keyboard.press(`${keys.mod}+[`)
@@ -110,7 +110,7 @@ test.describe('[INV-33] must not pass: no focus taken', () => {
   })
 
   test('on a reload of the source', async ({ page }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     await drill(page, GROCERIES)
     await page.goBack()
     await expect(figure(page, GROCERIES)).toBeFocused()

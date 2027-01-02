@@ -15,12 +15,12 @@ const WS = '0123456789abcdef'
 // 2026-12-05T03:00Z is 2026-12-04 19:00 in Los Angeles: today is 2026-12-04 there, while UTC says 2026-12-05
 const NOW = Date.parse('2026-12-05T03:00:00Z')
 
-async function open(page: Page, at: 'transactions' | 'dashboard', query = '', theme: 'light' | 'dark' = 'light') {
+async function open(page: Page, at: 'transactions' | 'dashboards', query = '', theme: 'light' | 'dark' = 'light') {
   await page.clock.setSystemTime(NOW) // the clock runs (BL-0398, as table.spec.ts)
   await quietDevClient(page)
   const sep = query === '' ? '?' : '&'
   await page.goto(`/dev/gallery/filters/w/${WS}/${at}${query}${sep}blocks=300&delay=60&theme=${theme}`)
-  const heading = at === 'dashboard' ? 'Dashboards' : 'Transactions'
+  const heading = at === 'dashboards' ? 'Dashboards' : 'Transactions'
   await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
 }
 /** The list input the invented server last received (a read the cache answered is not received). */
@@ -173,7 +173,7 @@ test.describe('[INV-33] the drill link and its chip', () => {
   test('a figure opens Transactions with its filters and the From chip; × keeps the filters; Back returns focus', async ({
     page,
   }) => {
-    await open(page, 'dashboard')
+    await open(page, 'dashboards')
     const keys = await shortcutKeys(page)
     await page.getByRole('link', { name: /^Groceries/ }).focus()
     await page.keyboard.press('Enter')
