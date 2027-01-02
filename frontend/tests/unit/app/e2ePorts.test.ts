@@ -184,10 +184,17 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
     writeFileSync(join(folder, 'out', page), '<!doctype html><title>ports</title>')
   const wrapper = join(folder, 'vite.config.mjs')
   const at = (p: string) => JSON.stringify(p)
+  // BL-1021 (S1084): the dev server watches no file (`server.watch: null`). Its config is written here just before it
+  // starts, and on macOS the file watcher can report that write after it began watching: Vite then reads "config
+  // changed", restarts and closes the connection being asked (S1080's sighting). The plugin prints the running server's
+  // watch setting, so the test reads it from the server itself.
   writeFileSync(
     wrapper,
     `import base from ${at(join(root, 'vite.config.ts'))}\n` +
+      `const watch = { name: 'ft-ports-watch', configureServer: (s) => ` +
+      `{ console.log('ft-ports watch: ' + JSON.stringify(s.config.server.watch)) } }\n` +
       `export default { ...base, root: ${at(root)}, cacheDir: ${at(join(folder, 'cache'))}, ` +
+      `plugins: [...(base.plugins ?? []), watch], server: { ...base.server, watch: null }, ` +
       `build: { ...base.build, outDir: ${at(join(folder, 'out'))} } }\n`,
   )
   const child = spawn(process.execPath, [join(root, 'scripts/e2e-serve.mjs'), ...args, '--config', wrapper], {
@@ -261,6 +268,16 @@ describe('[BL-0481] two runs at once: each server on its own port', () => {
       expect(port).not.toBe(OWNER_PORT)
       expect(await answer(k, `http://localhost:${String(port)}${runs[k]?.path ?? ''}`)).toBe(200)
     }
+  })
+})
+
+describe('[BL-1021] the test`s dev server watches no file (S1084)', () => {
+  it('must not pass: a gallery server the test starts watches its files, so its config written just before it starts restarts it', async () => {
+    const gallery = servers(await config('playwright.config.ts', PORTS))[1]
+    const pattern = gallery?.wait?.stdout
+    if (gallery === undefined || pattern === undefined) throw new Error('no gallery server')
+    await serve(serverArgs(gallery.command), pattern, GALLERY_PORT.toLowerCase())
+    expect(started[0]?.output.join('')).toMatch(/^ft-ports watch: null$/m)
   })
 })
 
