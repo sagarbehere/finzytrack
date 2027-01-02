@@ -32,8 +32,8 @@ __all__ = ["BadInput", "ratio"]
 ZERO: Final = "DIVISOR_ZERO"
 NEGATIVE: Final = "DIVISOR_NEGATIVE"
 UNKNOWN: Final = "NOT_KNOWN"
-RATE: Final = Column("rate", "percent", adds="never")
-NOTE: Final = Column("note", "text")
+RATE: Final = "rate"
+NOTE: Final = "note"
 INPUTS: Final = ("first", "second")
 
 
@@ -56,7 +56,7 @@ def ratio(first: Frame, second: Frame, args: Mapping[str, object]) -> Frame:
     part, part_of = _amount(first, 0)
     whole, whole_of = _amount(second, 1)
     for column in first.columns:
-        if column.name in (RATE.name, NOTE.name):
+        if column.name in (RATE, NOTE):
             raise BadInput(0, f'it gives a column "{column.name}", which is the answer\'s own')
     periods = _periods(first, second, names)
     divisors: dict[tuple[Ident, ...], Row] = {}
@@ -81,7 +81,8 @@ def ratio(first: Frame, second: Frame, args: Mapping[str, object]) -> Frame:
                 raise BadArg(("on",), f'one row would divide amounts of two periods; name "{name}" here')
         return _rate(row[part], divisor[whole], args)
 
-    return Frame("rows", (*first.columns, RATE, NOTE), tuple((*row, *rated(row)) for row in first.rows))
+    columns = (*first.columns, Column(RATE, "percent", adds="never"), Column(NOTE, "text"))
+    return Frame("rows", columns, tuple((*row, *rated(row)) for row in first.rows))
 
 
 def _rate(part: Cell, whole: Cell, args: Mapping[str, object]) -> tuple[Cell, Cell]:

@@ -61,7 +61,8 @@
 - Old expectations changed: two tests of `test_functions.py` compare a whole frame, which now says that rows were left out.
 - Speed: 10,000 rows of 121-digit amounts take 0.15 s. No new regex, dependency or backlog row. Contracts: the catalog and its version.
 - **Stated limits**: "zero" is as the second step counts, so steps of different dates, accounts or `every` find no row and say `DIVISOR_ZERO`; an SQL step's missing row is zero on its author's word; over `value`, a currency may have no row because a holding has no price in it, and the card's `NO_PRICE` says so; over a sum that left unknown amounts out, the card's `UNKNOWN_LEFT_OUT` does.
+- The one whole run of the backend suite, at `ffce50b6`: 20,448 passed and one failed, `test_globals.py::test_no_unregistered_module_state_in_the_tree` (INV-11): the two new columns stood at module level. They are made in the function now; after that only the tests of what changed were run (IMP-0159).
 - Not run: CI, any test on Windows or macOS, an acceptance flow (no screen).
 
 ## Retro
-- Build 75 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`)
+- Build 75 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: running `concept_counters.py` and `check_money_dates.py` before the first test run would have found the power of ten at once, and `test_globals.py` beside them the two module-level columns before the 46-minute run. Process checks: concept_counters 1 catch / 0 false positive (a rounding written as a scale), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`), test_globals 1 catch / 0 false positive
