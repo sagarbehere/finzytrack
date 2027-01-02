@@ -33,3 +33,4 @@ Review history: the tolerance port (S0328, A-accounts RC1) landed with its vecto
 If you pick option 2, S2009 records it as an ADR-0024 amendment quoting your words, names the home in `scripts/concept_counters.py` and INV-02's "Enforced by" line, adds the grid test, and closes BL-0602 for every statement comparison (RC2b then reuses the function).
 
 ## Answer (owner, verbatim, with date)
+1 (owner, 2027-01-02, in session, relayed by orchestrator A: "1: No verdict before Save")

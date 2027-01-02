@@ -1,10 +1,11 @@
-"""`app.domain.agreement`: what the ledger needs to agree with a balance check of a typed number, the number as the
+"""`app.domain.agreement`: the difference between a balance check of a typed number and the ledger, the number as the
 save will write it, the commodities a check is offered in and the pending lines the ledger's figure counts (S2009;
-A-accounts Finance meaning 8 [L3-05, L3-09], UX-D8, MR3-4, MR3-6; BL-2002).
+A-accounts Finance meaning 8 [L3-05, L3-09], MR3-4, MR3-6; BL-2002).
 
-The oracle is the design's rule (Finance meaning 8: the check written at its commodity's scale; the needs figure the
+The oracle is the design's rule (Finance meaning 8: the check written at its commodity's scale; the difference the
 check less the ledger, exact); Beancount's verdicts on the same written checks are
-`tests/accounts/test_check_draft_real_engine.py`. "Agrees" waits for the owner (BL-0602).
+`tests/accounts/test_check_draft_real_engine.py`. No verdict is computed (owner, 2027-01-02: "1: No verdict before
+Save").
 """
 
 from __future__ import annotations
@@ -18,24 +19,24 @@ from app.domain.agreement import MAX_PENDING, Gap, PendingPosting, gap, offered,
 pytestmark = [pytest.mark.cap("CAP-ACCT-ASSERTIONS"), pytest.mark.inv("INV-02")]
 
 
-def test_a_number_the_ledger_holds_needs_nothing() -> None:
+def test_a_number_the_ledger_holds_differs_by_nothing() -> None:
     assert gap(Decimal("6835.00"), "6835.00", 2) == Gap("6835.00", Decimal("0.00"))
 
 
-def test_the_needs_figure_is_the_check_less_the_ledger_signed_as_the_change() -> None:
-    """UX-D8: "to agree, your ledger needs +60.00 EUR" when the ledger is 60.00 short."""
+def test_the_difference_is_the_check_less_the_ledger() -> None:
+    """+60.00 when the check is 60.00 above the ledger; a difference, never a verdict (owner, 2027-01-02)."""
     assert gap(Decimal("6835.00"), "6895.00", 2) == Gap("6895.00", Decimal("60.00"))
     assert gap(Decimal("6835.00"), "6775.00", 2) == Gap("6775.00", Decimal("-60.00"))
 
 
 def test_the_sign_is_never_read_from_anything_but_the_numbers() -> None:
-    """MR14: a card stored negative and typed positive needs the whole difference."""
-    assert gap(Decimal("-1212.65"), "-1212.65", 2).needs == 0
-    assert gap(Decimal("-1212.65"), "1212.65", 2).needs == Decimal("2425.30")
+    """MR14: a card stored negative and typed positive differs by the whole sum."""
+    assert gap(Decimal("-1212.65"), "-1212.65", 2).difference == 0
+    assert gap(Decimal("-1212.65"), "1212.65", 2).difference == Decimal("2425.30")
 
 
 def test_the_number_is_written_at_its_scale_never_as_typed() -> None:
-    """BL-2002 (S2000 RF2-5): `291.5` CHF is written `291.50`; the needs figure is the written check's."""
+    """BL-2002 (S2000 RF2-5): `291.5` CHF is written `291.50`; the difference is the written check's."""
     assert gap(Decimal("291.58"), "291.5", 2) == Gap("291.50", Decimal("-0.08"))
     assert gap(Decimal("0"), "7", 2) == Gap("7.00", Decimal("7.00"))
 
@@ -45,17 +46,17 @@ def test_typed_decimals_are_kept_and_nothing_is_rounded() -> None:
     assert gap(Decimal("25"), "25", 0) == Gap("25", Decimal("0"))
 
 
-def test_the_needs_figure_is_exact_past_beancounts_28_digits() -> None:
+def test_the_difference_is_exact_past_beancounts_28_digits() -> None:
     ledger = Decimal("1234567890123456789012345678.91")
-    assert gap(ledger, "1234567890123456789012345678.92", 2).needs == Decimal("0.01")
+    assert gap(ledger, "1234567890123456789012345678.92", 2).difference == Decimal("0.01")
 
 
-def test_zero_needs_no_sign() -> None:
+def test_a_zero_difference_has_no_sign() -> None:
     got = gap(Decimal("-0.00"), "0", 2)
     assert got.written == "0.00"
-    assert str(got.needs) == "0.00"
-    assert str(gap(Decimal("5.00"), "5", 2).needs) == "0.00"
-    assert str(gap(Decimal("0.00"), "-0", 2).needs) == "0.00"  # -0.00 less 0.00 is -0.00 in Decimal
+    assert str(got.difference) == "0.00"
+    assert str(gap(Decimal("5.00"), "5", 2).difference) == "0.00"
+    assert str(gap(Decimal("0.00"), "-0", 2).difference) == "0.00"  # -0.00 less 0.00 is -0.00 in Decimal
 
 
 def test_offered_lists_the_accounts_own_open_first_then_what_it_holds_then_what_was_typed() -> None:

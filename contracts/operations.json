@@ -18430,22 +18430,22 @@
             "type": "object"
           },
           "TypedCheck": {
-            "description": "A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and the change the ledger\nneeds to agree with it: the check less the ledger (\"+60.00\": the ledger is 60.00 short).",
+            "description": "A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and its difference from\nthe ledger, the check less the ledger (\"+60.00\": the check is 60.00 above the ledger). A difference, not a\nverdict: whether the check agrees is Beancount's, at the save.",
             "properties": {
               "written": {
                 "title": "Written",
                 "type": "string",
                 "x-ft-type": "Money"
               },
-              "needs": {
-                "title": "Needs",
+              "difference": {
+                "title": "Difference",
                 "type": "string",
                 "x-ft-type": "Money"
               }
             },
             "required": [
               "written",
-              "needs"
+              "difference"
             ],
             "title": "TypedCheck",
             "type": "object"
@@ -18497,7 +18497,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "What a balance check would say before it is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as written and the change the ledger needs to agree, the previous check and the pending lines; and whether a pad is offered. Writes nothing.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+      "description": "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts and pending lines counted), a typed amount as it would be written and its difference from that balance (no verdict: Beancount's comes when the check is proposed), the previous check and the pending lines; and whether a pad is offered. Writes nothing.\nUse for: see what a balance check would say before recording it: the ledger's balance at the end of a day and what it needs to agree with a statement's figure.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
     },
     {
       "name": "reconcile.propose_check",

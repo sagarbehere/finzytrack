@@ -2,11 +2,11 @@
 MR2-13, UX-D7, UX-D8, JR2-J1; Finance meaning 8; BL-2002, BL-0646).
 
 What the read answers on a synthetic mirror (`tests/transactions/support.py`): the fields offered on the day, the
-ledger's figure at its end, the verdict and the needs figure of a typed number at its written scale, the newest check
+ledger's figure at its end, a typed number as the save writes it and its difference (no verdict), the newest check
 before it, the pending lines, and whether Pad is offered, the last one checked equal to `reconcile.propose_check`'s
 refusal on the same account and check (one predicate, two callers). It plans nothing. Beancount's own verdicts on
-written checks are `test_check_draft_real_engine.py`; "agrees" waits for the owner (BL-0602). Each refusal sits beside
-the call that must pass (EP-29).
+written checks are `test_check_draft_real_engine.py`; no verdict is computed (owner, 2027-01-02). Each refusal sits
+beside the call that must pass (EP-29).
 """
 
 from __future__ import annotations
@@ -178,35 +178,35 @@ def test_an_account_with_no_commodity_offers_none_and_takes_a_typed_one(rig: Dra
     assert rig.draft(account="Assets:Empty")["fields"] == []
     typed = rig.draft(account="Assets:Empty", amounts=[{"number": "10", "commodity": "EUR"}])
     assert [(f["commodity"], f["ledger"], f["typed"]) for f in typed["fields"]] == [
-        ("EUR", "0", {"written": "10.00", "needs": "10.00"})
+        ("EUR", "0", {"written": "10.00", "difference": "10.00"})
     ]
 
 
 # ---- the typed number (UX-D8, T7, BL-2002) -------------------------------------------------------------------------
 
 
-def test_a_typed_number_the_ledger_holds_needs_nothing(rig: DraftRig) -> None:
+def test_a_typed_number_the_ledger_holds_differs_by_nothing(rig: DraftRig) -> None:
     eur = field(rig.draft(amounts=[{"number": "6845", "commodity": "EUR"}]), "EUR")
-    assert eur["typed"] == {"written": "6845.00", "needs": "0.00"}
+    assert eur["typed"] == {"written": "6845.00", "difference": "0.00"}
 
 
-def test_a_typed_number_that_differs_says_the_change_the_ledger_needs(rig: DraftRig) -> None:
+def test_a_typed_number_that_differs_says_the_difference_signed_as_the_numbers(rig: DraftRig) -> None:
     eur = field(rig.draft(amounts=[{"number": "6905.00", "commodity": "EUR"}]), "EUR")
-    assert eur["typed"] == {"written": "6905.00", "needs": "60.00"}
+    assert eur["typed"] == {"written": "6905.00", "difference": "60.00"}
 
 
 def test_the_verdict_uses_the_scale_the_save_writes(rig: DraftRig) -> None:
     """BL-2002's must-not-pass (S2000 RF2-5): on a ledger that writes CHF whole, `291.5` is written `291.50` (ISO's
     scale, never the ledger's habit or as typed), so the figure judged is the one the save writes."""
     chf = field(rig.draft(account="Assets:Fresh", amounts=[{"number": "291.5", "commodity": "CHF"}]), "CHF")
-    assert chf["typed"] == {"written": "291.50", "needs": "-0.08"}
+    assert chf["typed"] == {"written": "291.50", "difference": "-0.08"}
     chf = field(rig.draft(account="Assets:Fresh", amounts=[{"number": "291.58", "commodity": "CHF"}]), "CHF")
-    assert chf["typed"] == {"written": "291.58", "needs": "0.00"}
+    assert chf["typed"] == {"written": "291.58", "difference": "0.00"}
 
 
 def test_units_are_judged_at_the_securitys_scale(rig: DraftRig) -> None:
     vti = field(rig.draft(account="Assets:Broker:VTI", amounts=[{"number": "3", "commodity": "VTI"}]), "VTI")
-    assert vti["typed"] == {"written": "3", "needs": "0"}
+    assert vti["typed"] == {"written": "3", "difference": "0"}
 
 
 # ---- the check before it and the pending lines (MR2-13, MR3-5, MR3-6) -----------------------------------------------

@@ -1,16 +1,15 @@
-"""What the ledger needs to agree with a balance check of a number: the reconciliation gap of one check that is not in
-the ledger yet, pure (S2009; A-accounts Finance meaning 8 [T7, L3-05, L3-09], UX-D8, MR3-4, MR3-6; BL-2002; EP-32).
+"""The difference between a balance check of a number and the ledger, for a check not in the ledger yet, pure
+(S2009; A-accounts Finance meaning 8 [L3-05, L3-09], MR3-4, MR3-6; BL-2002; EP-32).
 
-Used by `reconcile.check_draft`, the read behind Add balance check's live line:
+Used by `reconcile.check_draft`, the read behind Add balance check:
 
 - **the check as it will be written** (`app.domain.check_scale`): `291.5` CHF is written `291.50` (BL-2002, S2000
-  RF2-5), so its tolerance is the written number's; typed decimals are kept, nothing is rounded;
-- **needs** is the check less the ledger, exact: the signed change the ledger needs to agree ("to agree, your ledger
-  needs +60.00 EUR" when it is 60.00 short, UX-D8), never read from the account's kind (MR14); a zero has no sign.
-
-**Not here yet: "agrees".** Beancount's verdict is its comparison `abs(ledger - check) > tolerance`, the
-`balance-check` concept, whose home in the main sidecar is the owner's choice (ADR-0024's amendment of 2026-12-14 left
-it out; BL-0602; `design/inbox/20270101-agrees-comparison-home.md`). TODO(BL-0602): the verdict, once decided.
+  RF2-5); typed decimals are kept, nothing is rounded;
+- **difference** is the written check less the ledger, exact, its sign the numbers' own (MR14: never read from the
+  account's kind); a zero has no sign. It is a plain difference, never a verdict: whether the check agrees is
+  Beancount's, told at the save (owner, 2027-01-02: "1: No verdict before Save",
+  `design/inbox/answered/20270101-agrees-comparison-home.md`), so a difference within the tolerance (0.004 against a
+  check written `6855.00`) is not "what the ledger needs".
 
 And two rules of what the dialog offers: **`offered`**, the commodities a check of the account is offered in (its own
 `open`'s, then those it holds by the day, then any typed: MR3-4, S2009 I1), and **`pending_lines`**, the pending (`!`)
@@ -37,11 +36,11 @@ MAX_PENDING: Final = 20
 
 @dataclass(frozen=True, slots=True)
 class Gap:
-    """A check of one commodity as it will be written (`written`, plain decimal text) and the change the ledger needs
-    to agree with it (`needs`, check less ledger, exact)."""
+    """A check of one commodity as it will be written (`written`, plain decimal text) and its difference from the
+    ledger (`difference`, check less ledger, exact)."""
 
     written: str
-    needs: Decimal
+    difference: Decimal
 
 
 def gap(ledger: Decimal, number: str, scale: int) -> Gap:
@@ -49,8 +48,8 @@ def gap(ledger: Decimal, number: str, scale: int) -> Gap:
     account's balance with its sub-accounts at the check, exact)."""
     written = at_scale(number, scale)
     exact = exact_context()
-    needs = exact.subtract(exact.create_decimal(written), ledger)  # exact: plain decimal text
-    return Gap(written, needs if needs != 0 else needs.copy_abs())
+    difference = exact.subtract(exact.create_decimal(written), ledger)  # exact: plain decimal text
+    return Gap(written, difference if difference != 0 else difference.copy_abs())
 
 
 def offered(declared: Iterable[str], held: Iterable[str], typed: Iterable[str]) -> tuple[str, ...]:

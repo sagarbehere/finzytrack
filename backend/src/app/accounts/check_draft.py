@@ -1,5 +1,5 @@
 """`reconcile.check_draft`: what Add balance check shows before anything is saved: the ledger's figure at the end of a
-day, a typed number as the save writes it and what the ledger needs to agree with it, the account's check before it,
+day, a typed number as the save writes it and its difference from the ledger, the account's check before it,
 the pending lines the figure counts, and whether Pad is offered (S2009; A-accounts UI2b: §2 "Add balance check…",
 MR3-4, MR3-5, MR3-6, MR2-13, UX-D7, UX-D8, JR2-J1; Finance meaning 8; BL-2002, BL-0646).
 
@@ -20,8 +20,8 @@ A query: it keeps no plan, takes no AI preview slot and writes nothing (INV-13).
      running sums, as `accounts.balances`' `units`: Beancount's figure for a check dated the next day); `0` for a
      commodity it holds none of then;
    - `scale`: the decimals a check of it is written with (`app.domain.check_scale`, Finance meaning 8; BL-2002);
-   - `typed`: for a typed amount, the check as the save writes it and what the ledger needs to agree with it, the
-     check less the ledger (`app.domain.agreement.gap`, UX-D8), exact;
+   - `typed`: for a typed amount, the check as the save writes it and its `difference` from the ledger, the check
+     less the ledger, exact (`app.domain.agreement.gap`): a plain difference, never a verdict;
    - `previous`: the account's own newest check in that commodity dated before the new check's date (the end of an
      earlier day), with Beancount's verdict, what the ledger needs to agree with it (the mirror's difference turned,
      None when it holds none) and the account its padding came from: the advice "This would hide a difference…" and
@@ -32,8 +32,13 @@ A query: it keeps no plan, takes no AI preview slot and writes nothing (INV-13).
    order, so the dialog never offers what the save refuses: `has_accounts_under_it` when a sub-account a pad could
    reach lies under the account (`CheckFacts.children`), then `pad_refusal`'s `holds_security` or `checks_security`.
 
-**Not answered yet: "agrees"** (TODO(BL-0602)): Beancount's comparison of a check not in the ledger is the owner's
-choice (`design/inbox/20270101-agrees-comparison-home.md`). **Stated limits.** The figures are the ledger as it
+**No "agrees"** (owner, 2027-01-02: "1: No verdict before Save";
+`design/inbox/answered/20270101-agrees-comparison-home.md`): the read says no verdict on a typed check; Beancount's
+comes at the save (`reconcile.propose_check`'s new errors, "Save anyway"), and ADR-0024 is unchanged. So
+`difference` is told as a difference between two figures, never as what the ledger needs: 0.004 off a check written
+`6855.00` is within Beancount's tolerance.
+
+**Stated limits.** The figures are the ledger as it
 stands: a pad already in the ledger that would fill the new check (Beancount's pad fills the next failing check) is
 not applied here; `reconcile.propose_check` names it as advice when the check is proposed ("An earlier pad … adds …").
 A check on a parent or a sub-account is not the `previous` of this account's check.
@@ -96,11 +101,12 @@ class CheckDraftInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class TypedCheck(BaseModel, frozen=True):
-    """A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and the change the ledger
-    needs to agree with it: the check less the ledger ("+60.00": the ledger is 60.00 short)."""
+    """A typed amount as the save writes it (at least its commodity's scale, nothing rounded) and its difference from
+    the ledger, the check less the ledger ("+60.00": the check is 60.00 above the ledger). A difference, not a
+    verdict: whether the check agrees is Beancount's, at the save."""
 
     written: Money
-    needs: Money
+    difference: Money
 
 
 class PreviousCheck(BaseModel, frozen=True):
@@ -236,7 +242,7 @@ def _turned(off_by: str) -> str:
 
 def _typed(ledger: Decimal, number: str, digits: int) -> TypedCheck:
     g = gap(ledger, number, digits)
-    return TypedCheck(written=g.written, needs=plain(g.needs))
+    return TypedCheck(written=g.written, difference=plain(g.difference))
 
 
 DRAFT = Op(
@@ -246,9 +252,10 @@ DRAFT = Op(
     scope="ledger",
     transport="post",
     summary=(
-        "What a balance check would say before it is recorded, per commodity: the account's balance at the end of a"
-        " day (sub-accounts and pending lines counted), a typed amount as written and the change the ledger needs to"
-        " agree, the previous check and the pending lines; and whether a pad is offered. Writes nothing."
+        "Before a balance check is recorded, per commodity: the account's balance at the end of a day (sub-accounts"
+        " and pending lines counted), a typed amount as it would be written and its difference from that balance (no"
+        " verdict: Beancount's comes when the check is proposed), the previous check and the pending lines; and"
+        " whether a pad is offered. Writes nothing."
     ),
     input=CheckDraftInput,
     output=CheckDraft,

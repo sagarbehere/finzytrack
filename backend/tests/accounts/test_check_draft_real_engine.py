@@ -7,8 +7,8 @@ then loads. Beancount's verdict on each (`accounts.get`'s `passes`, the mirror's
 states for the case (Finance meaning 8, written by hand beside each case), and every "Use it" check must pass: so the
 ledger's figure is Beancount's balance at the end of that day and the written scale is the save's. One small synthetic
 ledger (INV-23): a pending line, a sub-account under a parent, a number below the cent, a ledger that writes CHF whole
-(RF2-5's `291.5`), units of a fund, and a day before and after a posting. The read's own "agrees" waits for the owner
-(BL-0602); when it comes, it is compared here too.
+(RF2-5's `291.5`), units of a fund, and a day before and after a posting. The read computes no verdict of its
+own (owner, 2027-01-02: "1: No verdict before Save").
 """
 
 from __future__ import annotations
