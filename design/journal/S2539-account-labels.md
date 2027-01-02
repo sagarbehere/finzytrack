@@ -86,4 +86,16 @@ Options note: not needed: the first fix round.
 - **Changed:** `app.measures.ledger` (`own_alone`, `_names`), `MeasuredAccounts.display_names`, `app.domain.invisible` (moved), `scripts/concept_counters.py` (one more form). The engine, the mirror's DDL and the contracts are as at 27a28a70.
 - **For BB0's tree:** ask `own_alone(rows, parent)`, where `rows` gives each account the step chose the row it counts in (`_Rows.shown`). In the tree that is the nearest it may roll up to: a parent's node is a plain `Car` when a chosen account below it counts in it, and the row of its own postings beside it is always `itself(label)`. When no chosen account is below it there is no subtree to show: one row, `Car itself`, `match: exact`. Never by depth, nor by which rows have postings.
 - **Self-mutation (changed lines):** 10 (the three parts of who is `itself`, the text-only name, what shows nothing, the counter's two forms): 10 killed, 0 survived.
-- **Stated limit:** a plain name does not say that all below the account is in the figure (`not_under` may leave some out).
+- **Stated limit:** a plain name does not say that all below the account is in the figure (`not_under` may leave some out, and `where` picks postings and never changes a name).
+
+## Verifier, round 2
+- Round 2, head 3b73f376: PASS WITH FINDINGS, 0 High, 0 Medium, 3 Low; F1 to F5 closed. Attacks: a sweep of 5,953 rows against an oracle written from the brief, 0 wrong labels; its mutants, one survivor (V3). All Low, so no confirming round (IMP-0157); rows split by payee, tag or metadata keeping one name accepted.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | B.4 did not say that `where` never changes the name. It says so now, with both figures, and `test_a_filter_of_postings_changes_the_figure_and_never_the_name` pins it |
+| V2 | Low | c | The counter's docstring names what its `instr` form does not see and what it reports too; no wider pattern |
+| V3 | Low | c | A mutant lived for want of a parent between the two: `test_a_rolled_row_that_only_a_middle_account_counts_in_is_plain` kills it |
+
+## Retro
+- Build 120 min, fix 60 min, 2 verifier rounds, findings 0H/1M/7L. Cheaper gate: a sweep of every account filter with every `account_level` over amounts that are powers of two, so that each figure says which accounts are in it, would have found F1 before the hand-off. Process checks: privacy_scan 0 catch / 1 false positive (a version hash in a test), pyright 1 catch / 0 false positive

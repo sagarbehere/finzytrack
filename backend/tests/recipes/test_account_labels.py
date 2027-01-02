@@ -124,6 +124,26 @@ def test_a_rolled_row_that_one_account_below_counts_in_is_plain_in_every_month(t
     ]
 
 
+def test_a_rolled_row_that_only_a_middle_account_counts_in_is_plain(tmp_path: Path) -> None:
+    """Food, Food:Dining and Food:Dining:Out, the last one left out: Dining, itself a parent, counts in Food's row."""
+    out = txn("2026-05-01", ("Expenses:Food:Dining:Out", "5.00", "USD"), ("Assets:Cash", "-5.00", "USD"))
+    r = rig(tmp_path, Book(txns=(*BOOK, out)))
+    accounts = {**FOOD, "not_under": ["Expenses:Food:Dining:Out"]}
+    got = r.card(step(measure="flow", by=["account"], account_level=1, accounts=accounts, **YEAR))
+    assert table(got, "account_label", "currency", "flow") == [("Food", "USD", "20.00"), ("Food", "INR", "700.00")]
+    each = r.card(step(measure="flow", by=["account"], accounts=accounts, **YEAR))
+    assert {name for (name,) in table(each, "account_label")} == {"Food itself", "Food:Dining itself"}
+
+
+def test_a_filter_of_postings_changes_the_figure_and_never_the_name(tmp_path: Path) -> None:
+    """A stated limit (B-core B.4): `where` picks Food's 8.00 of 20.00, and the step still chose Dining too."""
+    r = rig(tmp_path, Book(opens={"Expenses:Food": {"group": "x"}}))
+    said = {"meta": {"group": "x"}}
+    for spec, name in (({"accounts": FOOD, "where": said}, "Food"), ({"accounts": said}, "Food itself")):
+        got = r.card(step(measure="flow", by=["account"], account_level=1, **spec, **YEAR))
+        assert table(got, *CALLED) == [("Expenses:Food", name, "USD", "8.00")]
+
+
 def test_an_account_below_that_was_never_posted_to_still_makes_it_plain(tmp_path: Path) -> None:
     r = rig(tmp_path, Book(txns=spent("Expenses:Car"), opened=["Expenses:Car:Fuel"]))
     car = {"accounts": {"under": ["Expenses:Car"]}}
