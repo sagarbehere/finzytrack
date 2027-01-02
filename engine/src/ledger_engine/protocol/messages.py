@@ -571,13 +571,105 @@ type PreviewStep = Literal["plan", "apply", "parse", "diff", "spans", "load", "e
 type PreviewStale = Literal["unpublished", "other_generation", "not_fresh"]
 
 
+class ImportAnchor(Message):
+    """The posting of a draft that is the statement line: `amount` as it is to be written, in the ledger's sign; `keys`
+    the elements of its `import-key` (ADR-0026), in the order they are written."""
+
+    account: str
+    amount: str
+    currency: str
+    keys: list[str] = Field(min_length=1)
+
+
+class ImportPosting(Message):
+    """Another posting of a draft. A null part says the draft is not complete: refused `draft_incomplete`."""
+
+    account: str | None
+    amount: str | None
+    currency: str | None
+
+
+class ImportDraft(Message):
+    """One transaction to add. It has no field for metadata: the engine writes `import-key`, and `txn-date` and `memo`
+    when they are given (`txn_date` only when it is not `date`)."""
+
+    date: str
+    txn_date: str | None
+    flag: Literal["*", "!"]
+    payee: str | None
+    narration: str
+    memo: str | None
+    tags: list[str]
+    links: list[str]
+    anchor: ImportAnchor
+    others: list[ImportPosting]
+
+
+class ImportCommitRequest(Message):
+    """`import.commit`'s request (S1538; `ledger.core.import_commit` states what it refuses): one transaction per
+    draft, all in one plan. No count of drafts (the owner, A-import T6)."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+        frozen=True,
+        json_schema_extra={
+            "examples": [
+                {
+                    "drafts": [
+                        {
+                            "date": "2026-11-03",
+                            "txn_date": "2026-11-01",
+                            "flag": "*",
+                            "payee": "SWIGGY",
+                            "narration": "dinner",
+                            "memo": "UPI/SWIGGY/8841",
+                            "tags": ["food"],
+                            "links": [],
+                            "anchor": {
+                                "account": "Assets:Bank:Checking",
+                                "amount": "-450.00",
+                                "currency": "INR",
+                                "keys": ["v1:h:0123456789abcdef", "v1:upi:8841"],
+                            },
+                            "others": [{"account": "Expenses:Food", "amount": "450.00", "currency": "INR"}],
+                        }
+                    ]
+                }
+            ]
+        },
+    )
+    drafts: list[ImportDraft] = Field(min_length=1)
+
+
+MUTATOR_REQUESTS: Final[dict[str, type[Message]]] = {"import.commit": ImportCommitRequest}
+"""The mutators whose request has its model here; `PreviewParams`' schema names it, and `protocol.preview` reads the
+request by it. The others' are still their producers' own (BL-1173)."""
+
+
 class PreviewParams(Message):
     """`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation
     numbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the
     write-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache
     folder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`
     and `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a
-    mutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered)."""
+    mutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered). A mutator of
+    `MUTATOR_REQUESTS` takes its model and nothing else (`protocol.invalid_params`)."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+        frozen=True,
+        json_schema_extra={
+            "allOf": [
+                {
+                    "if": {"properties": {"mutator": {"const": mutator}}},
+                    "then": {"properties": {"request": {"$ref": f"#/$defs/{model.__name__}"}}},
+                }
+                for mutator, model in MUTATOR_REQUESTS.items()
+            ]
+        },
+    )
 
     root: AbsPath
     app_local_data: AbsPath

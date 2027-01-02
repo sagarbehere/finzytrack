@@ -17,6 +17,7 @@ from pydantic.json_schema import models_json_schema
 from ledger_engine.protocol.messages import (
     JOB_MESSAGES,
     MAX_LINE_BYTES,
+    MUTATOR_REQUESTS,
     OPS,
     PROTOCOL_VERSION,
     REPLY_MODELS,
@@ -42,6 +43,7 @@ DESCRIPTION = (
 
 def build() -> dict[str, Any]:
     models: list[type[BaseModel]] = [*REQUEST_MODELS.values(), *REPLY_MODELS.values(), Refusal, *JOB_MESSAGES]
+    models += MUTATOR_REQUESTS.values()
     _, top = models_json_schema([(m, "validation") for m in models], ref_template="#/$defs/{model}")
     defs: dict[str, Any] = dict(top["$defs"])
     defs["Request"] = {

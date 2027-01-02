@@ -452,10 +452,10 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** POST /api/import/commit
 - **Edits:** insert
 - **Files:** the routed insert file(s)
-- **Intended change:** one transaction per committed draft, built by the domain builders: the anchor posting carries `import-key`; nothing from client-supplied metadata; duplicates (re-matched at commit) are skipped and reported
+- **Intended change:** one transaction per committed draft, all in one plan, built by the engine's one transaction builder (`ledger_engine.ledger.core.txn_build`): the anchor posting first, carrying `import-key`; no field of the request takes metadata. Built (S1538, the producer `ledger_engine.ledger.core.import_commit`; not promoted). Re-matching at commit, and what is left out and reported, are `import.propose_commit`'s (A-import I8)
 - **Metadata written:** import-key; txn-date; memo
-- **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of the anchor account ("Register anyway"); ValidationError on a draft dated outside the anchor account's `open` and `close`
-- **Refused when:** identity: a draft whose import-key element is already in the ledger, unless the user forced it (`~dup<n>`) (INV-14); user-choice: an open slot left empty (the draft is not complete)
+- **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of the anchor account ("Register anyway"); ValidationError on a draft dated outside the anchor account's `open` and `close`; ValidationError on a draft that does not balance
+- **Refused when:** identity: a draft whose line's own import-key element (`ofx`, `email`, `emailh`, `h`) is already in the ledger on its anchor account, or in an earlier draft of the request on that account, unless the user forced it (`~dup<n>`) (INV-14); a shared plain bank reference is no identity (ADR-0026, 2026-12-17); identity: a `~dup<n>` already taken on that account; user-choice: an open slot left empty (the draft is not complete)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)
 - **Status:** decided
 - **Milestone:** M6

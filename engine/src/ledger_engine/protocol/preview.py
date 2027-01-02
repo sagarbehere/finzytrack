@@ -19,15 +19,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Final, Protocol
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import effect
+from ledger_engine.ledger.core import effect, import_commit
 from ledger_engine.protocol.messages import (
     AnyPreviewEntry,
+    ImportCommitRequest,
     Message,
     PreviewBalance,
     PreviewChangedEntry,
@@ -225,11 +226,53 @@ def result_of(a: preview.Answer) -> PreviewResult:
     )
 
 
+def import_request(r: ImportCommitRequest) -> import_commit.Request:
+    """The wire's model as the core's plain value (the core imports no pydantic), field by field."""
+    return import_commit.Request(
+        tuple(
+            import_commit.Draft(
+                date=d.date,
+                txn_date=d.txn_date,
+                flag=d.flag,
+                payee=d.payee,
+                narration=d.narration,
+                memo=d.memo,
+                tags=tuple(d.tags),
+                links=tuple(d.links),
+                anchor=import_commit.Anchor(
+                    account=d.anchor.account,
+                    amount=d.anchor.amount,
+                    currency=d.anchor.currency,
+                    keys=tuple(d.anchor.keys),
+                ),
+                others=tuple(
+                    import_commit.Other(account=o.account, amount=o.amount, currency=o.currency) for o in d.others
+                ),
+            )
+            for d in r.drafts
+        )
+    )
+
+
+def request_of(params: PreviewParams) -> preview.Request:
+    """The mutator's request: read by its model when it has one (`messages.MUTATOR_REQUESTS`), else as sent. A request
+    its model refuses is the sidecar's fault, `protocol.invalid_params`; the message names fields, never
+    their values."""
+    if params.mutator != import_commit.MUTATOR:
+        return params.request
+    try:
+        return import_request(ImportCommitRequest.model_validate(params.request))
+    except ValidationError as e:
+        where = "; ".join(f"params.request.{'.'.join(map(str, x['loc']))}: {x['type']}" for x in e.errors()[:5])
+        raise BadParamsError(where) from e
+
+
 def run(params: Message, ctx: PreviewJob) -> Message:
     assert isinstance(params, PreviewParams)  # noqa: S101 (the handler's own params model)
     if params.workspace_key in (".", ".."):
         msg = "params.workspace_key: not a folder name"
         raise BadParamsError(msg)
+    request = request_of(params)
     fs = for_this_os()
     where = preview.Where(
         app_cache=app_cache_of(ctx),
@@ -238,7 +281,7 @@ def run(params: Message, ctx: PreviewJob) -> Message:
         lineage=params.lineage,
         engine_build=engine_build(),
     )
-    a = preview.run(preview.Ports(fs=fs), params.root, params.generation, params.mutator, params.request, where, ctx)
+    a = preview.run(preview.Ports(fs=fs), params.root, params.generation, params.mutator, request, where, ctx)
     out = result_of(a)
     inputs = {
         "files": len(out.files),

@@ -115,6 +115,9 @@ class Reason(StrEnum):
         "target_not_editable"  # the entry is not one a producer edits (a plugin's, a shape it does not splice)
     )
     NOTHING_TO_CHANGE = "nothing_to_change"  # the entries already are as asked
+    DRAFT_INCOMPLETE = "draft_incomplete"  # import.commit: a draft without every other posting's parts (S1538)
+    KEY_IN_LEDGER = "import_key_in_ledger"  # import.commit: the line's own key is on its account already (INV-14)
+    KEY_TWICE = "import_key_twice"  # import.commit: two drafts of one request with one such key on one account
     TARGETS_UNREAD = "targets_unread"  # the published generation's rows that locate the targets could not be read
 
 

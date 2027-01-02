@@ -1275,6 +1275,232 @@
       "title": "IdentifyResult",
       "type": "object"
     },
+    "ImportAnchor": {
+      "additionalProperties": false,
+      "description": "The posting of a draft that is the statement line: `amount` as it is to be written, in the ledger's sign; `keys`\nthe elements of its `import-key` (ADR-0026), in the order they are written.",
+      "properties": {
+        "account": {
+          "title": "Account",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Keys",
+          "type": "array"
+        }
+      },
+      "required": [
+        "account",
+        "amount",
+        "currency",
+        "keys"
+      ],
+      "title": "ImportAnchor",
+      "type": "object"
+    },
+    "ImportCommitRequest": {
+      "additionalProperties": false,
+      "description": "`import.commit`'s request (S1538; `ledger.core.import_commit` states what it refuses): one transaction per\ndraft, all in one plan. No count of drafts (the owner, A-import T6).",
+      "examples": [
+        {
+          "drafts": [
+            {
+              "anchor": {
+                "account": "Assets:Bank:Checking",
+                "amount": "-450.00",
+                "currency": "INR",
+                "keys": [
+                  "v1:h:0123456789abcdef",
+                  "v1:upi:8841"
+                ]
+              },
+              "date": "2026-11-03",
+              "flag": "*",
+              "links": [],
+              "memo": "UPI/SWIGGY/8841",
+              "narration": "dinner",
+              "others": [
+                {
+                  "account": "Expenses:Food",
+                  "amount": "450.00",
+                  "currency": "INR"
+                }
+              ],
+              "payee": "SWIGGY",
+              "tags": [
+                "food"
+              ],
+              "txn_date": "2026-11-01"
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "drafts": {
+          "items": {
+            "$ref": "#/$defs/ImportDraft"
+          },
+          "minItems": 1,
+          "title": "Drafts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "drafts"
+      ],
+      "title": "ImportCommitRequest",
+      "type": "object"
+    },
+    "ImportDraft": {
+      "additionalProperties": false,
+      "description": "One transaction to add. It has no field for metadata: the engine writes `import-key`, and `txn-date` and `memo`\nwhen they are given (`txn_date` only when it is not `date`).",
+      "properties": {
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "txn_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Txn Date"
+        },
+        "flag": {
+          "enum": [
+            "*",
+            "!"
+          ],
+          "title": "Flag",
+          "type": "string"
+        },
+        "payee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Payee"
+        },
+        "narration": {
+          "title": "Narration",
+          "type": "string"
+        },
+        "memo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memo"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "anchor": {
+          "$ref": "#/$defs/ImportAnchor"
+        },
+        "others": {
+          "items": {
+            "$ref": "#/$defs/ImportPosting"
+          },
+          "title": "Others",
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "txn_date",
+        "flag",
+        "payee",
+        "narration",
+        "memo",
+        "tags",
+        "links",
+        "anchor",
+        "others"
+      ],
+      "title": "ImportDraft",
+      "type": "object"
+    },
+    "ImportPosting": {
+      "additionalProperties": false,
+      "description": "Another posting of a draft. A null part says the draft is not complete: refused `draft_incomplete`.",
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Currency"
+        }
+      },
+      "required": [
+        "account",
+        "amount",
+        "currency"
+      ],
+      "title": "ImportPosting",
+      "type": "object"
+    },
     "InspectedFile": {
       "additionalProperties": false,
       "description": "What stands at one file of a stopped journal now, and its kept copies (§11: Show both, Show it).\n`backup`: the path of a replaced file's backup when it is there and holds its old version, else null\n(`recover_all.Inspected`; S0090).",
@@ -2799,7 +3025,25 @@
     },
     "PreviewParams": {
       "additionalProperties": false,
-      "description": "`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation\nnumbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the\nwrite-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache\nfolder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`\nand `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a\nmutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered).",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mutator": {
+                "const": "import.commit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "request": {
+                "$ref": "#/$defs/ImportCommitRequest"
+              }
+            }
+          }
+        }
+      ],
+      "description": "`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation\nnumbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the\nwrite-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache\nfolder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`\nand `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a\nmutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered). A mutator of\n`MUTATOR_REQUESTS` takes its model and nothing else (`protocol.invalid_params`).",
       "properties": {
         "root": {
           "minLength": 1,

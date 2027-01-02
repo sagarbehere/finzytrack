@@ -5,7 +5,8 @@ test producer to every real one).
 One Hypothesis test runs over every producer registered in `ledger_engine.ledger.preview.PRODUCERS`, each with its own
 generator of requests (`GENERATORS`); a registered producer with no generator fails, so each new producer adds its
 generator in its own slice (lane/accounts' `account.edit` added its own when it merged `next`, BL-0620; S2000's
-`balance.add` its own; S2006's `balance.edit` and `balance.delete` theirs, each on a check `balance.add` saved first).
+`balance.add` its own; S2006's `balance.edit` and `balance.delete` theirs, each on a check `balance.add` saved first;
+S1538's `import.commit` its own).
 
 **The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
 test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
@@ -60,6 +61,7 @@ from ledger_engine.ledger.core import (
     balance_add,
     balance_edit,
     entry_keys,
+    import_commit,
     text_rules,
     txn_add,
     txn_batch,
@@ -591,6 +593,31 @@ def gen_balance_delete(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Ma
     return balance_edit.produce_delete(se.Snapshot(files), request, w.root), "replace"
 
 
+def gen_import(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """An import of one to four drafts (S1538), each on a drawn account and so perhaps in another file; the drafts'
+    keys are all their own. Its transactions for one file go to one place: one inserted run per file."""
+
+    def one(i: int) -> import_commit.Draft:
+        date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 400)))
+        first, second = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+        reference = draw(st.sampled_from([(), ("v1:upi:77",)]))
+        return import_commit.Draft(
+            date=date.isoformat(),
+            txn_date=draw(st.sampled_from([None, "2023-12-31"])),
+            flag=draw(st.sampled_from(["*", "!"])),
+            payee=draw(st.one_of(st.none(), st.sampled_from(PAYEES))),
+            narration=f"line {i}",
+            memo=draw(st.sampled_from([None, 'raw "text" \\ é'])),
+            tags=tuple(sorted(draw(st.sets(st.sampled_from(TAGS), max_size=2)))),
+            links=tuple(sorted(draw(st.sets(st.sampled_from(LINKS), max_size=1)))),
+            anchor=import_commit.Anchor(first, draw(st.sampled_from(NUMBERS)), "USD", (f"v1:ofx:F{i}", *reference)),
+            others=(import_commit.Other(second, draw(st.sampled_from(NUMBERS)), "USD"),),
+        )
+
+    drafts = tuple(one(i) for i in range(draw(st.integers(1, 4))))
+    return import_commit.produce(se.Snapshot(files), import_commit.Request(drafts), w.root), "inserts"
+
+
 GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
     txn_add.MUTATOR: gen_add,
     undo.MUTATOR: gen_undo,
@@ -599,6 +626,7 @@ GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] =
     balance_add.MUTATOR: gen_balance,
     balance_edit.EDIT: gen_balance_edit,
     balance_edit.DELETE: gen_balance_delete,
+    import_commit.MUTATOR: gen_import,
 }
 
 
@@ -631,7 +659,8 @@ def content_ranges(w: World, name: str) -> list[tuple[int, int]]:
 def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes], most: int = 1) -> None:
     """Each changed file is its old text with one inserted run, at a point inside no entry's text; at most `most`
     files change: one for a producer that routes one insert point (`txn.add`, a check with no pad), two for
-    `balance.add`'s pad and checks, each routed on its own (kind `inserts`; S2000 round 1, Q2)."""
+    `balance.add`'s pad and checks and `import.commit`'s drafts, each routed on its own (kind `inserts`; S2000 round 1,
+    Q2; S1538)."""
     changed = [p for p in new if new[p] != old[p]]
     assert 1 <= len(changed) <= most, changed
     for path in changed:

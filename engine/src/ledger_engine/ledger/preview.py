@@ -23,7 +23,8 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
 3. **the plan**: the producer registered for `mutator` (`PRODUCERS`; ADR-0009: every mutator is an edit producer)
    turns `request` into an edit plan and its intended change; an unknown mutator, a producer's refusal or a fault
    in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; S0262: `data.undo`; S0326:
-   `account.edit`; S0330: `txn.batch`; S2000: `balance.add`; the contract's tests register a test-only one). A
+   `account.edit`; S0330: `txn.batch`; S2000: `balance.add`; S1538: `import.commit`, whose
+   request comes typed: `Typed`; the contract's tests register a test-only one). A
    producer that names its targets by reference (`Resolving`: `txn.batch`, BL-0059) also gets a `targets.Lookup`
    that reads, on demand, the transactions those references name from this same generation by its name
    (`mirror.publish.read_targets`; None when they cannot be read, which the producer refuses);
@@ -65,6 +66,7 @@ from ledger_engine.ledger.core import (
     balance_edit,
     effect,
     entry_keys,
+    import_commit,
     txn_add,
     txn_batch,
     undo,
@@ -94,7 +96,18 @@ class Resolving:
     produce: Callable[[se.Snapshot, Mapping[str, object], str, bk.Lookup], sd.Produced | se.Refusal]
 
 
-PRODUCERS: Final[dict[str, Producer | Resolving]] = {
+@dataclass(frozen=True, slots=True)
+class Typed:
+    """An edit producer of a typed request (`import.commit`, S1538; BL-1173 makes every one so): the protocol turned the
+    wire's model into it, so its shape is checked once, there. Any other request refuses the plan `bad_request`."""
+
+    produce: Callable[[se.Snapshot, import_commit.Request, str], sd.Produced | se.Refusal]
+
+
+type AnyProducer = Producer | Resolving | Typed
+type Request = Mapping[str, object] | import_commit.Request
+
+PRODUCERS: Final[dict[str, AnyProducer]] = {
     txn_add.MUTATOR: txn_add.produce,
     undo.MUTATOR: undo.produce,
     txn_batch.MUTATOR: Resolving(txn_batch.produce),
@@ -102,10 +115,11 @@ PRODUCERS: Final[dict[str, Producer | Resolving]] = {
     balance_add.MUTATOR: balance_add.produce,
     balance_edit.EDIT: balance_edit.produce_edit,
     balance_edit.DELETE: balance_edit.produce_delete,
+    import_commit.MUTATOR: Typed(import_commit.produce),
 }
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
 slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`; S0330: `txn.batch`; S0326: `account.edit`;
-S2000: `balance.add`; S2006: `balance.edit`, `balance.delete`)."""
+S2000: `balance.add`; S2006: `balance.edit`, `balance.delete`; S1538: `import.commit`)."""
 
 
 class Job(Protocol):
@@ -193,19 +207,25 @@ def _snapshot(ports: Ports, stamp: Fingerprint) -> se.Snapshot | None:
     return se.Snapshot({p: files[p] for p in names})
 
 
+def _produced(
+    producer: AnyProducer, snapshot: se.Snapshot, request: Request, root: str, lookup: bk.Lookup
+) -> sd.Produced | se.Refusal:
+    if isinstance(producer, Typed) != isinstance(request, import_commit.Request):
+        return se.Refusal(se.Reason.BAD_REQUEST, None, "the request is another mutator's")
+    if isinstance(request, import_commit.Request):
+        assert isinstance(producer, Typed)  # noqa: S101 (just compared)
+        return producer.produce(snapshot, request, root)
+    if isinstance(producer, Resolving):
+        return producer.produce(snapshot, request, root, lookup)
+    assert not isinstance(producer, Typed)  # noqa: S101 (just compared)
+    return producer(snapshot, request, root)
+
+
 def _plan(
-    producer: Producer | Resolving,
-    snapshot: se.Snapshot,
-    request: Mapping[str, object],
-    root: str,
-    lookup: bk.Lookup,
+    producer: AnyProducer, snapshot: se.Snapshot, request: Request, root: str, lookup: bk.Lookup
 ) -> sd.Produced | contract.Refused:
     try:
-        made = (
-            producer.produce(snapshot, request, root, lookup)
-            if isinstance(producer, Resolving)
-            else producer(snapshot, request, root)
-        )
+        made = _produced(producer, snapshot, request, root, lookup)
     except Exception as e:  # noqa: BLE001 (INV-22: a producer that fails refuses the plan; nothing was written)
         return contract.Refused("plan", "fault", None, type(e).__name__)
     if isinstance(made, se.Refusal):
@@ -218,10 +238,10 @@ def run(
     root: str,
     generation: int,
     mutator: str,
-    request: Mapping[str, object],
+    request: Request,
     where: Where,
     job: Job,
-    producers: Mapping[str, Producer | Resolving] = PRODUCERS,
+    producers: Mapping[str, AnyProducer] = PRODUCERS,
 ) -> Answer:
     """The module's docstring: steps 0 to 5. It writes nothing."""
     if publishing.unfinished(ports.fs, where):  # step 0
