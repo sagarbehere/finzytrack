@@ -120,6 +120,7 @@ from app.changes import operations as changes
 from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.importing import rule_operations as import_rules
 from app.investments import layouts
 from app.investments import operations as investments
 from app.mcp import guide
@@ -274,6 +275,7 @@ REGISTRY = Registry(
     + propose.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
+    + import_rules.OPERATIONS
     + secrets_ops.OPERATIONS
     + ai_ops.OPERATIONS
     + metadata.OPERATIONS

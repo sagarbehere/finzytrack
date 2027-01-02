@@ -104,6 +104,7 @@ __all__ = [
     "folded_line",
     "for_statement",
     "read_rule",
+    "shown",
 ]
 
 
@@ -316,8 +317,9 @@ def _refuse_unwritable(data: Mapping[str, object]) -> None:
             raise _Invalid(f"{key}.{sub}", _NOT_TEXT)
 
 
-def _shown(key: object) -> str:
-    """A key of the file as a warning tells it: a `?` for each half of a character, which no answer can hold."""
+def shown(key: object) -> str:
+    """A key of the file, or a file's name, as it is told: a `?` for each half of a character, which
+    no answer can hold."""
     return str(key).encode("utf-8", "replace").decode("utf-8")
 
 
@@ -336,7 +338,7 @@ def _writable(value: object) -> bool:
 def _read(data: Mapping[str, object]) -> RuleRead:
     _refuse_unwritable(data)
     warnings = [
-        RuleWarning(_shown(k), f"The key '{_shown(k)}' is not a rule key, so it is not read.")
+        RuleWarning(shown(k), f"The key '{shown(k)}' is not a rule key, so it is not read.")
         for k in data
         if k not in _KEYS
     ]
@@ -417,7 +419,7 @@ def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarni
         raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
     keys = cast("Mapping[object, object]", raw)
     warnings.extend(
-        RuleWarning(f"match.{_shown(k)}", f"The key '{_shown(k)}' is not a match key, so it is not read.")
+        RuleWarning(f"match.{shown(k)}", f"The key '{shown(k)}' is not a match key, so it is not read.")
         for k in keys
         if k not in _MATCH_KEYS
     )
@@ -451,7 +453,7 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         raise _Invalid("columns", "The rule needs its columns: at least the date and the amount.")
     cols = cast("Mapping[object, object]", raw)  # a YAML mapping: its keys are not known to be text
     warnings.extend(
-        RuleWarning(f"columns.{_shown(k)}", f"The column '{_shown(k)}' is not a rule column, so it is not read.")
+        RuleWarning(f"columns.{shown(k)}", f"The column '{shown(k)}' is not a rule column, so it is not read.")
         for k in cols
         if k not in _COLUMN_KEYS
     )

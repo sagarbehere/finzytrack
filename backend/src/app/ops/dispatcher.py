@@ -282,6 +282,10 @@ class Dispatcher:
             self.host,
             stopped=partial(self._stopped, admitted),
             client_left=left if op.stops_when_left and op.kind == "query" else None,
+            # S1537: noted here, on the event loop, so the order is the one the calls were taken in
+            called_again=(
+                admitted.newest.note((op.name, *caller.identity())) if op.newest_only and admitted is not None else None
+            ),
             ai_provider=self.host.ai_provider,
         )
         if op.joined and admitted is not None:

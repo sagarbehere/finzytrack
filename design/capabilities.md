@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 17, cut 32, deferred 26, partial 65, planned 232; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 17, cut 32, deferred 26, partial 66, planned 231; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -126,7 +126,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-XLS | XLS/XLSX import with a rule (sheet by index or name) | change | partial | L-A | yes | none |
 | CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | partial | L-A | yes | config |
 | CAP-IMP-RULE-EDITOR | Settings → Import Rules: list per type (valid and invalid with reason), YAML editor, New from… | change | planned | L-A | yes | config |
-| CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | planned | L-A | yes | none |
+| CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | partial | L-A | yes | none |
 | CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, no Reload, fetch with… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-RULES | Email rule files: `imap_server` with `${ENV}` expansion, `bank_emails`, `body_keyword`… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-AI | AI parsing mode for email bodies | change | planned | L-A | yes | none |

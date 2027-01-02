@@ -36,6 +36,8 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   S1057, BL-1043) on any kind but a stage, or on an app-scope stage (the change log is a workspace's);
 - `stops_when_left` (S2517) on any kind but a query, or on a joined operation (its run is every caller's): a write that
   started runs to its end whether or not its client left;
+- `newest_only` (S1537) on anything but a workspace's query that declares `stops_when_left` and is not joined: only a
+  long read of one caller may be ended by that caller's next one;
 - an `agent_heap_group` (S2520) that is no lower-case word, on an operation that states no `agents_at_once`, or whose
   operations state different ones (the group has one count, so one bound);
 - an output, or the details of a code it may answer, written in a form the window-only rule cannot answer for, a mark
@@ -181,6 +183,8 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a query stops when its client leaves (a write that started runs to its end; S2517)"
     if op.stops_when_left and op.joined:
         yield "a joined operation's run is every caller's: it does not stop when one of them leaves (S2517)"
+    if op.newest_only and (not op.stops_when_left or op.scope == "app"):  # the two rules above hold for it then
+        yield "only a workspace's query that stops when its client leaves runs a caller's newest call alone (S1537)"
     if op.joined:
         if op.input.model_fields:
             yield "a joined operation takes no input (every caller asks the same question)"

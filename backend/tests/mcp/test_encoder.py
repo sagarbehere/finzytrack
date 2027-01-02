@@ -194,6 +194,9 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "reconcile_propose_check_edit",  # S2006: the same Proposal
         "reconcile_propose_check_delete",
         "import_parse_file",  # S1500
+        "import_rules_list",  # S1537: live in `test_rule_operations.py`, with the two below
+        "import_rules_get",
+        "import_rules_try",
         "import_stage_rows",  # S1518
         "import_add_blank",  # S1526
         "import_drafts_list",
@@ -206,7 +209,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 48 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 51 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -952,8 +955,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
     # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
-    # S3003: investments_layouts
-    assert len(listed.tools) == 48
+    # S3003: investments_layouts; S1537: import_rules_list, _get, _try
+    assert len(listed.tools) == 51
 
 
 def test_tool_results_are_mcp_models() -> None:

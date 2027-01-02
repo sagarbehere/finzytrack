@@ -565,7 +565,6 @@ def test_a_stop_while_the_rows_are_read_applies_nothing(
         return later()
 
     rig.rule("bank.yaml", CSV_RULE)
-    monkeypatch.setattr(statement_files, "STOP_EVERY", 1)
     monkeypatch.setattr(statement_files, "read_rows", stopping)
     out = parse(rig, write(tmp_path, CSV))
     assert code(out)[0] in {"MIRROR_UNAVAILABLE", "WORKSPACE_NOT_OPEN"}
@@ -655,12 +654,11 @@ def test_v7_the_currency_read_is_the_one_the_minor_unit_check_reads(
 def test_a_stop_while_the_rows_are_read_answers_busy(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifier F5: the reader's own stop check (every `STOP_EVERY` rows) answers `MIRROR_UNAVAILABLE {busy}` and
+    """Verifier F5: the reader's own stop check (at each row) answers `MIRROR_UNAVAILABLE {busy}` and
     stages nothing, the workspace still open."""
     from app.importing import operations
 
     real = operations.outcomes
-    monkeypatch.setattr(statement_files, "STOP_EVERY", 1)
 
     def stopping(file: BinaryIO, kind: FileKind, rule: TabularRule, _stopped: Callable[[], bool]) -> Any:
         return real(file, kind, rule, lambda: True)

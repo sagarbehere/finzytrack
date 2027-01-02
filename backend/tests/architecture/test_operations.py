@@ -143,6 +143,9 @@ OPERATIONS = [
     "import.drafts.totals",  # S1517
     "import.drafts.update",  # S1516
     "import.parse_file",
+    "import.rules.get",  # S1537
+    "import.rules.list",  # S1537
+    "import.rules.try",  # S1537
     "import.sessions.discard",
     "import.sessions.get",
     "import.sessions.list",
@@ -231,6 +234,9 @@ def test_the_lists_are_the_registrys() -> None:
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
         "import.parse_file",
+        "import.rules.get",  # S1537
+        "import.rules.list",  # S1537
+        "import.rules.try",  # S1537
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -325,6 +331,9 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
         "import.parse_file",
+        "import.rules.get",  # S1537
+        "import.rules.list",  # S1537
+        "import.rules.try",  # S1537
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",

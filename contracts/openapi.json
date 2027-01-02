@@ -12470,6 +12470,38 @@
         "title": "Envelope[RowsStaged]",
         "type": "object"
       },
+      "Envelope_RuleList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuleList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[RuleList]",
+        "type": "object"
+      },
+      "Envelope_RuleText_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RuleText"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[RuleText]",
+        "type": "object"
+      },
       "Envelope_RunOutput_": {
         "properties": {
           "data": {
@@ -12660,6 +12692,22 @@
           "meta"
         ],
         "title": "Envelope[TransactionTotals]",
+        "type": "object"
+      },
+      "Envelope_Tried_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Tried"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Tried]",
         "type": "object"
       },
       "Envelope_UndoProposal_": {
@@ -12862,6 +12910,8 @@
                 "RULE_INVALID": "#/components/schemas/RuleInvalidError",
                 "RULE_NONE_FITS": "#/components/schemas/RuleNoneFitsError",
                 "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
+                "RULE_TRY_CHANGED": "#/components/schemas/RuleTryChangedError",
+                "RULE_TRY_REPLACED": "#/components/schemas/RuleTryReplacedError",
                 "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "RUN_BUSY": "#/components/schemas/RunBusyError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
@@ -13186,6 +13236,12 @@
               },
               {
                 "$ref": "#/components/schemas/RuleInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleTryReplacedError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleTryChangedError"
               },
               {
                 "$ref": "#/components/schemas/ColumnsNotConfirmedError"
@@ -20268,6 +20324,58 @@
         "title": "Page[TransactionBlock]",
         "type": "object"
       },
+      "Page_TriedLine_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TriedLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[TriedLine]",
+        "type": "object"
+      },
       "ParseFile": {
         "additionalProperties": false,
         "properties": {
@@ -24629,16 +24737,149 @@
         "title": "RowsStaged",
         "type": "object"
       },
+      "RuleAccount": {
+        "description": "The account a rule names (its `default_account`), and what the ledger says of it.",
+        "properties": {
+          "closed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed On"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "state": {
+            "description": "closed: the ledger closes it, on closed_on; unknown: the ledger has no such account. The rule reads files all the same; an import then needs another account, unless every line is from before the closing.",
+            "enum": [
+              "open",
+              "closed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "closed_on"
+        ],
+        "title": "RuleAccount",
+        "type": "object"
+      },
+      "RuleInfo": {
+        "description": "A rule file for CSV, XLS and XLSX statements.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the rule names none, or cannot be used."
+          },
+          "column_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the rule does not say how many columns the bank's file has: it then reads no line.",
+            "title": "Column Count"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "file": {
+            "title": "File",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the file gives no name.",
+            "title": "Name"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleProblem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that can be used."
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RuleWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "name",
+          "problem",
+          "warnings",
+          "account",
+          "currency",
+          "column_count"
+        ],
+        "title": "RuleInfo",
+        "type": "object"
+      },
       "RuleInvalidDetails": {
-        "description": "The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).",
+        "description": "The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509). Of a rule given\nas a text (S1537), `rule` is null when the text gives no name, and `key` is `rule_text` when it is no rule at\nall.",
         "properties": {
           "key": {
             "title": "Key",
             "type": "string"
           },
           "rule": {
-            "title": "Rule",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
           },
           "why": {
             "title": "Why",
@@ -24725,6 +24966,23 @@
           "outcome"
         ],
         "title": "RuleInvalidError",
+        "type": "object"
+      },
+      "RuleList": {
+        "description": "The rules that can be used, then those that cannot; each by file name.",
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleInfo"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RuleList",
         "type": "object"
       },
       "RuleNoneFitsDetails": {
@@ -24823,6 +25081,33 @@
         "title": "RuleNoneFitsError",
         "type": "object"
       },
+      "RuleProblem": {
+        "description": "Why the rule cannot be used.",
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key at fault; null when the file holds no rule or cannot be read.",
+            "title": "Key"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "message"
+        ],
+        "title": "RuleProblem",
+        "type": "object"
+      },
       "RuleSeveralFitDetails": {
         "description": "More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).",
         "properties": {
@@ -24914,6 +25199,175 @@
         "title": "RuleSeveralFitError",
         "type": "object"
       },
+      "RuleText": {
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/RuleInfo"
+          },
+          "text": {
+            "description": "The rule as it is written (YAML), its comments included.",
+            "title": "Text",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "rule",
+          "text"
+        ],
+        "title": "RuleText",
+        "type": "object"
+      },
+      "RuleTryChangedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_TRY_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleTryChangedError",
+        "type": "object"
+      },
+      "RuleTryReplacedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_TRY_REPLACED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleTryReplacedError",
+        "type": "object"
+      },
       "RuleUnknownDetails": {
         "description": "No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509).",
         "properties": {
@@ -25000,6 +25454,27 @@
           "outcome"
         ],
         "title": "RuleUnknownError",
+        "type": "object"
+      },
+      "RuleWarning": {
+        "description": "Something in the rule that is not read, such as a misspelt key.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "message"
+        ],
+        "title": "RuleWarning",
         "type": "object"
       },
       "RunBusyError": {
@@ -30290,6 +30765,259 @@
         "title": "TransactionTotals",
         "type": "object"
       },
+      "Tried": {
+        "properties": {
+          "buckets": {
+            "$ref": "#/components/schemas/TriedBuckets"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The currency the amounts are read in: the rule's, else the only one its account is open in. Null when neither says: how many decimals an amount may have is then not checked. An import also checks that your ledger takes it.",
+            "title": "Currency"
+          },
+          "file": {
+            "description": "The file's name.",
+            "title": "File",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "kind": {
+            "enum": [
+              "csv",
+              "xlsx",
+              "xls"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "$ref": "#/components/schemas/Page_TriedLine_"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RuleInfo"
+          }
+        },
+        "required": [
+          "file",
+          "kind",
+          "rule",
+          "currency",
+          "buckets",
+          "lines"
+        ],
+        "title": "Tried",
+        "type": "object"
+      },
+      "TriedBuckets": {
+        "description": "Every row of the file in one bucket (INV-14), counted and listed as an import's source has them: `rows` is\n`lines` and every row `counts` counts; each list has at most 1,000 entries, and `unlisted` the rows past them.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/BucketCounts"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "not_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/NotTransactionRow"
+            },
+            "title": "Not Transactions",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/TriedRejectedRow"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "unlisted": {
+            "$ref": "#/components/schemas/Unlisted"
+          }
+        },
+        "required": [
+          "rows",
+          "lines",
+          "not_transactions",
+          "rejected",
+          "counts",
+          "unlisted"
+        ],
+        "title": "TriedBuckets",
+        "type": "object"
+      },
+      "TriedLine": {
+        "description": "A line as the rule reads it. It is in no import, so it has no id and nothing to decide.",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/AnchorPosting",
+            "description": "The account's side: plus is money into the account."
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "memo": {
+            "title": "Memo",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "date",
+          "payee",
+          "narration",
+          "memo",
+          "anchor"
+        ],
+        "title": "TriedLine",
+        "type": "object"
+      },
+      "TriedRejectedRow": {
+        "description": "As `RejectedRow`.",
+        "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The column at fault, or null for rows sent with `import.stage_rows`.",
+            "title": "Column"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "raw_line": {
+            "description": "The text of the row `row`, cut when it is long.",
+            "title": "Raw Line",
+            "type": "string",
+            "x-ft-type": "UntrustedText",
+            "x-ft-window-only": true
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "through",
+          "column",
+          "why",
+          "message",
+          "raw_line"
+        ],
+        "title": "TriedRejectedRow",
+        "type": "object"
+      },
+      "TryRule": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "file": {
+            "$ref": "#/components/schemas/FileRef"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rule of the workspace, by its name.",
+            "title": "Rule"
+          },
+          "rule_text": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rule's whole text (YAML) instead, to see what it does before it is saved. At most 64 KiB.",
+            "title": "Rule Text"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "TryRule",
+        "type": "object"
+      },
       "Unbalanced": {
         "description": "One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are\nlarger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, \"off by\n0.10 INR (tolerance 0.005)\".",
         "properties": {
@@ -34854,6 +35582,176 @@
           }
         },
         "summary": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.rules.get": {
+      "get": {
+        "operationId": "import_rules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name, as import.rules.list gives it.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The rule's name, as import.rules.list gives it.",
+              "maxLength": 1024,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+            "in": "query",
+            "name": "template",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+              "title": "Template",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RuleText_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read one parsing rule by its name: its text as written, and what Finzytrack makes of it.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.rules.list": {
+      "get": {
+        "operationId": "import_rules_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+            "in": "query",
+            "name": "template",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "True for the example rules Finzytrack ships instead of the workspace's own. They are read only: an import never uses one.",
+              "title": "Template",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RuleList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the parsing rules that tell Finzytrack how to read a bank's CSV, XLS or XLSX file: each one's account, currency and whether it can be used, and if not, why. Rules for emails are not listed: Finzytrack does not read them yet.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.rules.try": {
+      "post": {
+        "operationId": "import_rules_try",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Tried_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read a CSV, XLS or XLSX statement with a parsing rule, saved or given as text, and see every line it makes and every row it cannot read, a page at a time. Nothing is imported or saved. Only your newest try runs: wait for its answer before you start another.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

@@ -71,6 +71,7 @@ from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, SaveGuard, UndoScan, change_link
+from app.workspaces.newest_calls import NewestCalls
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
 from app.workspaces.recipe_cache import RecipeCache
@@ -301,6 +302,9 @@ class WorkspaceContainer:
     new cache."""
     runs: RunPlaces = field(default_factory=RunPlaces)
     """The places of this open's dashboard runs (S2514, B-core B.7; `app.workspaces.run_places`)."""
+    newest: NewestCalls = field(default_factory=NewestCalls)
+    """Which call is each caller's newest, for an operation that runs only that one (S1537;
+    `app.workspaces.newest_calls`)."""
     secret_store: SecretStore | None = None
     """The app's one secret store (S1506; A-email-import EM0), given to every open: `secrets()` is this open's scope."""
 

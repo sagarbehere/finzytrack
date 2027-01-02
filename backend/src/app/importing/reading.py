@@ -30,18 +30,22 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Any, Final, Literal
 
 from app.domain.money import negated, plain
-from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
+from app.importing.core.buckets import CUT_SHORT, Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.statement import Statement
 
 __all__ = [
     "FLAG",
+    "RAW_LINE_LIMIT",
     "AnchorFrom",
     "FileKind",
     "SourceKind",
     "SourceRows",
+    "buckets_json",
+    "cut_short",
     "draft_of",
     "hand_draft",
     "source_facts",
@@ -120,6 +124,14 @@ def statement_json(s: Statement) -> dict[str, Any]:
     }
 
 
+RAW_LINE_LIMIT: Final = 1024
+"""The most characters of a row, or of a file's first line, shown to the window."""
+
+
+def cut_short(text: str) -> str:
+    return text if len(text) <= RAW_LINE_LIMIT else text[:RAW_LINE_LIMIT] + CUT_SHORT
+
+
 class Bucket:
     """One bucket's rows (`not_transactions` or `rejected`): at most `MAX_ENTRIES` entries, each a run of consecutive
     rows of one kind; every row counted by its reason (`counts`); `unlisted`, the rows no listed entry covers. `before`
@@ -130,9 +142,10 @@ class Bucket:
         self.counts: Counter[str] = Counter(None if before is None else before["counts"][name])
         self.unlisted: int = 0 if before is None else before["unlisted"][name]
 
-    def add(self, row: int, kind: dict[str, Any]) -> None:
+    def add(self, row: int, kind: dict[str, Any], first: Mapping[str, str] = MappingProxyType({})) -> None:
         """Row `row` of `kind` (its `why` and, for a rejected row, its column and message): the last entry's run when
-        it is of that kind and ends on the row before; else a new entry while there is room; else counted only."""
+        it is of that kind and ends on the row before; else a new entry while there is room, with `first`, what is kept
+        of an entry's first row alone; else counted only."""
         self.counts[kind["why"]] += 1
         last = self.entries[-1] if self.entries else None
         if (
@@ -142,7 +155,7 @@ class Bucket:
         ):
             last["through"] = row
         elif len(self.entries) < MAX_ENTRIES:
-            self.entries.append({"row": row, "through": None, **kind})
+            self.entries.append({"row": row, "through": None, **kind, **first})
         else:
             self.unlisted += 1
 
@@ -155,11 +168,14 @@ class SourceRows:
     rejected rows of one column, `why` and message; **a bucket lists at most `MAX_ENTRIES`** and counts every row by its
     reason (owner, BL-1528), so INV-14's count stays exact: `rows = lines + the rows each bucket counts`. Raises
     `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice). `before`: the facts of
-    the source these rows are appended to, whose row numbers and buckets go on (`lines` and `kept`: the new ones)."""
+    the source these rows are appended to, whose row numbers and buckets go on (`lines` and `kept`: the new ones).
+    `raw_lines` (S1537, `import.rules.try`): a rejected entry also holds `raw_line`, the text of its first row, cut at
+    `RAW_LINE_LIMIT`; never for an import, whose session keeps these entries."""
 
-    def __init__(self, before: Mapping[str, Any] | None = None) -> None:
+    def __init__(self, before: Mapping[str, Any] | None = None, *, raw_lines: bool = False) -> None:
         buckets = None if before is None else before["buckets"]
         self.before = before
+        self.raw_lines = raw_lines
         self.rows: int = 0 if buckets is None else buckets["rows"]
         self.lines: list[Line] = []
         self.kept: list[RowOutcome] = []
@@ -199,7 +215,9 @@ class SourceRows:
                 self.not_transactions.add(outcome.row, {"why": str(outcome.why)})
             case Rejected():
                 self.rejected.add(
-                    outcome.row, {"column": outcome.column, "why": outcome.why, "message": outcome.message}
+                    outcome.row,
+                    {"column": outcome.column, "why": outcome.why, "message": outcome.message},
+                    {"raw_line": cut_short(outcome.raw_line.text)} if self.raw_lines else {},
                 )
 
 
@@ -209,6 +227,21 @@ def source_rows(outcomes: Iterable[RowOutcome]) -> SourceRows:
     for outcome in outcomes:
         taken.add(outcome)
     return taken
+
+
+def buckets_json(rows: SourceRows) -> dict[str, Any]:
+    """The two buckets and the count of lines, as a source keeps and answers them (INV-14)."""
+    return {
+        "rows": rows.rows,
+        "lines": rows.line_count,
+        "not_transactions": rows.not_transactions.entries,
+        "rejected": rows.rejected.entries,
+        "counts": {
+            "not_transactions": dict(sorted(rows.not_transactions.counts.items())),
+            "rejected": dict(sorted(rows.rejected.counts.items())),
+        },
+        "unlisted": {"not_transactions": rows.not_transactions.unlisted, "rejected": rows.rejected.unlisted},
+    }
 
 
 def source_facts(
@@ -237,17 +270,7 @@ def source_facts(
         "read_by": None if read_by is None else dict(read_by),
         "dates": rows.dates,
         "ledger_ends": ledger_ends,
-        "buckets": {
-            "rows": rows.rows,
-            "lines": rows.line_count,
-            "not_transactions": rows.not_transactions.entries,
-            "rejected": rows.rejected.entries,
-            "counts": {
-                "not_transactions": dict(sorted(rows.not_transactions.counts.items())),
-                "rejected": dict(sorted(rows.rejected.counts.items())),
-            },
-            "unlisted": {"not_transactions": rows.not_transactions.unlisted, "rejected": rows.rejected.unlisted},
-        },
+        "buckets": buckets_json(rows),
         "statement": statement_json(statement),
     }
 

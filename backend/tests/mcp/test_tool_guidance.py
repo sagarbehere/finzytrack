@@ -275,8 +275,8 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     # S2513: dashboard_themes_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
     # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
-    # S3003: investments_layouts
-    assert len(offered) == 48
+    # S3003: investments_layouts; S1537: import_rules_list, _get, _try
+    assert len(offered) == 51
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     # S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
@@ -940,6 +940,7 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "ANCHOR_NOT_OPEN": "accounts_list",
         "ANCHOR_WRONG_CURRENCY": "accounts_list",
         "CURRENCY_UNKNOWN": "commodities_list",  # S1520: the codes the ledger has
+        "RULE_UNKNOWN": "import_rules_list",  # S1537
         "CHANGE_NOT_SETTLED": "changes_get",
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
         "EDIT_SENT_TO_ADD": "transactions_propose_edit",  # S1013 (BL-0627)

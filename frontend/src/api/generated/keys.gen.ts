@@ -140,6 +140,15 @@ export const operations = {
   '/api/w/{ws}/ops/import.parse_file': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/import.rules.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.rules.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.rules.try': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/import.sessions.discard': {
     post: { scope: 'ledger', writes: 'none' },
   },

@@ -1482,7 +1482,7 @@ id = "CAP-IMP-RULES-TABULAR"
 area = "Import"
 capability = "CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup, accounting negatives, debit/credit columns, negate), skip lines start/end, encoding, sheet, row filtering and error handling"
 v04 = "change"
-v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2) **S0282 (A-import I1):** the format read from a rule's mapping: every v0.3 key and default except the USD currency default (F7), `sign`, `columns.balance`, `balance_sign`, `column_count` and the debit/credit indicator column (`columns.dr_cr` with `dr_cr_values`, BL-0502) added, unknown keys warned and not read; the date formats (`%Y %y %m %d %b %B %H %M %S`) and the amount parser in `app.domain.parse`. The files (RuleStore, YAML) and saving come with I11 and I13 **S0296 (A-import I2):** the sheet keys read (`sheet_index`, `sheet_name`: the exact name, the name wins with a warning); a v0.3 XLS rule with a `,` decimal mark and no separator loads, and every CSV read takes the rule and refuses it (`csv_rows.csv_rows`, `open_csv`) **S0321 fix round 2:** `sign: flip` (or `negate_amounts: true`) with debit and credit columns or a `dr_cr` column refused, naming the key (owner, 2026-12-13, Option B; a v0.3 split rule with `negate_amounts: true` is refused the same way) **S1509 (A-import I4b part 2, BL-1500):** the RuleStore's read half: `.finzytrack/rules/*.yaml|*.yml` read afresh with `ruamel.yaml`'s safe loader (no links, no sub-folders; an unusable file's reason quotes nothing of it; two files with one name both unusable); the `match` key (`file_name` patterns, `header` texts in the rule's header lines) and the choice; `rules.list`/`get`/`try` and saving stay I11-I13"
+v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2) **S0282 (A-import I1):** the format read from a rule's mapping: every v0.3 key and default except the USD currency default (F7), `sign`, `columns.balance`, `balance_sign`, `column_count` and the debit/credit indicator column (`columns.dr_cr` with `dr_cr_values`, BL-0502) added, unknown keys warned and not read; the date formats (`%Y %y %m %d %b %B %H %M %S`) and the amount parser in `app.domain.parse`. The files (RuleStore, YAML) and saving come with I11 and I13 **S0296 (A-import I2):** the sheet keys read (`sheet_index`, `sheet_name`: the exact name, the name wins with a warning); a v0.3 XLS rule with a `,` decimal mark and no separator loads, and every CSV read takes the rule and refuses it (`csv_rows.csv_rows`, `open_csv`) **S0321 fix round 2:** `sign: flip` (or `negate_amounts: true`) with debit and credit columns or a `dr_cr` column refused, naming the key (owner, 2026-12-13, Option B; a v0.3 split rule with `negate_amounts: true` is refused the same way) **S1509 (A-import I4b part 2, BL-1500):** the RuleStore's read half: `.finzytrack/rules/*.yaml|*.yml` read afresh with `ruamel.yaml`'s safe loader (no links, no sub-folders; an unusable file's reason quotes nothing of it; two files with one name both unusable); the `match` key (`file_name` patterns, `header` texts in the rule's header lines) and the choice; `rules.list`/`get`/`try` and saving stay I11-I13 **S1537 (A-import I11):** `import.rules.list`, `get` and `try` built (a rule of a closed account read and said so; a try of a saved rule or a text, in pages; `app.importing.rule_operations`); saving stays I12-I13"
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1492,8 +1492,8 @@ legacy_entry = "`core/csv_rules_manager.py`, `core/xls_rules_manager.py`; `/api/
 demo = "no"
 backlog = ["L4-12", "L3-11"]
 adrs = ["ADR-0027"]
-code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/rules/model.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/rules/store.py", "backend/src/app/importing/rules/choice.py"]
-tests = ["backend/tests/importing/test_rule_model.py", "backend/tests/domain/test_parse.py", "backend/tests/importing/test_csv_rows.py", "backend/tests/importing/test_rule_store.py", "backend/tests/importing/test_rule_choice.py"]
+code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/rules/model.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/rules/store.py", "backend/src/app/importing/rules/choice.py", "backend/src/app/importing/rule_operations.py"]
+tests = ["backend/tests/importing/test_rule_model.py", "backend/tests/domain/test_parse.py", "backend/tests/importing/test_csv_rows.py", "backend/tests/importing/test_rule_store.py", "backend/tests/importing/test_rule_choice.py", "backend/tests/importing/test_rule_operations.py"]
 
 [[capability]]
 id = "CAP-IMP-RULE-EDITOR"
@@ -1518,8 +1518,8 @@ id = "CAP-IMP-SEED-RULES"
 area = "Import"
 capability = "Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email"
 v04 = "change"
-v04_note = "delivered as read-only content-pack templates (review:15 §2)"
-status = "planned"
+v04_note = "delivered as read-only content-pack templates (review:15 §2) **S1537 (A-import I11):** the eight CSV and spreadsheet rules, listed and read with `template: true`; the email rules with A-email-import EM2; New from template with the rule editor (I13b)"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "none"
@@ -1528,8 +1528,8 @@ legacy_entry = "`resources/seed_config/{csv,xls,email}_rules/`"
 demo = "no"
 backlog = ["L10-05"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/content/rule_templates.py", "backend/src/app/importing/rule_operations.py"]
+tests = ["backend/tests/importing/test_rule_operations.py"]
 
 [[capability]]
 id = "CAP-IMP-EMAIL"

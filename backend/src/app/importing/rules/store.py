@@ -32,19 +32,21 @@ changed during the read is read as it stood when it was read, once per call.
 
 from __future__ import annotations
 
+import codecs
+import hashlib
 import os
 import stat
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Literal
 
 from ruamel.yaml import YAML
 
-from app.importing.rules.model import RuleInvalid, RuleRead, read_rule
+from app.importing.rules.model import RuleInvalid, RuleRead, read_rule, shown
 
-__all__ = ["DUPLICATE", "MAX_RULE_BYTES", "RULES", "RuleFile", "Unusable", "read_rules"]
+__all__ = ["DUPLICATE", "MAX_RULE_BYTES", "RULES", "RuleFile", "Unusable", "read_bytes", "read_rules"]
 
 RULES: Final = (".finzytrack", "rules")
 """The rules folder, inside the workspace folder (ADR-0017)."""
@@ -76,13 +78,17 @@ class Unusable:
 
 @dataclass(frozen=True, slots=True)
 class RuleFile:
-    """One rule file: its file name, the rule's `name` when it has one, what reading it gave, and whether another file
-    gives the same name (`duplicate`: neither is used, F9)."""
+    """One rule file: its file name, the rule's `name` when it has one that is text, what reading it gave, and
+    whether another file gives the same name (`duplicate`: neither is used, F9)."""
 
     file: str
     name: str | None
     read: RuleRead | RuleInvalid | Unusable
     duplicate: bool = False
+    text: str | None = None
+    """What the file holds, when it holds a mapping (S1537); None for an `Unusable` one, which may be anything."""
+    sha256: str = ""
+    """Of the bytes it was read from."""
 
 
 def read_rules(workspace: Path) -> tuple[RuleFile, ...]:
@@ -98,16 +104,18 @@ def read_rules(workspace: Path) -> tuple[RuleFile, ...]:
         return ()
     files = [_one(folder / n, n) for n in names]
     counts = Counter(f.name for f in files if f.name is not None)
-    return tuple(
-        RuleFile(f.file, f.name, f.read, duplicate=True) if f.name is not None and counts[f.name] > 1 else f
-        for f in files
-    )
+    return tuple(replace(f, duplicate=True) if f.name is not None and counts[f.name] > 1 else f for f in files)
 
 
 def _one(path: Path, file: str) -> RuleFile:
     data = _bytes(path)
     if data is None:
         return RuleFile(file, None, Unusable("unreadable", _UNREADABLE))
+    return read_bytes(data, file)
+
+
+def read_bytes(data: bytes, file: str) -> RuleFile:
+    """The rule the bytes of `file` hold: a file's, a template's, or a text that is not saved (S1537)."""
     if len(data) > MAX_RULE_BYTES:
         return RuleFile(file, None, Unusable("too_large", _TOO_LARGE))
     loaded = _load(data)
@@ -115,7 +123,18 @@ def _one(path: Path, file: str) -> RuleFile:
         return RuleFile(file, None, loaded)
     name = loaded.get("name")
     read = read_rule(loaded)
-    return RuleFile(file, name if isinstance(name, str) and name.strip() else None, read)
+    return RuleFile(
+        file,
+        name if isinstance(name, str) and name.strip() and shown(name) == name else None,
+        read,
+        text=_text(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def _text(data: bytes) -> str:
+    """Bytes the YAML loader has read, as it read them: UTF-16 when they start with its mark, else UTF-8."""
+    return data.decode("utf-16" if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig")
 
 
 def _bytes(path: Path) -> bytes | None:

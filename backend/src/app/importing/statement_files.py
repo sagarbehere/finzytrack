@@ -16,7 +16,9 @@ file).
 **The rows** (`outcomes`): the CSV reader (`csv_rows.open_csv`, the file read afresh from its start on each pass) or
 the spreadsheet reader (`open_spreadsheet`) through the tabular reader (`tabular.read_rows`); each outcome taken as it
 is read (`reading.SourceRows`: the lines, the balance rows and the bucket entries, runs of one kind as one entry;
-S1509 RT-2), with the caller's stop check every `STOP_EVERY` rows. **What it holds** (measured, S1509 fix round 1):
+S1509 RT-2), with the caller's stop check at every row the source gives (T7; S1537), in the survey of the file that
+comes first too, and while a proposal is made. What is not asked: the one pass before a spreadsheet's first row (its
+shared strings and its extent; the old XLS book). **What it holds** (measured, S1509 fix round 1):
 the CSV reader holds one line (at most `csv_rows.LINE_LIMIT` characters) and the rule's footer lines; the XLSX reader
 one row and the workbook's shared strings and formats; the old XLS reader the file and xlrd's book; then the lines
 (their drafts follow) and one entry per run of rows that are not lines.
@@ -43,11 +45,11 @@ from typing import BinaryIO, Final
 from app.importing.adapters.compound_file import SIGNATURE
 from app.importing.adapters.ofx import check_head
 from app.importing.adapters.spreadsheet import NOT_A_SPREADSHEET, open_spreadsheet
-from app.importing.core.buckets import CUT_SHORT, UnreadableFile
+from app.importing.core.buckets import UnreadableFile
 from app.importing.core.csv_rows import open_csv
-from app.importing.core.rows import OpenRows, Part
+from app.importing.core.rows import OpenRows, Part, SourceRow
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows, row_text
-from app.importing.reading import FileKind, SourceRows
+from app.importing.reading import RAW_LINE_LIMIT, FileKind, SourceRows, cut_short
 from app.importing.rules.model import RuleInvalid, TabularRule, read_rule
 
 __all__ = [
@@ -56,7 +58,7 @@ __all__ = [
     "HEADER_LINES",
     "HEADER_WIDTH",
     "OFX_EXTENSIONS",
-    "STOP_EVERY",
+    "RULE_EXTENSIONS",
     "WORKBOOK_AS_CSV",
     "FileKind",
     "Headers",
@@ -71,15 +73,16 @@ OFX_EXTENSIONS: Final = frozenset({".ofx", ".qfx"})
 _SHEETS: Final = frozenset({".xls", ".xlsx"})
 EXTENSIONS: Final = frozenset({".ofx", ".qfx", ".csv", ".xls", ".xlsx"})
 """The files `import.parse_file` reads (its readers' types; shared-layer §4.3: the port's extension list)."""
+RULE_EXTENSIONS: Final = EXTENSIONS - OFX_EXTENSIONS
+"""Those of them that a parsing rule reads."""
 WORKBOOK_AS_CSV: Final = (
     "The file is a spreadsheet saved under a .csv name. Give it its .xlsx or .xls name, or download the bank's CSV."
 )
-FIRST_LINE_LIMIT: Final = 1024
+FIRST_LINE_LIMIT: Final = RAW_LINE_LIMIT
 HEADER_LINES: Final = 64
 """The most header lines a rule's `match.header` is looked for in (S1509 RT-3)."""
 HEADER_WIDTH: Final = 1024
 """The characters of each header line `match.header` reads (S1509 RT-3)."""
-STOP_EVERY: Final = 1024
 _ZIP: Final = b"PK\x03\x04"
 _CHUNK: Final = 1 << 20
 _HEAD: Final = 8
@@ -187,20 +190,30 @@ class Headers:
 
 
 def outcomes(
-    file: BinaryIO, kind: FileKind, rule: TabularRule, stopped: Callable[[], bool]
+    file: BinaryIO, kind: FileKind, rule: TabularRule, stopped: Callable[[], bool], *, raw_lines: bool = False
 ) -> SourceRows | ColumnsNotConfirmed:
-    """Every row's outcome by `rule`, taken as they are read (`SourceRows`: no list of every outcome), or the proposal
-    when the rule states no column count; raises `UnreadableFile` for a file the reader refuses and `Stopped` when
-    `stopped()` says so."""
-    read = read_rows(_open(file, kind, rule), rule)
+    """Every row's outcome by `rule`, taken as they are read (`SourceRows`: no list of every outcome; `raw_lines` as
+    there), or the proposal when the rule states no column count; raises `UnreadableFile` for a file the reader refuses
+    and `Stopped` at the first row read after `stopped()` says so."""
+    read = read_rows(_until(stopped, _open(file, kind, rule)), rule)
     if isinstance(read, ColumnsNotConfirmed):
         return read
-    taken = SourceRows()
-    for n, outcome in enumerate(read, 1):
-        if n % STOP_EVERY == 0 and stopped():
-            raise Stopped
+    taken = SourceRows(raw_lines=raw_lines)
+    for outcome in read:
         taken.add(outcome)
     return taken
+
+
+def _until(stopped: Callable[[], bool], open_rows: OpenRows) -> OpenRows:
+    """The same rows, each given only while `stopped()` says no (`Stopped`)."""
+
+    def rows(skip_start: int, skip_end: int) -> Iterator[SourceRow]:
+        for row in open_rows(skip_start, skip_end):
+            if stopped():
+                raise Stopped
+            yield row
+
+    return rows
 
 
 def _probe(*, encoding: str = "utf-8", sheet: str | int = 0, separator: str = ",") -> TabularRule | None:
@@ -233,4 +246,4 @@ def first_line(file: BinaryIO, kind: FileKind) -> str | None:
         line = "" if first is None else row_text(first, probe).text
     if not line.strip():
         return None
-    return line if len(line) <= FIRST_LINE_LIMIT else line[:FIRST_LINE_LIMIT] + CUT_SHORT
+    return cut_short(line)
