@@ -62,7 +62,7 @@ from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import AnchorFacts
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Untrusted
-from app.ops.op import Op, query
+from app.ops.op import Op
 from app.ops.paging import Page, PageInput
 from app.platform.errors import (
     ColumnsNotConfirmedDetails,
@@ -281,6 +281,7 @@ def _account(ctx: OpContext, name: str) -> RuleAccount:
 
 
 def _try(ctx: OpContext, inp: TryRule) -> Tried:
+    ctx.read()  # the answer's ledger_version, also when the rule names no account
     file = _rule_file(ctx, inp)
     rule = _usable(file)
     currency = rule.default_currency or _only_currency(ctx, rule.default_account)
@@ -379,7 +380,8 @@ def _place(text: str, reading: list[str]) -> int:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
 
-LIST_RULES: Final = query(
+LIST_RULES: Final[Op[Any, Any]] = Op(
+    kind="query",
     name="import.rules.list",
     version=1,
     scope="ledger",
@@ -395,7 +397,8 @@ LIST_RULES: Final = query(
     use_for=("import.rules",),
 )
 
-GET_RULE: Final = query(
+GET_RULE: Final[Op[Any, Any]] = Op(
+    kind="query",
     name="import.rules.get",
     version=1,
     scope="ledger",
@@ -407,7 +410,8 @@ GET_RULE: Final = query(
     use_for=("import.rule",),
 )
 
-TRY_RULE: Final = query(
+TRY_RULE: Final[Op[Any, Any]] = Op(
+    kind="query",
     name=TRY,
     version=1,
     scope="ledger",

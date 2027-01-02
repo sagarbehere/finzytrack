@@ -36,3 +36,37 @@
 - **Expected doc impact:** A-import B.2 and B.7; shared-layer §2.1 (`newest_only`); ARCHITECTURE's state table if it lists it; `capabilities.toml`; the backlog; the roadmap; contracts.
 - **Not here:** saving and deleting rules (BL-1134, I12, I13a), the best guess (I13c), email rules (EM2).
 - **Open questions:** R3, for the owner; nothing waits for it.
+
+## Decisions
+All by the agent.
+
+- **Which call is newer is noted by the kernel, on the event loop** (`Op.newest_only`, `NewestCalls`), not when the run starts. Two worker threads may start in either order, so a run that noted itself could let an older try end a newer one (EP-33). It is a small addition to shared-layer §2.1, for the orchestrator to see. `dashboards.run` has no such rule: it relies on the client closing its connection.
+- **Two error codes, not `CURSOR_STALE`:** that code gives a place to read on from, which would join two readings. `RULE_TRY_CHANGED` says to start again. `RULE_TRY_REPLACED` is not retryable: two tries sent again in turn would keep ending each other.
+- **The stop check is asked at every row, for an import too** (it was every 1,024 rows, and never in the survey, the first of the two passes). T7 asks for "a stop check at each row", and one rule serves both.
+- **A text for a rule (`rule_text`) is an input the spec's row does not spell out.** Flow 6 needs it, and without it no v0.3 rule could be tried through an operation: each answers `COLUMNS_NOT_CONFIRMED`, and no operation can save one yet.
+- **A list of rules has no cap of its own:** `import.parse_file` reads the same folder on every call.
+- `RULE_INVALID`'s `rule` may be null: a text may give no name.
+
+## Hand-off
+Built: `app.importing.rule_operations`, `app.content.rule_templates`, `app.workspaces.newest_calls` with `Op.newest_only`; the stop check at every row (`statement_files.outcomes`); `RuleFile.text` and `sha256`; one opening of a statement file (`operations.opened_statement`) for both operations. Tests: R `tests/importing/test_rule_operations.py`, N `tests/ops/test_newest_only.py`.
+
+- **On `01e36c91`** neither file can be imported: what they test is not there. `test_parse_tabular.py` lost two lines that set the old stop interval.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | A row's text reaches the window only, and no import keeps it | R `test_an_ai_app_gets_no_rows_text`, `test_an_import_never_keeps_or_answers_a_rows_text`; the kernel's `test_the_marked_outputs_are_these` |
+  | A file that holds no rule is listed with nothing of it | R `test_the_rules_are_listed_the_unusable_ones_last_with_their_reason` |
+  | A page of another file, rule or currency is refused | R `test_a_page_of_a_changed_file_or_rule_is_refused` |
+  | A newer try, a client that left, a closed workspace: ended at the next row, in either pass | R `test_a_newer_try_...`, `test_a_try_whose_client_left_...`, `test_a_try_of_a_workspace_that_closed_...`; counted in rows |
+  | Another caller's try ends nothing | R `test_another_callers_try_ends_nothing` |
+  | A closed or unknown account refuses nothing | R `test_a_rule_of_a_closed_or_unknown_account_is_read_and_says_so` |
+  | Two files of one name: neither used | R `test_two_files_with_one_name_are_both_listed_and_neither_is_used` |
+  | `rule_text` over 64 KiB, in characters and in bytes | R `test_exactly_one_rule_is_given_and_a_text_has_a_bound` |
+  | Only a workspace's long read may declare `newest_only` | N `test_only_a_workspaces_long_read_declares_it` |
+- **Mutants:** 13 tried, 12 killed. `text-of-an-unusable-file` survived and is equivalent: it adds `file.text`, which is never set for such a file, so only the file's name is added, which the list answers anyway.
+- **Found by the tests:** a try of a rule that names no account never read the ledger, so its answer had no version (`INTERNAL`). Fixed: every try reads it first.
+- **New regexes:** none.
+- **Stated limits:** each page reads the whole file again; a run of rejected rows shows the text of its first row only (P8 lists them all); a stop is not asked in the hash pass, nor in the one pass before a spreadsheet's first row; a rule's comments go to an AI app that reads the rule.
+- **Row filed:** BL-1588.
+- **For the owner (R3), nothing waits for it:** an AI app that sends two tries at once gets the first one refused. (A) Keep it, as T7 says: the refusal tells it to wait for each answer. Costs nothing. (B) Only the window's newer try ends its older one; an AI app's run side by side. About an hour; then each call an app sends reads a whole file. **Recommended: A.**

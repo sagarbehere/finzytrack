@@ -328,6 +328,7 @@ def test_the_pages_are_every_line_once_with_the_same_buckets(rig: SessionRig, tm
     assert (seen, pages) == (list(range(2, 9)), 3)
 
 
+@pytest.mark.error_code("RULE_TRY_CHANGED")
 @pytest.mark.parametrize("change", ["the file", "the rule", "the currency"])
 def test_a_page_of_a_changed_file_or_rule_is_refused(rig: SessionRig, tmp_path: Path, change: str) -> None:
     """Must not pass: the second page read from another file, rule or currency than the first. The file keeps its
@@ -395,10 +396,11 @@ def call(rig: SessionRig, payload: dict[str, Any], left: Callable[[], bool] = la
     async def offload(run: Callable[[], Any]) -> Any:
         return run()
 
-    dispatcher = Dispatcher(REGISTRY, rig.container, offload, strict=True)  # pyright: ignore[reportArgumentType]
+    dispatcher = Dispatcher(REGISTRY, rig.container, offload, strict=True)
     return asyncio.run(dispatcher.call("import.rules.try", K, payload, WINDOW, left=left))
 
 
+@pytest.mark.error_code("RULE_TRY_REPLACED")
 @pytest.mark.parametrize("at", PLACES)
 def test_a_newer_try_of_the_same_caller_ends_the_older_at_its_next_row(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: int

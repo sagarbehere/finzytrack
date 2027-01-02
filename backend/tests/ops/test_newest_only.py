@@ -34,10 +34,14 @@ def test_a_call_that_ended_leaves_nothing_behind() -> None:
     assert len(calls) == 0
 
 
+def _run(ctx: OpContext, inp: NoInput) -> Out:
+    return Out(n=1)
+
+
 def _op(**more: Any) -> Op[Any, Any]:
     fields: dict[str, Any] = {"kind": "query", "scope": "ledger", "stops_when_left": True} | more
     kind, scope = fields.pop("kind"), fields.pop("scope")
-    return Op("area.verb", 1, kind, scope, "s", NoInput, Out, (), lambda *_: Out(), newest_only=True, **fields)
+    return Op("area.verb", 1, kind, scope, "s", NoInput, Out, (), _run, newest_only=True, **fields)
 
 
 def test_only_a_workspaces_long_read_declares_it() -> None:

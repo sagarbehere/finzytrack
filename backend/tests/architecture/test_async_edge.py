@@ -183,6 +183,10 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.ops.dispatcher:Dispatcher._call", "partial"): "builds a callable for the worker thread (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
     # S0307: a stage's queue keys, made from its input's ids (`app.importing.operations`: string formatting)
+    ("app.ops.dispatcher:Dispatcher._call", "admitted.newest.note"): (
+        "S1537: one write in a dict of the calls at work; on the loop so that the order is the calls' own"
+    ),
+    ("app.ops.dispatcher:Dispatcher._call", "caller.identity"): "a tuple of the caller's own fields (memory)",
     ("app.ops.dispatcher:Dispatcher._call", "op.queues"): "a stage's queue keys from its input's ids (memory)",
     # S0307: the session queues (`app.workspaces.queues`): a dict, a list and an asyncio lock, all in memory
     ("app.workspaces.queues:SessionQueues._turn", "self._entries.get"): "the queue map's bookkeeping in memory (S0307)",
